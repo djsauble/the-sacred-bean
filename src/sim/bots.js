@@ -2,10 +2,10 @@
 // demo that plays behind the title screen. They press the same buttons a person would.
 
 import { TAU, ARENA, DRAGONS, DRAGON_ORDER, TOWER, PUFF, PLAYER } from './config.js';
-import { wrapAngle, yawTo } from './game.js';
+import { wrapAngle, yawTo, wallDist, gateSpot } from './game.js';
 import { makeRng } from './rng.js';
 
-const BUILD_ORDER = ['ember', 'frost', 'ember', 'boom', 'ember', 'frost', 'boom', 'ember', 'ember', 'boom', 'frost', 'ember'];
+const BUILD_ORDER = ['ember', 'frost', 'ember', 'boom', 'cyborg', 'frost', 'boom', 'ember', 'cyborg', 'boom', 'frost', 'ember'];
 
 function buildSpots() {
   const spots = [];
@@ -22,12 +22,14 @@ function buildSpots() {
 const SPOTS = buildSpots();
 
 export function makeBot() {
-  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0 };
+  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false };
 }
 
 function spotFree(game, s) {
   if (Math.hypot(s.x, s.z) > ARENA.radius - 2) return false;
   if (game.obstacles.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r + TOWER.radius + 2.2)) return false;
+  if (game.walls.some((w) => wallDist(w, s.x, s.z) < w.r + TOWER.radius + 2.2)) return false;
+  if (game.forts.some((f) => Math.hypot(f.x - s.x, f.z - s.z) < f.def.radius + TOWER.radius + 2.2)) return false;
   if (game.towers.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < TOWER.spacing + 0.3)) return false;
   return true;
 }
@@ -48,6 +50,19 @@ function nextBuild(game) {
     return game.bank >= cost ? { kind: 'upgrade', x: upgradable.x, z: upgradable.z, tower: upgradable } : null;
   }
   return null;
+}
+
+// What a bot should knock down next: the nearest watchtower, then the gate, then the keep.
+function siegeTarget(game, p) {
+  let best = null, bd = Infinity;
+  for (const f of game.forts) {
+    if (f.hp <= 0 || f.kind !== 'watch') continue;
+    const d = Math.hypot(f.x - p.x, f.z - p.z);
+    if (d < bd) { bd = d; best = f; }
+  }
+  if (best) return best;
+  if (game.gate.hp > 0) return game.gate;
+  return game.keep.hp > 0 ? game.keep : null;
 }
 
 export function botInput(game, index, mem, dt = 1 / 60) {
@@ -80,6 +95,11 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   const moved = Math.hypot(p.x - mem.lx, p.z - mem.lz);
   mem.lx = p.x; mem.lz = p.z;
   const finish = () => {
+    // A bot that walks into a low wall hops over it.
+    const ahead = { x: p.x - Math.sin(p.yaw) * 0.9, z: p.z - Math.cos(p.yaw) * 0.9 };
+    const atWall = inp.move > 0.3 && p.y === 0 && game.walls.some((w) => w.h < 2 && wallDist(w, ahead.x, ahead.z) < w.r + 0.25);
+    if (atWall && !mem.hop) inp.jump = true;
+    mem.hop = atWall;
     if (inp.move > 0.3 && moved < 0.01) mem.stuckT += dt; else mem.stuckT = Math.max(0, mem.stuckT - dt);
     if (mem.stuckT > 0.4) { mem.dodge = 0.6; mem.dodgeDir = -mem.dodgeDir; mem.stuckT = 0; }
     if (mem.dodge > 0) { mem.dodge -= dt; inp.strafe = mem.dodgeDir; }
@@ -137,6 +157,30 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   if (bean && !hunted && (!foe || fd > 12 || bd < 4)) {
     goTo(bean.x, bean.z, 0.2);
     return finish();
+  }
+  // Storming the fort: when no orc is near the unicorn or near this bot, go and knock something down.
+  // The builder stays home to guard, unless there is nobody else to do it.
+  if (game.storm && game.phase === 'wave' && (builder !== p || game.players.length < 2 || !foe)) {
+    const pressed = foe && (fd < 15 || Math.hypot(foe.x - p.x, foe.z - p.z) < 8 || game.orcs.some((o) => o.def.boss));
+    const target = pressed ? null : siegeTarget(game, p);
+    if (target) {
+      // Shoot the keep from just outside the gate, where there is a clear line to it.
+      const gate = gateSpot();
+      const from = target.kind === 'keep' ? { x: gate.x, z: gate.z + 4.5 } : null;
+      if (from && Math.hypot(from.x - p.x, from.z - p.z) > 1.2) {
+        goTo(from.x, from.z, 0.6);
+        return finish();
+      }
+      const dx = target.x - p.x, dz = target.z - p.z;
+      const d = Math.hypot(dx, dz);
+      const err = face(yawTo(dx, dz));
+      inp.fire = err < 0.2 && d < PUFF.aimRange;
+      if (!from) {
+        if (d > 12) inp.move = err < 0.6 ? 1 : 0;
+        else if (d < target.def.radius + 5) inp.move = -1;
+      }
+      return finish();
+    }
   }
   if (foe) {
     const dx = foe.x - p.x, dz = foe.z - p.z;

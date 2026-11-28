@@ -426,8 +426,10 @@ const DRAGON_LOOKS = {
   ember: { body: 0xff6a3d, belly: 0xffd98a, wing: 0xd9412a, mane: 0xffe9b0 },
   frost: { body: 0x62c8ff, belly: 0xe9fbff, wing: 0x3a8fe0, mane: 0xffffff },
   boom: { body: 0xa070ff, belly: 0xffd3f4, wing: 0x7040d0, mane: 0xffe6fb },
+  cyborg: { body: 0x35c9a8, belly: 0xd5fff2, wing: 0x56627a, mane: 0xf2fffb, cyborg: true },
 };
-export const DRAGON_COLORS = { ember: 0xff6a3d, frost: 0x62c8ff, boom: 0xa070ff };
+export const DRAGON_COLORS = { ember: 0xff6a3d, frost: 0x62c8ff, boom: 0xa070ff, cyborg: 0x2ee6c0 };
+const STEEL = 0x6b7686, IRON = 0x2a3038, NEON = 0x2ee6c0, LASER = 0xff3b5c;
 
 const scratch = new Float32Array(16);
 
@@ -464,7 +466,46 @@ function addDragon(b, L, first) {
     b.ball(L.wing, [s * 0.72, 2.52, 0.18], [0.46, 0.3, 0.05], [0, 0, s * 0.35]);
     b.tube(L.body, [s * 0.3, 2.36, 0.14], 0.85, 0.05, 0.025, [0, 0, -s * 1.15], 5);
     b.ball(L.wing, [s * 1.02, 2.4, 0.2], [0.24, 0.2, 0.04], [0, 0, s * 0.7]);
+    if (L.cyborg) { // a strip of light along each wing
+      b.glow = 1;
+      b.tube(NEON, [s * 0.34, 2.4, 0.09], 0.8, 0.022, 0.012, [0, 0, -s * 1.15], 4);
+      b.glow = 0;
+    }
   });
+
+  if (!L.cyborg) return;
+  // The machine half: a chest panel with lights, pipes, and a jet at the back.
+  b.bone = first;
+  b.box(IRON, [0, 2.12, -0.4], [0.34, 0.26, 0.1]);
+  b.glow = 1;
+  for (let i = 0; i < 3; i++) b.ball(i === 1 ? LASER : NEON, [(i - 1) * 0.1, 2.13, -0.46], 0.036, [0, 0, 0], 6, 4);
+  b.glow = 0;
+  both((s) => {
+    b.tube(STEEL, [s * 0.3, 2.28, 0.05], 0.24, 0.06, 0.06, [0, 0, -s * 1.3], 6);
+    b.ball(IRON, [s * 0.33, 2.02, -0.12], 0.05, [0, 0, 0], 6, 4);
+    b.ball(IRON, [s * 0.36, 2.2, 0.22], 0.05, [0, 0, 0], 6, 4);
+  });
+  // One steel shoulder and one steel foot.
+  b.ball(STEEL, [0.3, 2.34, -0.12], [0.2, 0.19, 0.22]);
+  b.ball(STEEL, [0.22, 1.83, -0.3], [0.15, 0.11, 0.21]);
+  b.tube(STEEL, [0, 2.3, 0.4], 0.3, 0.1, 0.14, [1.25, 0, 0], 8);
+  b.glow = 1;
+  b.ball(NEON, [0, 2.38, 0.66], 0.09, [0, 0, 0], 6, 4);
+  b.glow = 0;
+  // A steel plate over half the face, a red lens for an eye, and an aerial.
+  b.bone = first + 1;
+  b.ball(STEEL, [0.14, 2.93, -0.42], [0.2, 0.22, 0.3]);
+  b.tube(IRON, [0.19, 2.96, -0.6], 0.13, 0.09, 0.085, [-Math.PI / 2, 0, 0], 8);
+  b.glow = 1;
+  b.ball(LASER, [0.19, 2.96, -0.735], 0.062, [0, 0, 0], 8, 6);
+  b.glow = 0;
+  b.ball(IRON, [0.3, 3.05, -0.3], 0.04, [0, 0, 0], 6, 4);
+  b.ball(IRON, [0.31, 2.84, -0.34], 0.04, [0, 0, 0], 6, 4);
+  b.box(STEEL, [0, 2.7, -0.72], [0.3, 0.07, 0.2]);
+  b.tube(IRON, [-0.12, 3.1, -0.1], 0.42, 0.018, 0.012, [0.2, 0, 0.15], 4);
+  b.glow = 1;
+  b.ball(NEON, [-0.183, 3.51, -0.02], 0.05, [0, 0, 0], 6, 4);
+  b.glow = 0;
 }
 
 export function buildTower(gl, type) {
@@ -806,5 +847,148 @@ export function buildCrystal(gl, seed) {
     const x = i === 0 ? 0 : Math.sin(a) * 0.2, z = i === 0 ? 0 : Math.cos(a) * 0.2;
     b.tube(i % 2 ? 0xffffff : 0xdfe6f0, [x, 0.05, z], h, r, r * 0.12, [lean * Math.cos(a), 0, -lean * Math.sin(a)], 5);
   }
+  return b.build(gl);
+}
+
+// ------------------------------------------------------------- the orc fort
+// These are drawn like characters, with one bone each. Their fronts face -z.
+
+const LOG = 0x7a5638, LOG2 = 0x5c3f2a, PLANK = 0x8d6a45, FORT_STONE = 0x7f7b8c, BANNER = 0xb3262e, TUSK = 0xe9e2cf;
+
+// A horned skull, nailed up wherever orcs live.
+function addSkull(b, x, y, z, size) {
+  b.ball(TUSK, [x, y, z], [0.5 * size, 0.45 * size, 0.32 * size]);
+  b.ball(TUSK, [x, y - 0.32 * size, z - 0.08 * size], [0.3 * size, 0.22 * size, 0.24 * size]);
+  both((s) => {
+    b.tube(TUSK, [x + s * 0.42 * size, y + 0.1 * size, z], 0.7 * size, 0.13 * size, 0, [0, 0, -s * 0.9], 6);
+    b.ball(INK, [x + s * 0.19 * size, y + 0.04 * size, z - 0.27 * size], 0.12 * size, [0, 0, 0], 6, 4);
+  });
+}
+
+// The keep: a fat tower of logs on a stone foot, with the orcs' spare bean in a cage on top.
+export function buildKeep(gl) {
+  const b = new MeshBuilder();
+  b.tube(FORT_STONE, [0, 0, 0], 1.5, 3.3, 3.0, [0, 0, 0], 14);
+  b.tube(LOG, [0, 1.5, 0], 3.6, 2.9, 2.6, [0, 0, 0], 14);
+  b.tube(LOG2, [0, 2.7, 0], 0.3, 2.86, 2.84, [0, 0, 0], 14);
+  b.tube(LOG2, [0, 4.1, 0], 0.3, 2.74, 2.72, [0, 0, 0], 14);
+  b.tube(LOG2, [0, 5.0, 0], 0.55, 2.75, 3.3, [0, 0, 0], 14);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    b.tube(i % 2 ? LOG : PLANK, [Math.sin(a) * 3.05, 5.4, Math.cos(a) * 3.05], 1.25, 0.27, 0, [0, 0, 0], 6);
+  }
+  b.box(0x2a1a14, [0, 1.3, -3.05], [1.7, 2.6, 0.4]);
+  b.box(LOG2, [0, 2.7, -3.1], [2.1, 0.3, 0.4]);
+  addSkull(b, 0, 3.6, -2.95, 1.1);
+  both((s) => {
+    b.box(BANNER, [s * 1.75, 3.2, -2.45], [0.8, 1.9, 0.07], [0, -s * 0.55, 0]);
+    b.ball(0xffd24a, [s * 1.75, 3.5, -2.52], [0.16, 0.16, 0.05], [0, -s * 0.55, 0], 8, 4);
+  });
+  // The cage, and the bean in it.
+  b.tube(LOG2, [0, 5.5, 0], 1.0, 0.7, 0.5, [0, 0, 0], 8);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU;
+    b.tube(IRON, [Math.sin(a) * 0.95, 6.4, Math.cos(a) * 0.95], 1.7, 0.05, 0.05, [0, 0, 0], 4);
+  }
+  b.ball(IRON, [0, 8.15, 0], [1.05, 0.13, 1.05], [0, 0, 0], 10, 4);
+  b.ball(IRON, [0, 6.42, 0], [1.05, 0.1, 1.05], [0, 0, 0], 10, 4);
+  b.glow = 0.9;
+  b.ball(0x9dff5a, [-0.2, 7.25, 0], [0.55, 0.47, 0.42], [0, 0, 0.5]);
+  b.ball(0x9dff5a, [0.2, 7.25, 0], [0.55, 0.47, 0.42], [0, 0, -0.5]);
+  b.glow = 0;
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// A watchtower on four legs. The archer who stands in it is drawn separately.
+export function buildWatchtower(gl) {
+  const b = new MeshBuilder();
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    b.tube(LOG, [x * 0.95, 0, z * 0.95], 3.4, 0.17, 0.13, [z * 0.05, 0, -x * 0.05], 7);
+    b.tube(LOG2, [x * 0.82, 3.3, z * 0.82], 2.5, 0.09, 0.07, [0, 0, 0], 5);
+  }
+  for (const [x, z, turn] of [[0, -0.86, 0], [0, 0.86, 0], [-0.86, 0, Math.PI / 2], [0.86, 0, Math.PI / 2]]) {
+    b.box(LOG2, [x, 1.6, z], [2.3, 0.14, 0.1], [0, turn, 0.75]);
+    b.box(PLANK, [x, 3.95, z], [1.8, 0.5, 0.08], [0, turn, 0]);
+  }
+  b.box(PLANK, [0, 3.25, 0], [2.3, 0.2, 2.3]);
+  b.tube(0x6a3a2a, [0, 5.7, 0], 1.2, 1.75, 0, [0, Math.PI / 4, 0], 4);
+  b.box(BANNER, [0, 4.0, -0.93], [0.6, 0.8, 0.05]);
+  addSkull(b, 0, 5.55, -1.0, 0.5);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// The gate: two great posts, a beam across the top, and a pair of doors.
+export function buildGate(gl) {
+  const b = new MeshBuilder();
+  both((s) => {
+    b.tube(LOG, [s * 1.85, 0, 0], 4.6, 0.42, 0.36, [0, 0, 0], 9);
+    b.tube(LOG2, [s * 1.85, 4.6, 0], 0.7, 0.36, 0, [0, 0, 0], 9);
+    b.box(PLANK, [s * 0.8, 1.75, 0], [1.55, 3.5, 0.22]);
+    for (const y of [0.7, 2.6]) b.box(IRON, [s * 0.8, y, -0.03], [1.5, 0.2, 0.26]);
+    b.ball(IRON, [s * 0.2, 1.7, -0.16], 0.12, [0, 0, 0], 6, 4);
+  });
+  b.box(LOG2, [0, 3.85, 0], [4.3, 0.5, 0.55]);
+  addSkull(b, 0, 4.5, -0.2, 0.8);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// What is left when part of the fort comes down.
+export function buildRubble(gl) {
+  const rng = makeRng(77);
+  const b = new MeshBuilder();
+  for (let i = 0; i < 9; i++) {
+    const a = rng.range(0, TAU), r = rng.range(0.1, 1.2);
+    b.tube(i % 2 ? LOG : LOG2, [Math.sin(a) * r, 0.14 + rng.range(0, 0.25), Math.cos(a) * r], rng.range(0.9, 1.7), 0.14, 0.12, [Math.PI / 2 + rng.range(-0.35, 0.35), rng.range(0, TAU), 0], 6);
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = rng.range(0, TAU), r = rng.range(0.3, 1.3);
+    b.ball(FORT_STONE, [Math.sin(a) * r, 0.15, Math.cos(a) * r], [rng.range(0.2, 0.4), rng.range(0.15, 0.26), rng.range(0.2, 0.4)], [0, rng.range(0, 3), 0], 6, 4);
+  }
+  b.box(PLANK, [0.2, 0.3, -0.1], [1.2, 0.08, 0.5], [0.3, 0.7, 0.2]);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// ------------------------------------------------------------ walls and fences
+// Scenery meshes again: the "bone" slot holds a material. Each piece is one unit long,
+// along x, and the renderer lays them end to end.
+
+// A piece of low, rough wall. It is as wide and as tall as the game's rules say a wall is.
+export function buildWall(gl, seed) {
+  const rng = makeRng(seed);
+  const b = new MeshBuilder();
+  b.bone = 2;
+  b.box(0x6d6a78, [0, 0.27, 0], [1.02, 0.54, 0.92]);
+  // Lumpy stones along the top and down both faces.
+  for (let i = 0; i < 3; i++) {
+    const x = -0.34 + i * 0.34 + rng.range(-0.04, 0.04);
+    b.ball(i % 2 ? 0x858290 : 0x7b7885, [x, 0.6 + rng.range(-0.03, 0.03), rng.range(-0.1, 0.1)], [0.22, 0.2, 0.44], [0, rng.range(-0.3, 0.3), 0], 7, 5);
+  }
+  both((s) => {
+    for (let i = 0; i < 2; i++) {
+      b.ball(i ? 0x7b7885 : 0x858290, [-0.25 + i * 0.5 + rng.range(-0.06, 0.06), 0.24, s * 0.42], [0.27, 0.2, 0.14], [0, rng.range(-0.2, 0.2), 0], 7, 5);
+    }
+  });
+  return b.build(gl);
+}
+
+// The big round stone at each end of a wall.
+export function buildWallEnd(gl) {
+  const b = new MeshBuilder();
+  b.bone = 2;
+  b.ball(0x7b7885, [0, 0.4, 0], [0.68, 0.56, 0.68], [0, 0, 0], 9, 6);
+  b.ball(0x858290, [0.1, 0.78, -0.05], [0.4, 0.26, 0.42], [0, 0.5, 0], 8, 5);
+  return b.build(gl);
+}
+
+// A piece of the fort's fence: sharpened logs, far too tall to jump.
+export function buildFence(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  for (let i = 0; i < 3; i++) {
+    const x = -0.34 + i * 0.34, h = 3.3 + (i % 2) * 0.3;
+    b.tube(i % 2 ? 0x4a3c3a : 0x57443c, [x, -0.1, (i % 2) * 0.06], h, 0.19, 0.17, [0, 0, 0], 7);
+    b.tube(0x6a5446, [x, h - 0.1, (i % 2) * 0.06], 0.55, 0.17, 0, [0, 0, 0], 7);
+  }
+  both((s) => b.box(0x3a302f, [0, 2.3, s * 0.2], [1.02, 0.16, 0.08]));
   return b.build(gl);
 }

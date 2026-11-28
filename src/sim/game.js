@@ -7,7 +7,7 @@
 import { makeRng } from './rng.js';
 import {
   TAU, ARENA, TIMING, UNICORN, PLAYER, PUFF, ORCS, ARROW, MAGE, DRAGONS, DRAGON_ORDER, TOWER,
-  SIDEKICK, WAVES, DIFFICULTY, ANIMALS, PLACES,
+  SIDEKICK, WAVES, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT,
 } from './config.js';
 
 export function wrapAngle(a) {
@@ -50,26 +50,132 @@ function pushOut(e, cx, cz, minDist) {
   return true;
 }
 
-function makeObstacles(rng, kinds) {
+// How far the point (x, z) is from the line between a and b.
+function pointSeg(x, z, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az;
+  let t = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9);
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
+
+// How close the line from p to q comes to the line from a to b. Zero if they cross.
+function segSeg(px, pz, qx, qz, ax, az, bx, bz) {
+  const side = (ox, oz, ex, ez, x, z) => (ex - ox) * (z - oz) - (ez - oz) * (x - ox);
+  const d1 = side(ax, az, bx, bz, px, pz), d2 = side(ax, az, bx, bz, qx, qz);
+  const d3 = side(px, pz, qx, qz, ax, az), d4 = side(px, pz, qx, qz, bx, bz);
+  if (d1 * d2 < 0 && d3 * d4 < 0) return 0;
+  return Math.min(
+    pointSeg(px, pz, ax, az, bx, bz), pointSeg(qx, qz, ax, az, bx, bz),
+    pointSeg(ax, az, px, pz, qx, qz), pointSeg(bx, bz, px, pz, qx, qz),
+  );
+}
+
+// A wall is a line from a to b that is `r` thick on each side and `h` tall.
+export function wallDist(w, x, z) {
+  return pointSeg(x, z, w.ax, w.az, w.bx, w.bz);
+}
+
+function pushOutWall(e, w, minDist) {
+  const dx = w.bx - w.ax, dz = w.bz - w.az;
+  let t = ((e.x - w.ax) * dx + (e.z - w.az) * dz) / (dx * dx + dz * dz || 1e-9);
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return pushOut(e, w.ax + dx * t, w.az + dz * t, minDist);
+}
+
+// Where the fort's gate stands: in the fence, on the side of the keep that faces the unicorn.
+export function gateSpot() {
+  return { x: FORT.keep.x, z: FORT.keep.z + FORT.fence.ring };
+}
+
+// The low walls of the clearing. Each one lies across the way to the middle, give or take.
+function makeWalls(rng, storm) {
   const list = [];
+  const gate = gateSpot();
   let tries = 0;
-  while (list.length < 11 && tries++ < 400) {
+  while (list.length < WALL.count && tries++ < 800) {
+    const ang = rng.range(0, TAU);
+    const rad = rng.range(WALL.ring[0], WALL.ring[1]);
+    const half = rng.range(WALL.length[0], WALL.length[1]) / 2;
+    const turn = ang + Math.PI / 2 + rng.range(-0.45, 0.45);
+    const cx = Math.sin(ang) * rad, cz = Math.cos(ang) * rad;
+    const ux = Math.sin(turn), uz = Math.cos(turn);
+    const w = {
+      kind: 'wall', r: WALL.radius, h: WALL.height, seed: rng.range(0, 100),
+      ax: cx - ux * half, az: cz - uz * half, bx: cx + ux * half, bz: cz + uz * half,
+    };
+    if (Math.max(Math.hypot(w.ax, w.az), Math.hypot(w.bx, w.bz)) > ARENA.radius - 5) continue;
+    if (storm && wallDist(w, gate.x, gate.z) < FORT.keepOut) continue;
+    if (storm && FORT.watch.spots.some(([x, z]) => wallDist(w, x, z) < 6)) continue;
+    if (list.some((o) => segSeg(w.ax, w.az, w.bx, w.bz, o.ax, o.az, o.bx, o.bz) < WALL.apart)) continue;
+    list.push(w);
+  }
+  return list;
+}
+
+// The tall fence of logs around the keep, in short straight pieces.
+function makeFence() {
+  const F = FORT.fence, K = FORT.keep;
+  const list = [];
+  const step = (F.to - F.from) / F.steps;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < F.steps; i++) {
+      const a0 = F.from + i * step, a1 = a0 + step;
+      list.push({
+        kind: 'fence', r: F.radius, h: F.height, seed: i,
+        ax: K.x + side * Math.sin(a0) * F.ring, az: K.z + Math.cos(a0) * F.ring,
+        bx: K.x + side * Math.sin(a1) * F.ring, bz: K.z + Math.cos(a1) * F.ring,
+      });
+    }
+  }
+  return list;
+}
+
+// The parts of the fort that can be knocked down. Each one can be aimed at and hit like an orc.
+function makeForts(game, hpScale) {
+  const make = (kind, x, z) => {
+    const spec = FORT[kind];
+    const hp = Math.max(1, Math.round(spec.hp * hpScale));
+    return {
+      id: game.nextId++, fort: true, kind, x, z, vx: 0, vz: 0, hp, maxHp: hp, flash: 0,
+      def: { name: spec.name, radius: spec.radius, scale: spec.scale, score: spec.score, beans: spec.beans, hit: 2 },
+      open: kind !== 'keep', // the keep cannot be reached until the gate is down
+      yaw: yawTo(-x, -z), cd: (spec.every || 0) * game.rng.range(0.4, 1), draw: 0, aimAnim: 0,
+    };
+  };
+  const gate = gateSpot();
+  return [
+    ...FORT.watch.spots.map(([x, z]) => make('watch', x, z)),
+    make('gate', gate.x, gate.z),
+    make('keep', FORT.keep.x, FORT.keep.z),
+  ];
+}
+
+function makeObstacles(rng, kinds, walls, storm) {
+  const list = [];
+  const gate = gateSpot();
+  let tries = 0;
+  while (list.length < 11 && tries++ < 600) {
     const k = rng.pick(kinds);
     const ang = rng.range(0, TAU);
     const rad = rng.range(10, ARENA.radius - 4);
     const x = Math.sin(ang) * rad;
     const z = Math.cos(ang) * rad;
     if (list.some((o) => Math.hypot(o.x - x, o.z - z) < 7)) continue;
+    if (walls.some((w) => wallDist(w, x, z) < WALL.clear + k.r)) continue;
+    if (storm && Math.hypot(x - gate.x, z - gate.z) < FORT.keepOut) continue;
+    if (storm && FORT.watch.spots.some(([wx, wz]) => Math.hypot(x - wx, z - wz) < 6)) continue;
     list.push({ kind: k.kind, r: k.r, h: k.h, x, z, rot: rng.range(0, TAU), size: rng.range(0.9, 1.2) });
   }
   return list;
 }
 
 export class Game {
-  constructor({ players = [{}], difficulty = 'normal', seed = 12345, place = 'forest' } = {}) {
+  constructor({ players = [{}], difficulty = 'normal', seed = 12345, place = 'forest', mode = 'guard' } = {}) {
     this.rng = makeRng(seed);
     this.seed = seed;
     this.place = PLACES[place] ? place : 'forest';
+    this.mode = MODES[mode] ? mode : 'guard';
+    this.storm = this.mode === 'storm';
     this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal';
     this.diff = DIFFICULTY[this.difficulty];
     this.time = 0;
@@ -91,9 +197,15 @@ export class Game {
       zapCd: 2, ramCd: 3, ram: null, hurtFlash: 0, zapAnim: 0,
     };
 
-    this.obstacles = makeObstacles(this.rng, PLACES[this.place].obstacles);
     const n = Math.max(1, players.length);
     this.countScale = (0.55 + 0.45 * n) * this.diff.count;
+    this.walls = makeWalls(this.rng, this.storm);
+    this.obstacles = makeObstacles(this.rng, PLACES[this.place].obstacles, this.walls, this.storm);
+    // Storm the Fortress: the fort, its fence, and the war parties that come out of it.
+    this.forts = this.storm ? makeForts(this, (0.55 + 0.45 * n) * this.diff.hp) : [];
+    if (this.storm) this.walls.push(...makeFence());
+    this.partyTimer = 0;
+    this.lastStand = false;
     this.players = players.map((p, i) => {
       const ang = (i / n) * TAU + Math.PI;
       const x = Math.sin(ang) * 6.5;
@@ -109,7 +221,7 @@ export class Game {
         fireCd: 0, throwAnim: 0, aimLock: false, aimTarget: null,
         dragon: i % DRAGON_ORDER.length, prevSwap: false, prevBuild: false, buildHeld: false, preview: null,
         walk: 0, speedNow: 0,
-        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0 },
+        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, smashed: 0 },
       };
     });
 
@@ -135,6 +247,24 @@ export class Game {
     return this.phase === 'won' || this.phase === 'lost';
   }
 
+  // The parts of the fort, by name. All are undefined in Guard the Unicorn.
+  get keep() {
+    return this.forts.find((f) => f.kind === 'keep');
+  }
+
+  get gate() {
+    return this.forts.find((f) => f.kind === 'gate');
+  }
+
+  // Where orcs are coming from right now: spots at the tree line, or the fort's gate.
+  spawnMarks() {
+    if (this.storm) {
+      const g = gateSpot();
+      return [{ x: g.x, z: g.z + 1.5 }];
+    }
+    return this.gates.map((a) => ({ x: Math.sin(a) * (ARENA.radius + 2), z: Math.cos(a) * (ARENA.radius + 2) }));
+  }
+
   // Advance the game by dt seconds. inputs[i] drives players[i]:
   // { move, strafe, turn, fire, build, swap, jump }.
   step(dt, inputs = []) {
@@ -147,6 +277,7 @@ export class Game {
     this.updateTowers(dt);
     this.updateSidekicks(dt);
     this.updateOrcs(dt);
+    this.updateForts(dt);
     this.updatePuffs(dt);
     this.updateShots(dt);
     this.updateArrows(dt);
@@ -168,14 +299,53 @@ export class Game {
       const hurry = active.length > 0 && active.every((p) => inputs[p.index]?.fire);
       this.hurrying = hurry;
       this.phaseTimer -= dt * (hurry ? TIMING.hurry : 1);
-      if (this.phaseTimer <= 0) this.startWave(this.wave + 1);
+      if (this.phaseTimer <= 0) {
+        if (this.storm) this.startRaid();
+        else this.startWave(this.wave + 1);
+      }
     } else if (this.phase === 'wave') {
       this.waveClock += dt;
+      if (this.storm) {
+        // War parties keep coming until the keep falls. A crowd at the gate holds the next one back.
+        this.partyTimer -= dt;
+        if (this.partyTimer <= 0 && this.orcs.length + this.spawnQueue.length < 26 * this.countScale) {
+          this.partyTimer = FORT.partyEvery;
+          this.sendParty(FORT.parties[Math.min(this.wave + 1, FORT.parties.length - 1)], this.wave + 1);
+        }
+      }
       while (this.spawnQueue.length && this.spawnQueue[0].t <= this.waveClock) {
         this.spawnOrc(this.spawnQueue.shift());
       }
-      if (!this.spawnQueue.length && !this.orcs.length) this.waveCleared();
+      if (!this.storm && !this.spawnQueue.length && !this.orcs.length) this.waveCleared();
     }
+  }
+
+  startRaid() {
+    this.phase = 'wave';
+    this.waveClock = 0;
+    this.partyTimer = FORT.firstParty;
+    this.emit('raidStart', {});
+  }
+
+  // Queue up a war party at the fort's gate. `index` numbers the regular ones, which get tougher as they go.
+  sendParty(groups, index = -1) {
+    if (index >= 0) this.wave = index;
+    const gate = gateSpot();
+    for (const group of groups) {
+      const boss = ORCS[group.type].boss;
+      const count = boss ? group.count : Math.max(1, Math.round(group.count * this.countScale));
+      const every = boss ? group.every : group.every / Math.max(0.6, this.countScale);
+      for (let i = 0; i < count; i++) {
+        this.spawnQueue.push({
+          t: this.waveClock + group.at + i * every,
+          type: group.type,
+          x: gate.x + this.rng.range(-1.3, 1.3),
+          z: gate.z + 2.6 + this.rng.range(0, 1.6),
+        });
+      }
+    }
+    this.spawnQueue.sort((a, b) => a.t - b.t);
+    if (index >= 0) this.emit('party', { wave: index });
   }
 
   startWave(index) {
@@ -207,12 +377,15 @@ export class Game {
     this.emit('waveStart', { wave: index, gates: this.gates.slice(), boss: wave.groups.some((g) => ORCS[g.type].boss) });
   }
 
-  spawnOrc({ type, angle }) {
+  // An orc comes out of the trees at `angle`, or appears at (x, z) if those are given.
+  spawnOrc({ type, angle, x, z }) {
     const def = ORCS[type];
-    const hpScale = this.diff.hp * (def.boss ? 0.6 + 0.4 * this.players.length : 1 + 0.1 * this.wave);
-    const rad = ARENA.spawnRadius + this.rng.range(0, 3);
-    const x = Math.sin(angle) * rad;
-    const z = Math.cos(angle) * rad;
+    const hpScale = this.diff.hp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : 1) : 1 + 0.1 * Math.max(0, this.wave));
+    if (x == null) {
+      const rad = ARENA.spawnRadius + this.rng.range(0, 3);
+      x = Math.sin(angle) * rad;
+      z = Math.cos(angle) * rad;
+    }
     const maxHp = Math.max(1, Math.round(def.hp * hpScale));
     const orc = {
       id: this.nextId++, type, def, x, z, yaw: yawTo(-x, -z),
@@ -220,6 +393,7 @@ export class Game {
       hp: maxHp, maxHp,
       stun: 0, slowT: 0, slow: 1, attackCd: 0, bonkCd: 0, roarCd: 6,
       attackAnim: 0, attacking: false, flash: 0, walk: this.rng.range(0, 6), age: 0,
+      pass: null, // the wall this orc is walking around
       hunt: 0, tired: 0, // wargs
       draw: 0, // archers
       castCd: MAGE.firstCast, casting: 0, spell: 'fog', // mages
@@ -347,6 +521,9 @@ export class Game {
     for (const o of this.obstacles) {
       if (o.h > g && o.h < 3 && Math.hypot(p.x - o.x, p.z - o.z) < o.r) g = o.h;
     }
+    for (const w of this.walls) {
+      if (w.h > g && w.h < 3 && wallDist(w, p.x, p.z) < w.r) g = w.h;
+    }
     return g;
   }
 
@@ -367,6 +544,8 @@ export class Game {
     const r = PLAYER.radius;
     // Anything the player is above can be crossed, or stood on.
     for (const o of this.obstacles) if (p.y < o.h - 0.05) pushOut(p, o.x, o.z, o.r + r);
+    for (const w of this.walls) if (p.y < w.h - 0.05) pushOutWall(p, w, w.r + r);
+    for (const f of this.forts) if (f.hp > 0) pushOut(p, f.x, f.z, f.def.radius + r);
     for (const t of this.towers) pushOut(p, t.x, t.z, TOWER.radius + r);
     pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
     for (const o of this.orcs) if (o.hp > 0) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
@@ -375,20 +554,22 @@ export class Game {
     if (d > max) { p.x *= max / d; p.z *= max / d; }
   }
 
-  // Aim help: find the orc closest to the middle of the player's view.
+  // Aim help: find the orc closest to the middle of the player's view. With no orc there,
+  // a part of the fort will do.
   findAimTarget(p) {
     let best = null, bestScore = Infinity;
-    for (const o of this.orcs) {
-      if (o.hp <= 0) continue;
+    const look = (o, extra) => {
+      if (o.hp <= 0) return;
       const dx = o.x - p.x, dz = o.z - p.z;
       const d = Math.hypot(dx, dz);
-      if (d > PUFF.aimRange || d < 0.05) continue;
-      if (this.hiddenInFog(o, p)) continue;
+      if (d > PUFF.aimRange || d < 0.05) return;
       const ang = Math.abs(wrapAngle(yawTo(dx, dz) - p.yaw));
-      if (ang > PUFF.aimCone + Math.atan2(o.def.radius, d)) continue;
-      const s = ang + d * 0.004;
+      if (ang > PUFF.aimCone + Math.atan2(o.def.radius, d)) return;
+      const s = ang + d * 0.004 + extra;
       if (s < bestScore) { bestScore = s; best = o; }
-    }
+    };
+    for (const o of this.orcs) if (!this.hiddenInFog(o, p)) look(o, 0);
+    for (const f of this.forts) if (f.open) look(f, 10);
     return best;
   }
 
@@ -445,6 +626,8 @@ export class Game {
     else if (fromHome > ARENA.radius - 1.5) reason = 'edge';
     else if (fromHome < TOWER.keepOut) reason = 'unicorn';
     else if (this.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + TOWER.radius + 0.5)) reason = 'blocked';
+    else if (this.walls.some((w) => wallDist(w, x, z) < w.r + TOWER.radius + 0.5)) reason = 'blocked';
+    else if (this.forts.some((f) => f.hp > 0 && Math.hypot(f.x - x, f.z - z) < f.def.radius + TOWER.radius + 0.5)) reason = 'blocked';
     else if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.spacing)) reason = 'close';
     else if (this.bank < cost) reason = 'beans';
     return { mode: 'place', tower: null, type, x, z, ok: !reason, reason, cost, range: def.range[0] };
@@ -525,7 +708,8 @@ export class Game {
     u.ramCd -= dt;
     u.hurtFlash = Math.max(0, u.hurtFlash - dt * 3);
     u.zapAnim = Math.max(0, u.zapAnim - dt * 2.5);
-    if (this.phase !== 'wave') u.hp = Math.min(u.maxHp, u.hp + UNICORN.regen * dt);
+    // The unicorn gets its breath back between waves, or in a raid, whenever no orc is about.
+    if (this.phase !== 'wave' || (this.storm && !this.orcs.length)) u.hp = Math.min(u.maxHp, u.hp + UNICORN.regen * dt);
 
     if (u.ram) {
       const r = u.ram;
@@ -620,7 +804,21 @@ export class Game {
       const score = nearestToSelf ? d : Math.hypot(o.x, o.z);
       if (score < bd) { bd = score; best = o; }
     }
+    if (best) return best;
+    // With no orc to fight, a dragon turns on the nearest part of the fort.
+    for (const f of this.forts) {
+      if (f.hp <= 0 || !f.open) continue;
+      const d = Math.hypot(f.x - x, f.z - z);
+      if (d > range + f.def.radius) continue;
+      if (d < bd) { bd = d; best = f; }
+    }
     return best;
+  }
+
+  // Hurt an orc or a part of the fort.
+  hit(target, dmg, by) {
+    if (target.fort) this.damageFort(target, dmg, by);
+    else this.damageOrc(target, dmg, by);
   }
 
   // One attack by a dragon at (x, z) whose mouth is `top` high. Towers and sidekicks share this.
@@ -642,6 +840,20 @@ export class Game {
         this.damageOrc(o, def.damage[L], -1);
       }
       this.emit('frostPulse', { x, z, range });
+    } else if (type === 'cyborg') {
+      // A laser. It goes straight through everything in its way, out to the end of its range.
+      const dx = best.x - x, dz = best.z - z;
+      const d = Math.hypot(dx, dz) || 1;
+      const ux = dx / d, uz = dz / d;
+      const len = def.range[L] + 1;
+      const inBeam = (o) => {
+        const along = (o.x - x) * ux + (o.z - z) * uz;
+        if (along < 0 || along > len + o.def.radius) return false;
+        return Math.abs((o.x - x) * uz - (o.z - z) * ux) <= def.width + o.def.radius;
+      };
+      for (const o of this.orcs) if (o.hp > 0 && inBeam(o)) this.damageOrc(o, def.damage[L], -1);
+      for (const f of this.forts) if (f.hp > 0 && f.open && inBeam(f)) this.damageFort(f, def.damage[L], -1);
+      this.emit('laser', { x, y: top, z, tx: x + ux * len, ty: Math.min(top, 1.1), tz: z + uz * len, level: L });
     } else {
       const fl = def.flight;
       this.shots.push({
@@ -728,7 +940,7 @@ export class Game {
         const stepLen = s.speed * dt;
         if (d <= stepLen + 0.3) {
           s.done = true;
-          if (s.target && s.target.hp > 0) this.damageOrc(s.target, s.damage, -1);
+          if (s.target && s.target.hp > 0) this.hit(s.target, s.damage, -1);
           this.emit('emberHit', { x: s.tx, z: s.tz, y: s.ty });
         } else {
           s.x += (dx / d) * stepLen; s.z += (dz / d) * stepLen; s.y += (dy / d) * stepLen;
@@ -745,6 +957,10 @@ export class Game {
             if (o.hp <= 0) continue;
             const d = Math.hypot(o.x - s.tx, o.z - s.tz);
             if (d < s.splash + o.def.radius) this.damageOrc(o, s.damage, -1);
+          }
+          for (const f of this.forts) {
+            if (f.hp <= 0 || !f.open) continue;
+            if (Math.hypot(f.x - s.tx, f.z - s.tz) < s.splash + f.def.radius) this.damageFort(f, s.damage, -1);
           }
           this.emit('bombLand', { x: s.tx, z: s.tz, radius: s.splash });
         }
@@ -794,9 +1010,55 @@ export class Game {
     };
     for (const ob of this.obstacles) check(ob.x, ob.z, ob.r);
     if (!o.def.boss) for (const t of this.towers) check(t.x, t.z, TOWER.radius);
+    for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') check(f.x, f.z, f.def.radius);
     dx += ax; dz += az;
     const l = Math.hypot(dx, dz) || 1;
     return [dx / l, dz / l];
+  }
+
+  // Where an orc should walk to get to (gx, gz): straight there, or to the corner of a wall that
+  // is in the way. Of the two ends, it picks the one that makes the shorter trip.
+  route(o, gx, gz) {
+    let tx = gx, tz = gz;
+    // An orc that has just reached a corner forgets that wall until it is well clear, and lets
+    // the round end of the wall slide it the rest of the way around.
+    if (o.pass && Math.hypot(o.x - o.pass.x, o.z - o.pass.z) > 4.5) o.pass = null;
+    for (let pass = 0; pass < 3; pass++) {
+      let wall = null, wd = Infinity;
+      for (const w of this.walls) {
+        if (o.pass && o.pass.wall === w) continue;
+        const d0 = wallDist(w, o.x, o.z);
+        const near = segSeg(o.x, o.z, tx, tz, w.ax, w.az, w.bx, w.bz);
+        // In the way: the path runs into the wall, and is not just leaving from beside it.
+        if (near > w.r + o.def.radius + 0.25 || near > d0 - 0.05) continue;
+        if (d0 < wd) { wd = d0; wall = w; }
+      }
+      if (!wall) break;
+      const len = Math.hypot(wall.bx - wall.ax, wall.bz - wall.az) || 1;
+      const ux = (wall.bx - wall.ax) / len, uz = (wall.bz - wall.az) / len;
+      // The corners on this orc's side of the wall, a little way out from each end.
+      const side = (o.x - wall.ax) * uz - (o.z - wall.az) * ux >= 0 ? 1 : -1;
+      const pad = (wall.r + o.def.radius + 0.9) * 0.75;
+      const nx = uz * side * pad, nz = -ux * side * pad;
+      const ex = wall.ax - ux * pad + nx, ez = wall.az - uz * pad + nz;
+      const fx = wall.bx + ux * pad + nx, fz = wall.bz + uz * pad + nz;
+      const viaA = Math.hypot(ex - o.x, ez - o.z) + Math.hypot(gx - ex, gz - ez);
+      const viaB = Math.hypot(fx - o.x, fz - o.z) + Math.hypot(gx - fx, gz - fz);
+      if (viaA <= viaB) { tx = ex; tz = ez; } else { tx = fx; tz = fz; }
+      if (Math.hypot(tx - o.x, tz - o.z) < 0.7) {
+        o.pass = { wall, x: tx, z: tz };
+        tx = gx; tz = gz;
+      }
+    }
+    return [tx, tz];
+  }
+
+  // True when a wall too tall to see over stands between two spots.
+  fenceBetween(x0, z0, x1, z1) {
+    for (const w of this.walls) {
+      if (w.h > 2 && segSeg(x0, z0, x1, z1, w.ax, w.az, w.bx, w.bz) < w.r) return true;
+    }
+    return false;
   }
 
   updateOrcs(dt) {
@@ -832,7 +1094,7 @@ export class Game {
           for (const p of this.players) {
             if (p.dizzy > 0) continue;
             const d = Math.hypot(p.x - o.x, p.z - o.z);
-            if (d < pd) { pd = d; prey = p; }
+            if (d < pd && !this.fenceBetween(o.x, o.z, p.x, p.z)) { pd = d; prey = p; }
           }
         }
         if (prey) {
@@ -898,7 +1160,9 @@ export class Game {
         if (hold) {
           // Standing still to shoot or cast.
         } else if (dist > stop) {
-          const [dx, dz] = this.steer(o, tx / dist, tz / dist);
+          const [wx, wz] = this.route(o, gx, gz);
+          const wd = Math.hypot(wx - o.x, wz - o.z) || 1e-4;
+          const [dx, dz] = this.steer(o, (wx - o.x) / wd, (wz - o.z) / wd);
           const sp = def.speed * o.slow * this.diff.speed;
           tvx = dx * sp; tvz = dz * sp;
         } else if (clubs) {
@@ -913,7 +1177,8 @@ export class Game {
         if (def.boss) {
           o.roarCd -= dt;
           if (o.roarCd <= 0) {
-            const near = [...this.towers, ...this.sidekicks].filter((t) => Math.hypot(t.x - o.x, t.z - o.z) < 14);
+            // Cyborg dragons do not scare.
+            const near = [...this.towers, ...this.sidekicks].filter((t) => !DRAGONS[t.type].steady && Math.hypot(t.x - o.x, t.z - o.z) < 14);
             if (near.length) {
               o.roarCd = 9;
               for (const t of near) t.scared = 3;
@@ -957,6 +1222,9 @@ export class Game {
       if (o.hp <= 0) continue;
       const r = o.def.radius;
       for (const ob of this.obstacles) pushOut(o, ob.x, ob.z, ob.r + r);
+      for (const w of this.walls) pushOutWall(o, w, w.r + r);
+      // Orcs go in and out through their own gate.
+      for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') pushOut(o, f.x, f.z, f.def.radius + r);
       if (!o.def.boss) for (const t of this.towers) pushOut(o, t.x, t.z, TOWER.radius + r);
       pushOut(o, 0, 0, UNICORN.radius + r);
     }
@@ -978,8 +1246,7 @@ export class Game {
 
   // ------------------------------------------------------ arrows and spells
 
-  shootArrow(o, mark, atPlayer) {
-    const y = ARROW.height * o.def.scale;
+  shootArrow(o, mark, atPlayer, y = ARROW.height * o.def.scale) {
     let tx = mark.x, tz = mark.z;
     const far = Math.hypot(tx - o.x, tz - o.z) || 1;
     if (atPlayer) {
@@ -1035,6 +1302,7 @@ export class Game {
       let blocked = false;
       for (const ob of this.obstacles) if (a.y < ob.h && near(ob.x, ob.z) < ob.r * 0.85) { blocked = true; break; }
       if (!blocked) for (const t of this.towers) if (a.y < 2 && near(t.x, t.z) < TOWER.radius * 0.9) { blocked = true; break; }
+      if (!blocked) for (const w of this.walls) if (a.y < w.h && w.h > 2 && wallDist(w, a.x, a.z) < w.r) { blocked = true; break; }
       if (blocked) {
         a.done = true;
         this.emit('arrowMiss', { x: a.x, y: a.y, z: a.z });
@@ -1047,7 +1315,7 @@ export class Game {
   castSpell(o) {
     let tower = null, td = MAGE.hexRange;
     for (const t of this.towers) {
-      if (t.hexed > 0) continue;
+      if (t.hexed > 0 || DRAGONS[t.type].steady) continue; // a hex slides off a cyborg
       const d = Math.hypot(t.x - o.x, t.z - o.z);
       if (d < td) { td = d; tower = t; }
     }
@@ -1064,6 +1332,68 @@ export class Game {
       this.emit('fog', { x, z, r: MAGE.fogRadius, fromX: o.x, fromZ: o.z });
     }
     o.spell = hex ? 'fog' : 'hex';
+  }
+
+  // ------------------------------------------------------------- the fort
+
+  damageFort(f, dmg, by) {
+    if (f.hp <= 0) return;
+    if (by >= 0 && this.players[by]) this.players[by].stats.smashed += Math.min(dmg, f.hp);
+    f.hp -= dmg;
+    f.flash = 0.12;
+    this.emit('fortHurt', { kind: f.kind, x: f.x, z: f.z });
+    if (f.kind === 'keep' && !this.lastStand && f.hp <= f.maxHp / 2 && f.hp > 0) {
+      this.lastStand = true;
+      this.sendParty(FORT.lastStand);
+      this.emit('lastStand', { x: f.x, z: f.z });
+    }
+    if (f.hp > 0) return;
+    f.hp = 0;
+    this.score += f.def.score;
+    if (f.def.beans > 0) {
+      this.beans.push({ id: this.nextId++, x: f.x, z: f.z + f.def.radius + 0.8, value: f.def.beans, age: 0, homing: false });
+    }
+    const left = this.forts.filter((o) => o.kind === f.kind && o.hp > 0).length;
+    this.emit('fortDown', { kind: f.kind, x: f.x, z: f.z, radius: f.def.radius, left });
+    if (f.kind === 'gate') {
+      this.keep.open = true; // the way to the keep is clear
+    } else if (f.kind === 'keep') {
+      this.score += Math.round(this.unicorn.hp) * 10 + this.bank * 2;
+      this.phase = 'won';
+      this.emit('won', {});
+    }
+  }
+
+  // The archer on each watchtower shoots at any player who comes close.
+  updateForts(dt) {
+    for (const f of this.forts) {
+      f.flash = Math.max(0, f.flash - dt);
+      if (f.kind !== 'watch' || f.hp <= 0) continue;
+      f.cd -= dt;
+      f.aimAnim = Math.max(0, f.aimAnim - dt * 2.5);
+      let prey = null, pd = FORT.watch.range;
+      if (this.phase === 'wave') {
+        for (const p of this.players) {
+          if (p.dizzy > 0) continue;
+          const d = Math.hypot(p.x - f.x, p.z - f.z);
+          if (d < pd) { pd = d; prey = p; }
+        }
+      }
+      if (!prey) { f.draw = 0; continue; }
+      f.yaw = turnToward(f.yaw, yawTo(prey.x - f.x, prey.z - f.z), 6 * dt);
+      if (f.draw > 0) {
+        f.draw -= dt;
+        f.aimAnim = Math.max(f.aimAnim, 0.5);
+        if (f.draw <= 0) {
+          f.draw = 0;
+          f.cd = FORT.watch.every;
+          f.aimAnim = 1;
+          this.shootArrow(f, prey, true, FORT.watch.height);
+        }
+      } else if (f.cd <= 0) {
+        f.draw = ARROW.aimTime;
+      }
+    }
   }
 
   updateFogs(dt) {
@@ -1094,9 +1424,15 @@ export class Game {
         const d = Math.hypot(o.x - x0, o.z - z0);
         if (d < hd) { hd = d; hit = o; }
       }
+      for (const o of this.forts) {
+        if (o.hp <= 0) continue;
+        if (near(o.x, o.z) > o.def.radius + PUFF.radius) continue;
+        const d = Math.hypot(o.x - x0, o.z - z0);
+        if (d < hd) { hd = d; hit = o; }
+      }
       if (hit) {
         f.done = true;
-        this.damageOrc(hit, PUFF.damage, f.owner);
+        this.hit(hit, PUFF.damage, f.owner);
         this.emit('puffHit', { player: f.owner, x: f.x, z: f.z, y: f.y });
         continue;
       }
@@ -1106,6 +1442,11 @@ export class Game {
           this.emit('puffMiss', { x: f.x, z: f.z, y: f.y });
           break;
         }
+      }
+      // Fluff sails over a low wall, but not over the fort's fence.
+      if (!f.done && this.fenceBetween(x0, z0, f.x, f.z)) {
+        f.done = true;
+        this.emit('puffMiss', { x: f.x, z: f.z, y: f.y });
       }
     }
     if (this.puffs.some((f) => f.done)) this.puffs = this.puffs.filter((f) => !f.done);

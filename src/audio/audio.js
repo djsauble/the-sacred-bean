@@ -324,6 +324,9 @@ export class GameAudio {
       case 'hex': this.notes([79, 75, 72, 68, 63], 'square', 0.1, 0.07, 0.16); break;
       case 'fog': this.hiss({ kind: 'lowpass', from: 300, to: 1400, dur: 1.1, vol: 0.22 }); this.tone({ from: 180, to: 90, dur: 0.9, vol: 0.14 }); break;
       case 'dispel': this.notes([68, 72, 75, 80, 84], 'sine', 0.16, 0.05, 0.2); break;
+      case 'laser': this.tone({ type: 'sawtooth', from: 1900, to: 320, dur: 0.2, vol: 0.14 }); this.tone({ type: 'square', from: 2400, to: 900, dur: 0.12, vol: 0.06 }); break;
+      case 'fortHurt': this.tone({ type: 'triangle', from: 150, to: 90, dur: 0.07, vol: 0.16 }); break;
+      case 'fortDown': this.tone({ from: 120, to: 28, dur: 0.9, vol: 0.5 }); this.hiss({ kind: 'lowpass', from: 2600, to: 100, dur: 1.1, vol: 0.45 }); this.notes([60, 55, 48], 'triangle', 0.14, 0.12, 0.3); break;
       default:
     }
   }
@@ -337,10 +340,14 @@ export class GameAudio {
       recovered: 'recovered', waveStart: 'horn', waveClear: 'clear', roar: 'roar', won: 'won', lost: 'lost',
       jump: 'jump', land: 'land', sidekick: 'sidekick', arrow: 'arrow', arrowHit: 'arrowHit',
       castStart: 'cast', hex: 'hex', fog: 'fog', dispel: 'dispel',
+      laser: 'laser', fortDown: 'fortDown', raidStart: 'horn', lastStand: 'roar',
     };
+    // A fort that is under dragon fire is hit many times a second. One thud in a while is plenty.
+    const now = this.ctx ? this.ctx.currentTime : 0;
     for (const e of events) {
       if (map[e.type]) this.play(map[e.type]);
       else if (e.type === 'spawn' && e.orcType === 'warg') this.play('howl');
+      else if (e.type === 'fortHurt' && now - (this.lastPlayed.get('fortHurt') || 0) > 0.16) this.play('fortHurt');
     }
   }
 }

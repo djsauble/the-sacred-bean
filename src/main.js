@@ -2,7 +2,10 @@
 
 import { Game, yawTo } from './sim/game.js';
 import { botInput, makeBot } from './sim/bots.js';
-import { ANIMALS, ANIMAL_NAMES, ARENA, DIFFICULTY, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS } from './sim/config.js';
+import {
+  ANIMALS, ANIMAL_NAMES, ARENA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
+} from './sim/config.js';
+import { STORY, ending, chapters } from './story.js';
 import { Renderer, layoutViews } from './gfx/renderer.js';
 import { Input, deviceInfo } from './input.js';
 import { GameAudio } from './audio/audio.js';
@@ -32,6 +35,9 @@ const app = {
   seats: [null, null, null, null], // { device, animal, view, ready }
   difficulty: 'normal',
   place: 'forest',
+  quest: 'guard', // which game: 'guard' the unicorn, or 'storm' the fortress
+  briefing: false, // the story card is up, and the game has not begun
+  briefTime: 0,
   steady: false, // no camera bob, shake, or sway
   views: {}, // each device's last choice of view: 'eyes' or 'behind'
   countdown: 0,
@@ -51,21 +57,44 @@ app.audioState = () => (audio.ctx ? audio.ctx.state : 'off');
 function loadBest() {
   try { return JSON.parse(localStorage.getItem('sacred-bean-best')) || {}; } catch { return {}; }
 }
+// Bests are kept for each game and each level of anger. Guard the Unicorn uses the plain names it always had.
+const bestKey = (quest, difficulty) => (quest === 'guard' ? difficulty : `${quest}:${difficulty}`);
 function saveBest(game) {
   const best = loadBest();
-  const old = best[game.difficulty];
+  const key = bestKey(game.mode, game.difficulty);
+  const old = best[key];
   if (!old || game.score > old.score) {
-    best[game.difficulty] = { score: game.score, wave: game.wave + 1, won: game.phase === 'won' };
+    best[key] = { score: game.score, wave: game.wave + 1, won: game.phase === 'won' };
     try { localStorage.setItem('sacred-bean-best', JSON.stringify(best)); } catch { /* private mode */ }
     return true;
   }
   return false;
 }
 function showBest() {
-  const b = loadBest()[app.difficulty];
-  $('best').textContent = b
-    ? `Best on ${DIFFICULTY[app.difficulty].label}: ${b.score} points, ${b.won ? 'unicorn saved' : `reached wave ${b.wave}`}.`
-    : '';
+  const b = loadBest()[bestKey(app.quest, app.difficulty)];
+  const how = !b ? '' : app.quest === 'storm'
+    ? (b.won ? 'fortress knocked down' : `held out for ${b.wave} war parties`)
+    : (b.won ? 'unicorn saved' : `reached wave ${b.wave}`);
+  $('best').textContent = b ? `Best at ${MODES[app.quest].name} on ${DIFFICULTY[app.difficulty].label}: ${b.score} points, ${how}.` : '';
+}
+
+// ------------------------------------------------------------ the story so far
+
+const CHAPTERS = chapters(PLACE_ORDER, MODE_ORDER);
+const PART_NAMES = ['Part one', 'Part two'];
+
+function loadStory() {
+  try { return JSON.parse(localStorage.getItem('sacred-bean-story')) || {}; } catch { return {}; }
+}
+function saveChapter(place, quest) {
+  const done = loadStory();
+  done[`${place}:${quest}`] = true;
+  try { localStorage.setItem('sacred-bean-story', JSON.stringify(done)); } catch { /* private mode */ }
+}
+// The part of the story that comes after this one, or null at the very end.
+function nextChapter(place, quest) {
+  const i = CHAPTERS.findIndex((c) => c.place === place && c.mode === quest);
+  return CHAPTERS[i + 1] || null;
 }
 
 // ------------------------------------------------------------ saved choices
@@ -76,15 +105,17 @@ function loadPrefs() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('sacred-bean-prefs')) || {}; } catch { /* private mode */ }
   if (PLACES[saved.place]) app.place = saved.place;
+  if (MODES[saved.quest]) app.quest = saved.quest;
   app.steady = !!saved.steady;
   for (const [device, view] of Object.entries(saved.views || {})) if (VIEW_NAMES[view]) app.views[device] = view;
   // Links can set these too: ?place=tundra&steady=1&view=behind
   if (PLACES[params.get('place')]) app.place = params.get('place');
+  if (MODES[params.get('mode')]) app.quest = params.get('mode');
   if (params.has('steady')) app.steady = params.get('steady') !== '0';
 }
 function savePrefs() {
   try {
-    localStorage.setItem('sacred-bean-prefs', JSON.stringify({ place: app.place, steady: app.steady, views: app.views }));
+    localStorage.setItem('sacred-bean-prefs', JSON.stringify({ place: app.place, quest: app.quest, steady: app.steady, views: app.views }));
   } catch { /* private mode */ }
 }
 
@@ -102,20 +133,31 @@ function buildLobby() {
     b.addEventListener('click', () => { setDifficulty(key); b.blur(); });
     box.appendChild(b);
   }
+  const quests = $('mode');
+  for (const key of MODE_ORDER) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = MODES[key].name;
+    b.dataset.key = key;
+    b.addEventListener('click', () => { setQuest(key); b.blur(); });
+    quests.appendChild(b);
+  }
   const places = $('place');
   for (const key of PLACE_ORDER) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = PLACES[key].name;
     b.dataset.key = key;
     b.addEventListener('click', () => { setPlace(key); b.blur(); });
     places.appendChild(b);
   }
   setPlace(app.place, false);
+  setQuest(app.quest, false);
   $('opt-steady').checked = app.steady;
   $('opt-steady').addEventListener('change', (e) => { app.steady = e.target.checked; savePrefs(); e.target.blur(); });
   $('opt-music').addEventListener('change', (e) => { audio.setMusic(e.target.checked); e.target.blur(); });
   $('opt-sfx').addEventListener('change', (e) => { audio.setSfx(e.target.checked); e.target.blur(); });
+  // Drop focus here too, or Space would fold the controls away as well as throwing fluff.
+  $('help').addEventListener('toggle', () => document.activeElement && document.activeElement.blur());
   showBest();
   drawSeats();
 }
@@ -130,10 +172,40 @@ function setDifficulty(key) {
 function setPlace(key, restart = true) {
   const changed = app.place !== key;
   app.place = key;
-  for (const b of $('place').children) b.setAttribute('aria-pressed', String(b.dataset.key === key));
-  $('place-blurb').textContent = PLACES[key].blurb;
   savePrefs();
+  drawTale();
   if (restart && changed && app.mode === 'lobby') startDemo();
+}
+
+// Picks which game to play: guard the unicorn, or storm the fortress.
+function setQuest(key, restart = true) {
+  const changed = app.quest !== key;
+  app.quest = key;
+  savePrefs();
+  drawTale();
+  showBest();
+  if (restart && changed && app.mode === 'lobby') startDemo();
+}
+
+// The goal, the story for the place and game that are picked, and which parts have been won.
+function drawTale() {
+  const done = loadStory();
+  for (const b of $('mode').children) b.setAttribute('aria-pressed', String(b.dataset.key === app.quest));
+  for (const b of $('place').children) {
+    const key = b.dataset.key;
+    b.setAttribute('aria-pressed', String(key === app.place));
+    const won = MODE_ORDER.filter((m) => done[`${key}:${m}`]).length;
+    b.textContent = PLACES[key].name;
+    const pips = document.createElement('span');
+    pips.className = 'pips';
+    pips.textContent = '★'.repeat(won) + '☆'.repeat(MODE_ORDER.length - won);
+    pips.title = `${won} of ${MODE_ORDER.length} parts of the story won here`;
+    b.appendChild(pips);
+  }
+  const tale = STORY[app.place][app.quest];
+  $('goal').textContent = MODES[app.quest].goal;
+  $('tale-title').textContent = `${PART_NAMES[MODE_ORDER.indexOf(app.quest)]}: ${tale.title}${done[`${app.place}:${app.quest}`] ? ' ★' : ''}`;
+  $('tale-text').textContent = tale.intro[0];
 }
 
 function hint(parent, key, text) {
@@ -158,22 +230,16 @@ function drawSeats() {
     state.className = 'state';
     li.append(who, state);
     if (!seat) {
-      state.textContent = 'Empty. Press your throw button to join.';
+      state.textContent = 'Empty';
     } else {
       const k = deviceInfo(seat.device);
-      state.textContent = seat.ready ? `${k.name}. Ready!` : `${k.name}.`;
-      const view = document.createElement('div');
-      view.className = 'view';
-      view.textContent = `View: ${VIEW_NAMES[seat.view].toLowerCase()}`;
-      li.append(view);
+      state.textContent = seat.ready ? `${k.name}. Ready!` : `${k.name}. ${VIEW_NAMES[seat.view]}.`;
       if (!seat.ready) {
         const hints = document.createElement('div');
         hints.className = 'hints';
         hint(hints, k.turn, 'animal');
         hint(hints, k.view, 'view');
-        hint(hints, k.swap, 'place');
         hint(hints, k.fire, 'ready');
-        hint(hints, k.build, 'leave');
         li.append(hints);
       }
     }
@@ -182,7 +248,7 @@ function drawSeats() {
 }
 
 function startDemo() {
-  app.demo = new Game({ players: [{ animal: 'bunny' }, { animal: 'fox' }], difficulty: 'easy', place: app.place, seed: (Math.random() * 1e9) | 0 });
+  app.demo = new Game({ players: [{ animal: 'bunny' }, { animal: 'fox' }], difficulty: 'easy', place: app.place, mode: app.quest, seed: (Math.random() * 1e9) | 0 });
   app.demoBots = [makeBot(), makeBot()];
   renderer.setGame(app.demo);
 }
@@ -197,8 +263,11 @@ function enterLobby() {
   $('hud').hidden = true;
   $('pause').hidden = true;
   $('over').hidden = true;
+  $('brief').hidden = true;
+  app.briefing = false;
   audio.setIntensity(0);
   showBest();
+  drawTale();
   drawSeats();
   startDemo();
 }
@@ -260,7 +329,7 @@ function updateLobby(dt) {
   } else {
     app.countdown = 0;
     status.textContent = joined.length
-      ? 'The game starts when everyone is ready.'
+      ? 'Press throw again when you are ready.'
       : 'Press Space, Enter, or A on a gamepad to join. Up to four can play.';
   }
   if (changed) drawSeats();
@@ -276,10 +345,21 @@ function updateLobby(dt) {
   app.demo.events.length = 0;
 }
 
-function orbitCam(t, radius = 16, height = 5.5) {
+// A camera that circles slowly around (cx, cz), looking at a spot `look` high.
+function orbitCam(t, radius = 16, height = 5.5, cx = 0, cz = 0, look = 1.6) {
   const a = t * 0.07;
   const x = Math.sin(a) * radius, z = Math.cos(a) * radius;
-  return { x, y: height, z, yaw: yawTo(-x, -z), pitch: -Math.atan2(height - 1.6, radius), roll: 0 };
+  return { x: cx + x, y: height, z: cz + z, yaw: yawTo(-x, -z), pitch: -Math.atan2(height - look, radius), roll: 0 };
+}
+
+// What the story card shows behind it: the thing the game is about. The unicorn you must
+// protect, or the keep you must knock down. It swings back and forth so the fort is seen from the front.
+function briefCam(game, t) {
+  // Both cameras look down past their subject, which lifts it clear of the card.
+  if (!game.storm) return orbitCam(t * 3, 8.5, 3.2, 0, 0, -1.5);
+  const a = Math.sin(t * 0.25) * 0.7;
+  const x = Math.sin(a) * 24, z = Math.cos(a) * 24;
+  return { x: FORT.keep.x + x, y: 7, z: FORT.keep.z + z, yaw: yawTo(-x, -z), pitch: -0.3, roll: 0 };
 }
 
 // ------------------------------------------------------------------- play
@@ -290,6 +370,7 @@ function startGame(players) {
     players: players.map((p) => ({ animal: p.animal })),
     difficulty: app.difficulty,
     place: app.place,
+    mode: app.quest,
     seed: Number(params.get('seed')) || (Date.now() % 2147483647),
   });
   for (const p of players) if (p.bot) p.mem = makeBot();
@@ -300,14 +381,56 @@ function startGame(players) {
   app.overTimer = 0;
   $('lobby').hidden = true;
   $('over').hidden = true;
-  $('hud').hidden = false;
   audio.setIntensity(1);
-  hud.announce('Get ready', 'Hatch a dragon before the orcs come.', 4);
+  // People get the story first. Bots do not read.
+  if (players.some((p) => !p.bot) || params.get('brief') === '1') showBrief();
+  else beginPlay();
+}
+
+const GOALS = {
+  guard: 'Your job: protect the pink unicorn. Throw fluff at the orcs, and hatch dragons to help. If the unicorn runs out of health, the orcs take their bean back and you lose.',
+  storm: 'Your job: knock down the keep, where the green bean glows. Orcs will march out of the gate to get the unicorn, so somebody has to guard it. If the unicorn runs out of health, you lose.',
+};
+
+// The story card: what has happened, what to do about it, and which buttons do what.
+function showBrief() {
+  const tale = STORY[app.place][app.quest];
+  app.briefing = true;
+  app.briefTime = 0;
+  $('hud').hidden = true;
+  $('brief-part').textContent = `${PLACES[app.place].name}. ${PART_NAMES[MODE_ORDER.indexOf(app.quest)]} of two.`;
+  $('brief-title').textContent = tale.title;
+  $('brief-text').textContent = tale.intro.join(' ');
+  $('brief-goal').textContent = GOALS[app.quest];
+  const keys = $('brief-keys');
+  keys.textContent = '';
+  for (const p of app.players) {
+    const k = deviceInfo(p.device);
+    const li = document.createElement('li');
+    li.append(`${ANIMAL_NAMES[p.animal]}, ${k.name.toLowerCase()}: `);
+    hint(li, k.move, 'move');
+    hint(li, k.fire, 'throw');
+    hint(li, k.build, 'build');
+    hint(li, k.swap, 'swap dragon');
+    hint(li, k.jump, 'jump');
+    keys.appendChild(li);
+  }
+  $('brief-prompt').textContent = 'Press your throw button to begin.';
+  $('brief').hidden = false;
+}
+
+function beginPlay() {
+  app.briefing = false;
+  $('brief').hidden = true;
+  $('hud').hidden = false;
+  if (app.game.storm) hud.announce('Get ready', 'Hatch a dragon to guard the unicorn. The fort is the red squares on your radar.', 4.5);
+  else hud.announce('Protect the unicorn', 'Hatch a dragon before the orcs come.', 4);
 }
 
 function musicLevel(game) {
-  if (game.phase === 'wave') return game.wave >= game.waveCount - 1 ? 5 : 2 + Math.min(2, Math.floor(game.wave / 2.5));
-  return 1;
+  if (game.phase !== 'wave') return 1;
+  if (game.storm) return game.orcs.some((o) => o.def.boss) ? 5 : 2 + Math.min(2, Math.floor(game.wave / 3));
+  return game.wave >= game.waveCount - 1 ? 5 : 2 + Math.min(2, Math.floor(game.wave / 2.5));
 }
 
 // Where a player's camera is. Two things make it gentler for anyone who gets queasy:
@@ -353,6 +476,13 @@ function updatePlaying(dt) {
     return now;
   });
 
+  if (app.briefing) {
+    // The card stays up for a moment at least, so that nobody skips it by accident.
+    app.briefTime += dt;
+    if (quitPressed) enterLobby();
+    else if (firePressed && app.briefTime > 0.8) beginPlay();
+    return;
+  }
   if (!game.over && pausePressed) {
     app.paused = !app.paused;
     $('pause').hidden = !app.paused;
@@ -381,16 +511,21 @@ function updatePlaying(dt) {
 function showOver(game) {
   const won = game.phase === 'won';
   const isBest = saveBest(game);
+  const end = ending(game);
   $('over').classList.toggle('lost', !won);
-  $('over-title').textContent = won ? 'The unicorn is safe' : 'The bean is lost';
-  $('over-text').textContent = won
-    ? 'The orcs went home. The bean is gone for good. The unicorn burps, unrepentant.'
-    : `The orcs got their bean back on wave ${game.wave + 1}. It was a little chewed.`;
+  $('over-title').textContent = end.title;
+  $('over-text').textContent = end.text;
   $('over-score').textContent = `Score: ${game.score}.${isBest ? ' A new best!' : ''}`;
+  // Winning a part of the story marks it, and lines up the next part.
+  const next = won ? nextChapter(game.place, game.mode) : null;
+  if (won) saveChapter(game.place, game.mode);
+  if (next) { app.place = next.place; app.quest = next.mode; savePrefs(); }
   const table = $('over-stats');
   table.textContent = '';
   const head = table.insertRow();
-  for (const h of ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Friends helped']) {
+  const heads = ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Friends helped'];
+  if (game.storm) heads.push('Fort smashed');
+  for (const h of heads) {
     const th = document.createElement('th');
     th.scope = 'col';
     th.textContent = h;
@@ -404,9 +539,14 @@ function showOver(game) {
     th.style.borderLeft = `0.6em solid ${app.players[i].color}`;
     th.style.paddingLeft = '0.4em';
     row.appendChild(th);
-    for (const v of [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.helps]) row.insertCell().textContent = v;
+    const cells = [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.helps];
+    if (game.storm) cells.push(Math.round(p.stats.smashed));
+    for (const v of cells) row.insertCell().textContent = v;
   });
-  $('over-prompt').textContent = 'Press your throw button to go back to camp.';
+  $('over-prompt').textContent = next
+    ? `Press your throw button to go back to camp. Next in the story: ${STORY[next.place][next.mode].title}, in the ${PLACES[next.place].name}.`
+    : won && !next ? 'That is the whole story. Press your throw button to go back to camp.'
+      : 'Press your throw button to go back to camp.';
   $('over').hidden = false;
 }
 
@@ -432,7 +572,9 @@ function frame(ms) {
   if (app.mode === 'playing') {
     const game = app.game;
     const step = app.paused ? 0 : dt;
-    if (app.debugCam) {
+    if (app.briefing) {
+      renderer.render(game, [{ x: 0, y: 0, w, h, cam: briefCam(game, app.time), player: -1 }], app.time, dt);
+    } else if (app.debugCam) {
       hud.layout([], app.players.length);
       const cam = typeof app.debugCam === 'function' ? app.debugCam(game) : app.debugCam;
       renderer.render(game, [{ x: 0, y: 0, w, h, cam, player: -1 }], app.time, step);

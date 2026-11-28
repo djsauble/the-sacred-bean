@@ -3,6 +3,7 @@
 import { DRAGONS, DRAGON_ORDER, PLAYER, ANIMAL_NAMES, ARENA, SIDEKICK } from '../sim/config.js';
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
+import { STORY, WAVE_HINTS, PARTY_HINTS } from '../story.js';
 
 const FAIL_TEXT = {
   beans: 'Not enough beans.',
@@ -10,20 +11,9 @@ const FAIL_TEXT = {
   close: 'Too close to another dragon.',
   unicorn: 'Too close to the unicorn.',
   edge: 'Too close to the trees.',
-  full: 'The woods are full of dragons.',
+  full: 'There is no room for another dragon.',
   max: 'This dragon is fully grown.',
 };
-
-const WAVE_LINES = [
-  'The orcs want their bean.',
-  'Sneaks are quick. Watch your feet.',
-  'Wargs! They hunt fluffy animals. Jump clear of their teeth.',
-  'Archers. Sidestep their arrows, or jump over them.',
-  'A Mage. It hides orcs in fog and puts dragons to sleep.',
-  'Three sides. Brutes, Archers, and a pack of Wargs.',
-  'Two Mages. The orcs are apoplectic.',
-  'Chief Grumblegut is here. He is incandescent.',
-];
 
 const RADAR_PX = 340; // the radar is drawn at this size, then scaled to fit each view
 
@@ -50,6 +40,7 @@ export class Hud {
     this.root = root;
     this.views = [];
     this.announceTimer = 0;
+    this.warned = 1; // the share of the unicorn's health at the last warning
   }
 
   // seats: [{ device, animal, color }] in player order.
@@ -99,9 +90,17 @@ export class Hud {
     this.score = el('span', 'score', this.top);
     this.timer = el('span', 'timer', this.top);
 
+    // In a raid, this row shows what is left of the fort.
     this.bossRow = el('div', 'boss-row panel', this.root);
-    this.bossName = el('span', 'label', this.bossRow);
-    const bb = el('span', 'bar boss', this.bossRow);
+    this.fortBox = el('span', 'fort', this.bossRow);
+    this.fortName = el('span', 'label', this.fortBox);
+    const fb = el('span', 'bar boss', this.fortBox);
+    fb.style.display = 'inline-block';
+    this.fortFill = el('i', '', fb);
+    this.fortNote = el('span', '', this.fortBox);
+    this.bossBox = el('span', 'fort', this.bossRow);
+    this.bossName = el('span', 'label', this.bossBox);
+    const bb = el('span', 'bar boss', this.bossBox);
     bb.style.display = 'inline-block';
     this.bossFill = el('i', '', bb);
     this.bossRow.hidden = true;
@@ -109,7 +108,9 @@ export class Hud {
     this.announceBox = el('div', 'announce panel', this.root);
     this.announceBig = el('div', 'big', this.announceBox);
     this.announceSub = el('div', 'sub', this.announceBox);
+    this.announceTale = el('div', 'tale', this.announceBox);
     this.announceBox.hidden = true;
+    this.warned = 1;
   }
 
   // rects: one per player, plus an optional extra for the spectator view.
@@ -134,9 +135,12 @@ export class Hud {
     if (extra) Object.assign(this.spectator.style, { left: `${extra.x}px`, top: `${extra.y}px`, width: `${extra.w}px`, height: `${extra.h}px` });
   }
 
-  announce(big, sub = '', seconds = 3.2) {
+  // `tale` is a line of the story, shown smaller under the rest.
+  announce(big, sub = '', seconds = 3.2, tale = '') {
     set(this.announceBig, big);
     set(this.announceSub, sub);
+    set(this.announceTale, tale);
+    this.announceTale.hidden = !tale;
     this.announceBox.hidden = false;
     this.announceTimer = seconds;
   }
@@ -155,7 +159,13 @@ export class Hud {
 
   handleEvents(game, events) {
     for (const e of events) {
-      if (e.type === 'waveStart') this.announce(`Wave ${e.wave + 1} of ${game.waveCount}`, WAVE_LINES[e.wave] || '');
+      const tale = STORY[game.place];
+      if (e.type === 'waveStart') this.announce(`Wave ${e.wave + 1} of ${game.waveCount}`, WAVE_HINTS[e.wave] || '', 4.2, tale.guard.beats[e.wave] || '');
+      else if (e.type === 'raidStart') this.announce('Storm the fortress', 'Knock down the keep. Do not leave the unicorn alone.', 4.2);
+      else if (e.type === 'party' && e.wave < PARTY_HINTS.length) this.announce(`War party ${e.wave + 1}`, PARTY_HINTS[e.wave], 3);
+      else if (e.type === 'fortDown' && e.kind === 'watch') this.announce('Watchtower down', e.left ? `${e.left} still standing.` : 'That was the last one.', 2.6);
+      else if (e.type === 'fortDown' && e.kind === 'gate') this.announce('The gate is down', 'The way to the keep is open.', 3.2);
+      else if (e.type === 'lastStand') this.announce(`${tale.chief} storms out`, 'The keep is cracking, and he has come to stop you.', 3.6);
       else if (e.type === 'waveClear' && e.wave < game.waveCount - 1) this.announce('Wave cleared', `The team earns ${e.bonus} beans.`, 2.6);
       else if (e.type === 'buildFail') this.flash(e.player, FAIL_TEXT[e.reason] || 'Not here.', true);
       else if (e.type === 'towerBuilt') this.flash(e.player, `${DRAGONS[e.dragon].name} hatched!`);
@@ -168,26 +178,52 @@ export class Hud {
     }
   }
 
+  // Say so when the unicorn is in trouble: at three quarters, a half, and a quarter of its health.
+  warnUnicorn(game) {
+    const share = game.unicorn.hp / game.unicorn.maxHp;
+    if (share > this.warned + 0.3) this.warned = 1; // it has had a rest
+    for (const [mark, text] of [[0.25, 'The unicorn is nearly done for. Get the orcs off it!'], [0.5, 'The unicorn is down to half its health.'], [0.75, 'Orcs are hitting the unicorn. Protect it!']]) {
+      if (share <= mark && this.warned > mark && !game.over) {
+        this.warned = mark;
+        this.flashAll(text, true);
+        break;
+      }
+    }
+  }
+
   update(game, dt) {
+    this.warnUnicorn(game);
     if (this.announceTimer > 0) {
       this.announceTimer -= dt;
       if (this.announceTimer <= 0) this.announceBox.hidden = true;
     }
     const waiting = game.phase === 'build' || game.phase === 'intermission';
-    set(this.waveLabel, game.wave < 0 ? 'Get ready' : `Wave ${game.wave + 1} of ${game.waveCount}`);
+    set(this.waveLabel, game.wave < 0 ? 'Get ready' : game.storm ? `War party ${game.wave + 1}` : `Wave ${game.wave + 1} of ${game.waveCount}`);
     const u = game.unicorn;
     const uf = Math.max(0, u.hp / u.maxHp);
     this.uniFill.style.width = `${(uf * 100).toFixed(1)}%`;
     this.uniBar.classList.toggle('low', uf < 0.3);
     setHtml(this.beans, `Beans <b>${game.bank}</b>`);
     setHtml(this.score, `Score <b>${game.score}</b>`);
-    set(this.timer, waiting ? `Orcs in ${Math.ceil(game.phaseTimer)}. Hold fire to hurry.` : game.phase === 'wave' ? `${game.orcs.length + game.spawnQueue.length} orcs left` : '');
+    const about = game.orcs.length + game.spawnQueue.length;
+    set(this.timer, waiting ? `Orcs in ${Math.ceil(game.phaseTimer)}. Hold fire to hurry.`
+      : game.phase !== 'wave' ? '' : game.storm ? `${about} orcs about` : `${about} orcs left`);
 
     const boss = game.orcs.find((o) => o.def.boss);
-    this.bossRow.hidden = !boss;
+    this.bossRow.hidden = !boss && !game.storm;
+    this.bossBox.hidden = !boss;
     if (boss) {
-      set(this.bossName, boss.def.name);
+      set(this.bossName, STORY[game.place].chief);
       this.bossFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100).toFixed(1)}%`;
+    }
+    this.fortBox.hidden = !game.storm;
+    if (game.storm) {
+      // The gate first, and the keep once the gate is down.
+      const part = game.gate.hp > 0 ? game.gate : game.keep;
+      const towers = game.forts.filter((f) => f.kind === 'watch' && f.hp > 0).length;
+      set(this.fortName, part.def.name);
+      this.fortFill.style.width = `${Math.max(0, (part.hp / part.maxHp) * 100).toFixed(1)}%`;
+      set(this.fortNote, towers ? `${towers} ${towers === 1 ? 'watchtower' : 'watchtowers'}` : '');
     }
 
     this.views.forEach((v, i) => {
@@ -231,6 +267,9 @@ export class Hud {
         bad = v.flashBad;
       } else if (p.helping >= 0 && game.players[p.helping]) {
         text = `Helping ${ANIMAL_NAMES[game.players[p.helping].animal]} up…`;
+      } else if (p.aimTarget && p.aimTarget.fort && !p.buildHeld) {
+        const f = p.aimTarget;
+        text = `${f.def.name} · ${Math.ceil((f.hp / f.maxHp) * 100)}%`;
       } else if (p.buildHeld && pv) {
         if (pv.ok) text = pv.sidekick ? `Let go to make it your sidekick for ${pv.cost} beans.` : pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
         else { text = FAIL_TEXT[pv.reason]; bad = true; }
@@ -285,12 +324,39 @@ export class Hud {
     c.stroke();
     // Where this wave's orcs come out of the trees.
     if (game.phase === 'wave' && game.spawnQueue.length) {
-      for (const g of game.gates) {
-        const [x, y] = at(Math.sin(g) * (ARENA.radius + 2), Math.cos(g) * (ARENA.radius + 2));
+      for (const g of game.spawnMarks()) {
+        const [x, y] = at(g.x, g.z);
         c.fillStyle = 'rgba(255,90,77,0.45)';
         c.beginPath();
         c.arc(x, y, 13 * u, 0, Math.PI * 2);
         c.fill();
+      }
+    }
+    // Walls, as lines. The fort's fence is drawn in the orcs' red.
+    c.lineCap = 'round';
+    for (const w of game.walls) {
+      const [x0, y0] = at(w.ax, w.az, Infinity), [x1, y1] = at(w.bx, w.bz, Infinity);
+      c.strokeStyle = w.kind === 'fence' ? 'rgba(255,107,94,0.8)' : 'rgba(250,249,246,0.6)';
+      c.lineWidth = Math.max(3 * u, w.r * 2 * k);
+      c.beginPath();
+      c.moveTo(x0, y0);
+      c.lineTo(x1, y1);
+      c.stroke();
+    }
+    // The fort: red squares, hollow once they are down.
+    for (const f of game.forts) {
+      const [x, y] = at(f.x, f.z, Infinity);
+      const h = Math.max(5 * u, f.def.radius * k);
+      c.strokeStyle = '#ff6b5e';
+      c.lineWidth = 2 * u;
+      if (f.hp > 0) {
+        c.fillStyle = f.kind === 'keep' ? '#ff6b5e' : 'rgba(255,107,94,0.55)';
+        c.fillRect(x - h, y - h, h * 2, h * 2);
+        if (f.kind === 'keep') { c.fillStyle = '#9dff5a'; c.beginPath(); c.arc(x, y, 3.5 * u, 0, Math.PI * 2); c.fill(); }
+      } else {
+        c.globalAlpha = 0.5;
+        c.strokeRect(x - h * 0.6, y - h * 0.6, h * 1.2, h * 1.2);
+        c.globalAlpha = 1;
       }
     }
     for (const t of game.towers) {

@@ -10,12 +10,13 @@ import {
   buildAnimal, buildPaws, buildOrc, buildWarg, buildUnicorn, buildTower, buildSidekick, buildBean, buildPuff,
   buildFireball, buildBomb, buildArrow, buildBareTree, buildPine, buildTomb, buildRock, buildStump,
   buildMushroom, buildTuft, buildPumpkin, buildSpire, buildBones, buildSnowman, buildCrystal,
+  buildKeep, buildWatchtower, buildGate, buildRubble, buildWall, buildWallEnd, buildFence,
   RAINBOW, DRAGON_COLORS,
 } from './models.js';
 import { PLACE_LOOKS, DAWN } from './places.js';
 import { Particles } from './particles.js';
 import { makeRng } from '../sim/rng.js';
-import { ARENA, PLAYER, PLAYER_COLORS } from '../sim/config.js';
+import { ARENA, DRAGON_ORDER, FORT, PLAYER, PLAYER_COLORS } from '../sim/config.js';
 import { yawTo } from '../sim/game.js';
 
 const TAU = Math.PI * 2;
@@ -61,8 +62,10 @@ export class Renderer {
         grunt: buildOrc(gl, 'grunt'), runner: buildOrc(gl, 'runner'), brute: buildOrc(gl, 'brute'), chief: buildOrc(gl, 'chief'),
         warg: buildWarg(gl), archer: buildOrc(gl, 'archer'), mage: buildOrc(gl, 'mage'),
       },
-      towers: { ember: buildTower(gl, 'ember'), frost: buildTower(gl, 'frost'), boom: buildTower(gl, 'boom') },
-      sidekicks: { ember: buildSidekick(gl, 'ember'), frost: buildSidekick(gl, 'frost'), boom: buildSidekick(gl, 'boom') },
+      towers: Object.fromEntries(DRAGON_ORDER.map((type) => [type, buildTower(gl, type)])),
+      sidekicks: Object.fromEntries(DRAGON_ORDER.map((type) => [type, buildSidekick(gl, type)])),
+      forts: { keep: buildKeep(gl), watch: buildWatchtower(gl), gate: buildGate(gl) },
+      rubble: buildRubble(gl),
       arrow: buildArrow(gl),
       bean: buildBean(gl),
       puff: buildPuff(gl),
@@ -86,6 +89,9 @@ export class Renderer {
       bones: buildBones(gl),
       snowman: buildSnowman(gl),
       crystal: buildCrystal(gl, 8),
+      wall: [buildWall(gl, 2), buildWall(gl, 13)],
+      wallEnd: buildWallEnd(gl),
+      fence: buildFence(gl),
     };
     this.look = PLACE_LOOKS.forest;
     this.envList = [];
@@ -104,6 +110,8 @@ export class Renderer {
     this.emitClock = 0;
     this.time = 0;
     this.playerLooks = [];
+    this.beams = []; // laser beams, drawn for a moment each
+    this.fortSparkAt = 0;
   }
 
   resize() {
@@ -131,6 +139,7 @@ export class Renderer {
     }
     this.smoke.clear();
     this.sparks.clear();
+    this.beams.length = 0;
     this.dawn = 0;
     this.zapFlash = 0;
 
@@ -201,6 +210,28 @@ export class Renderer {
       } else {
         put(E.bare[0], o.x, o.z, o.rot, 1.35 * o.size, L.treeTint);
         shade(o.x, o.z, 3.4, 0.45);
+      }
+    }
+    // Walls and fences, laid down a piece at a time.
+    for (const w of game.walls) {
+      const len = Math.hypot(w.bx - w.ax, w.bz - w.az) || 1;
+      const ux = (w.bx - w.ax) / len, uz = (w.bz - w.az) / len;
+      const fence = w.kind === 'fence';
+      const n = Math.max(1, Math.round(len / (fence ? 1.0 : 1.15)));
+      const tint = fence ? L.treeTint : L.rockTint;
+      for (let i = 0; i < n; i++) {
+        const f = (i + 0.5) / n;
+        const x = w.ax + ux * len * f, z = w.az + uz * len * f;
+        ident(m); translate(m, 0, x, 0, z); rotY(m, 0, Math.atan2(-uz, ux)); scale(m, 0, len / n, 1, 1);
+        const mesh = fence ? E.fence : E.wall[(i + Math.floor(w.seed)) % 2];
+        if (!lists.has(mesh)) lists.set(mesh, []);
+        lists.get(mesh).push(...m, ...tint);
+        shade(x, z, fence ? 1.3 : 1.15, 0.38);
+      }
+      if (!fence) {
+        // A big stone at each end, so the ends are easy to see from far off.
+        put(E.wallEnd, w.ax, w.az, w.seed, 1, L.rockTint);
+        put(E.wallEnd, w.bx, w.bz, w.seed * 2, 1, L.rockTint);
       }
     }
     // A few odds and ends at the edge of the clearing.
@@ -405,6 +436,34 @@ export class Renderer {
             this.burst(this.sparks, 26, Math.sin(a) * 5, 4 + Math.random() * 3, Math.cos(a) * 5, 6, { rainbow: true, life: 1.4, size: 0.25, a: 1, gravity: 4 });
           }
           break;
+        case 'laser':
+          this.beams.push({ ...e, t: 0 });
+          this.burst(this.sparks, 8, e.x, e.y, e.z, 3, { color: [1, 0.3, 0.4], life: 0.25, size: 0.2, a: 1, drag: 3 });
+          break;
+        case 'fortHurt':
+          // Splinters. Dragons hit the fort many times a second, so only some hits show.
+          if (this.time - this.fortSparkAt > 0.07) {
+            this.fortSparkAt = this.time;
+            const a = Math.random() * TAU, h = FORT[e.kind];
+            this.burst(this.smoke, 2, e.x + Math.sin(a) * h.radius, 0.6 + Math.random() * h.scale, e.z + Math.cos(a) * h.radius, 1.6, { color: [0.62, 0.48, 0.34], life: 0.45, size: 0.22, grow: 2, a: 0.7, drag: 3 });
+            this.burst(this.sparks, 2, e.x + Math.sin(a) * h.radius, 0.8 + Math.random() * h.scale, e.z + Math.cos(a) * h.radius, 3, { color: [1, 0.85, 0.5], life: 0.35, size: 0.1, a: 1, gravity: 9, up: 2 });
+          }
+          break;
+        case 'fortDown': {
+          const r = e.radius, tall = FORT[e.kind].scale * 1.6;
+          for (let i = 0; i < 5; i++) {
+            this.burst(this.smoke, 12, e.x, 0.6 + (i / 5) * tall, e.z, 3 + r, { color: [0.6, 0.5, 0.4], life: 1.3, size: 0.9 * r, grow: 2.2, a: 0.7, drag: 2, up: 1 });
+          }
+          this.burst(this.sparks, 40, e.x, 1.5, e.z, 8, { color: [1, 0.8, 0.4], life: 0.9, size: 0.18, a: 1, gravity: 9, up: 6 });
+          if (e.kind === 'keep') this.burst(this.sparks, 60, e.x, 7, e.z, 9, { color: [0.6, 1, 0.35], life: 1.6, size: 0.3, a: 1, gravity: 4, up: 4 });
+          break;
+        }
+        case 'lastStand':
+          for (let i = 0; i < 36; i++) {
+            const a = (i / 36) * TAU;
+            this.sparks.add({ x: e.x, y: 2.4, z: e.z, vx: Math.cos(a) * 16, vy: 0, vz: Math.sin(a) * 16, life: 0.7, size: 0.6, grow: 0.5, r: 1, g: 0.3, b: 0.2, a: 0.6 });
+          }
+          break;
         default:
       }
     }
@@ -488,6 +547,16 @@ export class Renderer {
         pool.add({ x: tw.x - Math.sin(tw.aimYaw) * 0.8, y: 2.85 + tw.level * 0.2, z: tw.z - Math.cos(tw.aimYaw) * 0.8, vy: 0.7, life: 0.9, size: 0.14, grow: 2.2, r: lerp(c2[0], 1, 0.5), g: lerp(c2[1], 1, 0.5), b: lerp(c2[2], 1, 0.5), a: 0.45 });
       }
     }
+    if (tick) {
+      // A part of the fort that is nearly down smokes.
+      for (const f of game.forts) {
+        if (f.hp <= 0 || f.hp > f.maxHp * 0.5 || Math.random() > 0.35) continue;
+        const a = Math.random() * TAU, r = f.def.radius * 0.7;
+        this.smoke.add({ x: f.x + Math.sin(a) * r, y: f.def.scale * 1.2, z: f.z + Math.cos(a) * r, vx: 0.3, vy: 1.6, vz: 0.1, life: 1.6, size: 0.5, grow: 2.6, r: 0.2, g: 0.18, b: 0.2, a: 0.5 });
+      }
+    }
+    for (const b of this.beams) b.t += dt;
+    if (this.beams.some((b) => b.t > 0.22)) this.beams = this.beams.filter((b) => b.t <= 0.22);
     this.zapFlash = Math.max(0, this.zapFlash - dt * 4);
     const want = game.phase === 'won' ? 1 : 0;
     this.dawn += (want - this.dawn) * Math.min(1, dt * 0.6);
@@ -573,6 +642,24 @@ export class Renderer {
       this.shadow(tw.x, tw.z, 1.5);
     }
 
+    // The fort: what still stands, and heaps where the rest was.
+    for (const f of game.forts) {
+      if (f.hp <= 0) {
+        this.place(f.x, 0, f.z, f.id, f.def.radius / 1.3);
+        this.add(M.rubble, null);
+        continue;
+      }
+      const hurt = 1 - f.hp / f.maxHp;
+      const dim = 1 - hurt * 0.35;
+      this.place(f.x, 0, f.z, f.kind === 'watch' ? 0 : Math.PI);
+      this.add(M.forts[f.kind], null, { flash: f.flash > 0 ? 0.3 : 0, tint: [dim, dim, dim] });
+      this.shadow(f.x, f.z, f.def.radius * 1.5);
+      if (f.kind === 'watch') {
+        this.place(f.x, 3.35, f.z, f.yaw, 0.95);
+        this.add(M.orcs.archer, { t, walk: 0, attack: f.aimAnim, stun: false });
+      }
+    }
+
     for (const sk of game.sidekicks) {
       const pop = Math.min(1, sk.age / 0.3);
       this.place(sk.x, sk.y + Math.sin(t * 3 + sk.id) * 0.07, sk.z, 0, pop);
@@ -618,10 +705,25 @@ export class Renderer {
     this.sparks.fill();
     this.smoke.fill();
     if (game.phase === 'wave') {
-      for (const g of game.gates) {
-        const x = Math.sin(g) * (ARENA.radius + 2), z = Math.cos(g) * (ARENA.radius + 2);
+      for (const g of game.spawnMarks()) {
         const pulse = 0.35 + Math.sin(t * 4) * 0.1;
-        this.sparks.sprite(x, 2.5, z, 5, 1, 0.2, 0.15, pulse * (game.spawnQueue.length ? 1 : 0.35));
+        const busy = game.spawnQueue.length ? 1 : game.storm ? 0 : 0.35;
+        this.sparks.sprite(g.x, 2.5, g.z, game.storm ? 4 : 5, 1, 0.2, 0.15, pulse * busy);
+      }
+    }
+    // The orcs' spare bean glows on top of the keep, where everyone can see what they came for.
+    const keep = game.keep;
+    if (keep && keep.hp > 0) this.sparks.sprite(keep.x, 7.25, keep.z, 2.6 + Math.sin(t * 2.5) * 0.3, 0.5, 1, 0.3, 0.3);
+    // Laser beams: a bright core in a red glow, fading fast.
+    for (const b of this.beams) {
+      const k = 1 - b.t / 0.22;
+      const len = Math.hypot(b.tx - b.x, b.tz - b.z);
+      const n = Math.ceil(len / 0.16);
+      for (let i = 0; i <= n; i++) {
+        const f = i / n;
+        const x = lerp(b.x, b.tx, f), y = lerp(b.y, b.ty, f), z = lerp(b.z, b.tz, f);
+        if (i % 2 === 0) this.sparks.sprite(x, y, z, 0.42 + b.level * 0.08, 1, 0.15, 0.3, 0.5 * k);
+        this.sparks.sprite(x, y, z, 0.15, 1, 0.85, 0.85, 0.8 * k);
       }
     }
     // A mage's staff glows, and flares as it casts.

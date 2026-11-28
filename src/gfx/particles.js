@@ -5,7 +5,7 @@ import { QuadBatch } from './gl.js';
 export class Particles {
   constructor(gl, max) {
     this.max = max;
-    this.batch = new QuadBatch(gl, max + 256, 8, [4, 4]);
+    this.batch = new QuadBatch(gl, max + 768, 8, [4, 4]);
     this.list = [];
   }
 

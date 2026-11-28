@@ -91,7 +91,7 @@ export const MAGE = {
   maxFogs: 4,
 };
 
-export const DRAGON_ORDER = ['ember', 'frost', 'boom'];
+export const DRAGON_ORDER = ['ember', 'frost', 'boom', 'cyborg'];
 
 // Each list is indexed by tower level: 0, 1, 2.
 export const DRAGONS = {
@@ -123,6 +123,16 @@ export const DRAGONS = {
     splash: [2.6, 2.9, 3.3],
     minRange: 3,
     flight: 0.9,
+  },
+  cyborg: {
+    name: 'Cyborg Dragon',
+    blurb: 'Half machine. Its laser goes through a whole line of orcs. Spells and roars do not bother it.',
+    cost: [40, 45, 65],
+    range: [13, 14.5, 16],
+    damage: [3, 4.5, 7],
+    cooldown: [1.8, 1.65, 1.5],
+    width: 0.55, // half the width of the beam
+    steady: true, // cannot be hexed or scared
   },
 };
 
@@ -191,14 +201,71 @@ export const WAVES = [
   ] },
 ];
 
+// Long walls in the clearing. They are too wide to ignore: orcs have to walk around the ends,
+// which bends their path and bunches them up. Players can jump over a wall, or stand on top.
+// Fluff, arrows, and dragon fire all pass over.
+export const WALL = {
+  count: 5,
+  length: [7.5, 10.5],
+  radius: 0.55, // half as thick as the wall is
+  height: 0.8,
+  ring: [12.5, 26], // how far from the middle a wall can be
+  apart: 5.5, // walls keep at least this far from each other, so that a brute fits between
+  clear: 4.2, // stones and stumps keep this far from a wall
+};
+
+// The two ways to play. The story for each lives in src/story.js.
+export const MODE_ORDER = ['guard', 'storm'];
+export const MODES = {
+  guard: { name: 'Guard the Unicorn', goal: 'Protect the unicorn from eight waves of orcs.' },
+  storm: { name: 'Storm the Fortress', goal: 'Knock down the orc keep. Keep the unicorn safe while you do.' },
+};
+
+// Storm the Fortress. The orcs have a fort at the north edge of the clearing: a keep behind a
+// tall fence of logs, a gate, and watchtowers. War parties come out of the gate and go for the
+// unicorn until the keep falls.
+export const FORT = {
+  keep: { name: 'Keep', x: 0, z: -28.5, radius: 3.2, hp: 450, scale: 3.2, score: 1000, beans: 0 },
+  gate: { name: 'Gate', radius: 1.9, hp: 200, scale: 1.7, score: 300, beans: 20 },
+  watch: {
+    name: 'Watchtower', radius: 1.25, hp: 80, scale: 2.4, score: 150, beans: 12,
+    spots: [[-8, -16.5], [8, -16.5], [-17.5, -21], [17.5, -21]],
+    range: 15, // the archer on top shoots at players this close
+    every: 2.8,
+    height: 4.1,
+  },
+  // The fence of logs stands this far from the middle of the keep. It runs from one side of the
+  // gate, around the front, and off into the trees. `from` and `to` are angles.
+  fence: { ring: 8.6, from: 0.22, to: 2.62, steps: 6, radius: 0.6, height: 99 },
+  keepOut: 15, // nothing else stands this close to the gate
+  firstParty: 6, // seconds after the horn
+  partyEvery: 26,
+  // War parties, in the same form as waves. After the last one, it repeats, and the orcs keep getting tougher.
+  parties: [
+    [{ type: 'grunt', count: 4, at: 0, every: 1.6 }],
+    [{ type: 'grunt', count: 5, at: 0, every: 1.5 }, { type: 'runner', count: 3, at: 3, every: 1.0 }],
+    [{ type: 'grunt', count: 5, at: 0, every: 1.4 }, { type: 'warg', count: 2, at: 4, every: 2.5 }],
+    [{ type: 'grunt', count: 6, at: 0, every: 1.3 }, { type: 'archer', count: 2, at: 3, every: 2.2 }, { type: 'runner', count: 3, at: 6, every: 0.9 }],
+    [{ type: 'brute', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 6, at: 2, every: 1.3 }, { type: 'warg', count: 2, at: 6, every: 2.0 }],
+    [{ type: 'mage', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'runner', count: 4, at: 5, every: 0.8 }],
+    [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'archer', count: 3, at: 2, every: 1.8 }, { type: 'grunt', count: 6, at: 3, every: 1.2 }, { type: 'warg', count: 3, at: 7, every: 1.6 }],
+    [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'mage', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'runner', count: 5, at: 5, every: 0.8 }, { type: 'archer', count: 2, at: 8, every: 1.8 }],
+  ],
+  // When the keep is half knocked down, the chief comes out with a guard. He has not had
+  // eight waves to work himself up, so he is not as tough as usual.
+  chiefHp: 0.6,
+  lastStand: [{ type: 'chief', count: 1, at: 1.5, every: 1 }, { type: 'grunt', count: 5, at: 0, every: 0.8 }],
+};
+
 export const DIFFICULTY = {
   easy: { label: 'Gentle', count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70 },
   normal: { label: 'Normal', count: 1.0, hp: 1.0, damage: 1.0, speed: 1.0, startBeans: 40 },
-  hard: { label: 'Grim', count: 1.1, hp: 1.12, damage: 1.15, speed: 1.0, startBeans: 35 },
+  hard: { label: 'Grim', count: 1.2, hp: 1.2, damage: 1.25, speed: 1.05, startBeans: 35 },
 };
 
 // Where the game is played. `obstacles` are the solid things in the clearing: `r` is how wide
 // each one is and `h` is how tall. A player can jump over anything shorter than their jump.
+// Every place has long walls too: see WALL.
 // The look of each place lives in src/gfx/places.js.
 export const PLACE_ORDER = ['forest', 'wasteland', 'tundra', 'volcano'];
 export const PLACES = {

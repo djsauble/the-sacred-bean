@@ -2,7 +2,12 @@
 
 The unicorn ate the orcs' sacred bean. The orcs want it back. They are not polite about it.
 
-This is a split-screen, first-person game for one to four players on one computer. You are fluffy animals. You guard a pink unicorn in a haunted woodland full of rainbows, or in one of three other places. You throw fluff, grab beans, hatch dragon towers, and lead dragon sidekicks. Outlast eight waves of orcs and the bean is gone for good.
+This is a split-screen, first-person game for one to four players on one computer. You are fluffy animals. Your job is to protect a pink unicorn, in a haunted woodland full of rainbows or in one of three other places. You throw fluff, grab beans, hatch dragon towers, and lead dragon sidekicks.
+
+There are two games to play:
+
+- **Guard the Unicorn.** Outlast eight waves of orcs and the bean is gone for good.
+- **Storm the Fortress.** The orcs have a spare bean in a fort. Knock down the keep to get it, while war parties march out to get the unicorn.
 
 It runs in a browser. There is no framework, no build step, and nothing to install but Node.
 
@@ -25,12 +30,19 @@ Each player joins with their own throw button. Up to four can play: two share th
 | Build or grow | F         | Right Shift | X or RB      |
 | Swap dragon   | R         | /           | Y or LB      |
 
-Esc pauses. In the lobby, turn left or right to pick your animal, and press 1, 2, or 3 to set how angry the orcs are.
+Esc pauses. On the title screen, turn left or right to pick your animal, and press 1, 2, or 3 to set how angry the orcs are. The controls and the options are folded away under "Controls and options".
 
 Before the game starts you also choose:
 
+- **Which game.** Guard the Unicorn, or Storm the Fortress.
 - **Where to play.** Haunted Forest, Barren Wasteland, Frozen Tundra, or Smoking Volcano. Click one, or press your swap button to step through them. The game behind the title moves there, so you can look before you pick.
 - **Your view.** Press your jump button (LT on a gamepad) to switch between looking through your animal's eyes and following it from behind. Each player chooses their own.
+
+### The story
+
+Every place has its own tale, in two parts. In part one you guard the unicorn. In part two you storm that place's fortress. A card before each game tells the story so far, says what your job is, and lists everyone's buttons. Press throw to begin.
+
+Win a part and it earns a star on the title screen, and the next part is picked for you. Nothing is locked, so you can play the parts in any order. The ending card says something different each time.
 
 ### If first-person games make you queasy
 
@@ -54,25 +66,38 @@ Both choices are remembered for next time.
   - Ember Dragon: spits fire at one orc.
   - Frost Dragon: chills and slows every orc nearby.
   - Boom Dragon: lobs a bomb that blasts a crowd.
+  - Cyborg Dragon: half machine. Its laser goes through every orc in a line, so put it where the orcs queue up. A Mage cannot put it to sleep, and the chief's roar does not scare it.
 - **Sidekicks.** Grow a dragon the second time and it leaves its roost to fly beside you. It fights as hard as a fully grown tower, and it goes for whatever you aim at. You can lead three. After that, fully grown dragons stay on their roosts.
-- **Jumping** gets you over arrows, warg bites, and anything low: stumps, stones, tombstones, and bones. You can stand on those too.
+- **Walls.** Every clearing has a few long, low walls. Orcs cannot climb them. They walk around the ends, which bends their path and bunches them up. You can jump over a wall, or stand on top of one, and your fluff flies over it. Look at where the walls are before you choose where to hatch a dragon.
+- **Jumping** gets you over walls, arrows, warg bites, and anything low: stumps, stones, tombstones, and bones. You can stand on those too. A warg cannot bite you while you stand on a wall.
 - **Dizzy.** An orc's club makes you dizzy for a few seconds. A friend who stands close gets you up sooner.
 - **Hurry.** Between waves, everyone can hold their throw button to bring the orcs on early.
 
+### Storm the Fortress
+
+- **The fort** stands at the far end of the clearing. It shows as red squares on your radar. The keep has a green bean glowing in a cage on top. Around it is a fence of logs that nothing gets over or through.
+- **Watchtowers** stand in front. The archer on each one shoots at any player who comes close. Sidestep the arrows, or knock the tower down.
+- **The gate** is the only way in. Throw fluff at it until it falls. Then you can reach the keep.
+- **The keep** is what you came for. When it is half knocked down, the chief storms out. Knock it down all the way and you win.
+- **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, so do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.
+- **Dragons help.** With no orc in reach, a dragon turns on the fort. A sidekick will attack whatever part of the fort you aim at. Aim at a part to see how much of it is left.
+
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, and health. The look of each place lives in `src/gfx/places.js`.
+Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, and the fort. The look of each place lives in `src/gfx/places.js`. The words of the story, and the lines on the ending card, live in `src/story.js`.
 
 ```sh
-npm test          # checks the rules of the game
-npm run balance   # bots play many games and report how they went
+npm test                # checks the rules of the game
+npm run balance         # bots play many games and report how they went
+npm run balance storm   # the same, for Storm the Fortress
 ```
 
 Two links help when testing by eye:
 
 - `/?demo=2` starts a game played by two bots. Use 1 to 4.
 - `/?demo=2&t=120&view=orbit` skips ahead two minutes and watches from above.
-- Add `&place=forest`, `wasteland`, `tundra`, or `volcano` to pick the place, `&view=behind` for the view from behind, and `&steady=1` for the steady camera.
+- Add `&mode=storm` for Storm the Fortress, `&place=forest`, `wasteland`, `tundra`, or `volcano` to pick the place, `&view=behind` for the view from behind, and `&steady=1` for the steady camera.
+- Add `&brief=1` to see the story card first.
 
 ## Where things live
 
@@ -81,6 +106,7 @@ index.html, styles.css   the page, the title screen, and the look of the menus
 server.mjs               a tiny static server for `npm start`
 src/main.js              the loop: title, play, pause, and the ending
 src/input.js             keyboards and gamepads
+src/story.js             the story of each place, and what the ending card says
 src/sim/                 the rules, with no graphics, so tests and bots can run them
 src/gfx/                 the WebGL renderer, shaders, and models
 src/gfx/places.js        the sky, light, ground, and scenery of each place
