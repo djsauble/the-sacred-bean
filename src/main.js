@@ -6,7 +6,7 @@ import {
   ANIMALS, ANIMAL_NAMES, ARENA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
   POWERS, UPGRADES, UPGRADE_ORDER,
 } from './sim/config.js';
-import { STORY, ending, chapters } from './story.js';
+import { STORY, FACTS, ending, chapters, pickOne } from './story.js';
 import { Renderer, layoutViews } from './gfx/renderer.js';
 import { Input, deviceInfo } from './input.js';
 import { GameAudio } from './audio/audio.js';
@@ -207,6 +207,21 @@ function drawTale() {
   $('goal').textContent = MODES[app.quest].goal;
   $('tale-title').textContent = `${PART_NAMES[MODE_ORDER.indexOf(app.quest)]}: ${tale.title}${done[`${app.place}:${app.quest}`] ? ' ★' : ''}`;
   $('tale-text').textContent = tale.intro[0];
+  drawEffects($('place-effects'), app.place);
+}
+
+// What a place does for the team, and what it does to it.
+function drawEffects(box, place) {
+  const P = PLACES[place];
+  box.textContent = '';
+  for (const [cls, mark, part] of [['buff', 'Helps', P.buff], ['debuff', 'Hinders', P.debuff]]) {
+    const row = document.createElement('span');
+    row.className = cls;
+    const b = document.createElement('b');
+    b.textContent = `${mark}: ${part.name}.`;
+    row.append(b, ` ${part.text}`);
+    box.appendChild(row);
+  }
 }
 
 function hint(parent, key, text) {
@@ -366,7 +381,7 @@ function orbitCam(t, radius = 16, height = 5.5, cx = 0, cz = 0, look = 1.6) {
 // protect, or the keep you must knock down. It swings back and forth so the fort is seen from the front.
 function briefCam(game, t) {
   // Both cameras look down past their subject, which lifts it clear of the card.
-  if (!game.storm) return orbitCam(t * 3, 8.5, 3.2, 0, 0, -1.5);
+  if (!game.storm) return orbitCam(t * 3, 8.5, 3.2, game.home.x, game.home.z, -1.5);
   const a = Math.sin(t * 0.25) * 0.7;
   const x = Math.sin(a) * 24, z = Math.cos(a) * 24;
   return { x: FORT.keep.x + x, y: 7, z: FORT.keep.z + z, yaw: yawTo(-x, -z), pitch: -0.3, roll: 0 };
@@ -420,6 +435,7 @@ function showBrief() {
   $('brief-title').textContent = tale.title;
   $('brief-text').textContent = tale.intro.join(' ');
   $('brief-goal').textContent = GOALS[app.quest];
+  drawEffects($('brief-effects'), app.place);
   const keys = $('brief-keys');
   keys.textContent = '';
   for (const p of app.players) {
@@ -442,8 +458,10 @@ function beginPlay() {
   app.briefing = false;
   $('brief').hidden = true;
   $('hud').hidden = false;
-  if (app.game.storm) hud.announce('Get ready', 'Hatch a dragon to guard the unicorn. The fort is the red squares on your radar.', 4.5);
-  else hud.announce('Protect the unicorn', 'Hatch a dragon before the orcs come.', 4);
+  const P = PLACES[app.game.place];
+  const here = `${P.buff.name}: ${P.buff.text} ${P.debuff.name}: ${P.debuff.text}`;
+  if (app.game.storm) hud.announce('Get ready', 'Hatch a dragon to guard the unicorn. The fort is the red squares on your radar.', 6, here);
+  else hud.announce('Protect the unicorn', 'Hatch a dragon before the orcs come.', 6, here);
 }
 
 function musicLevel(game) {
@@ -506,6 +524,7 @@ function updatePlaying(dt) {
     app.paused = !app.paused;
     $('pause').hidden = !app.paused;
     $('pause-upgrades').textContent = game.upgrades.length ? `Your upgrades so far: ${game.upgrades.map((id) => UPGRADES[id].name).join(', ')}.` : '';
+    if (app.paused) $('pause-fact').textContent = pickOne(FACTS);
   }
   if (app.paused) {
     if (quitPressed) enterLobby();
@@ -543,7 +562,7 @@ function showOver(game) {
   const table = $('over-stats');
   table.textContent = '';
   const head = table.insertRow();
-  const heads = ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Friends helped'];
+  const heads = ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Super dragons', 'Friends helped'];
   if (game.storm) heads.push('Fort smashed');
   for (const h of heads) {
     const th = document.createElement('th');
@@ -559,7 +578,7 @@ function showOver(game) {
     th.style.borderLeft = `0.6em solid ${app.players[i].color}`;
     th.style.paddingLeft = '0.4em';
     row.appendChild(th);
-    const cells = [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.helps];
+    const cells = [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.supers, p.stats.helps];
     if (game.storm) cells.push(Math.round(p.stats.smashed));
     for (const v of cells) row.insertCell().textContent = v;
   });
@@ -583,7 +602,9 @@ function frame(ms) {
   if (app.mode === 'lobby') {
     updateLobby(dt);
     if (app.mode === 'lobby') {
-      renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: orbitCam(app.time), player: -1 }], app.time, dt);
+      // In a raid, the camera swings between the unicorn and the fort, so both are seen.
+      const dh = app.demo.home;
+      renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
     }
   }
   if (app.mode === 'playing') {
@@ -600,7 +621,7 @@ function frame(ms) {
       renderer.render(game, [{ x: 0, y: 0, w, h, cam, player: -1 }], app.time, step);
     } else if ((game.over && app.overTimer > 1.2) || params.get('view') === 'orbit') {
       hud.layout([], app.players.length);
-      renderer.render(game, [{ x: 0, y: 0, w, h, cam: orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8), player: -1 }], app.time, step);
+      renderer.render(game, [{ x: 0, y: 0, w, h, cam: orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8, game.home.x, game.home.z), player: -1 }], app.time, step);
     } else {
       const n = app.players.length;
       const rects = layoutViews(n, w, h);
@@ -610,7 +631,7 @@ function frame(ms) {
         player: i < n ? i : -1,
         behind: i < n && app.players[i].view === 'behind',
         steady: app.steady,
-        cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : orbitCam(app.time, 20, 9),
+        cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
       }));
       renderer.render(game, views, app.time, step);
     }

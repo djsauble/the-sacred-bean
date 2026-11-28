@@ -2,7 +2,7 @@
 // `bone` (which part of the body it moves with) and `glow` (how much it ignores lighting).
 
 import { Mesh, VERTEX_FLOATS } from './gl.js';
-import { xf, scale, hexRgb } from './math.js';
+import { xf, scale, mul, hexRgb } from './math.js';
 
 function normalMatrix(m) {
   // Cofactors of the upper 3x3. Handles squashed and stretched shapes correctly.
@@ -26,6 +26,11 @@ export class MeshBuilder {
     this.bone = 0;
     this.glow = 0;
     this.n = 0;
+    this.frame = null; // when set, a matrix that moves every shape added after it
+  }
+
+  framed(m) {
+    return this.frame ? mul(new Float32Array(16), this.frame, m) : m;
   }
 
   // Adds one vertex in local shape space and returns its index.
@@ -63,6 +68,7 @@ export class MeshBuilder {
   }
 
   sphereM(color, m, seg = 12, rings = 8) {
+    m = this.framed(m);
     const col = hexRgb(color), nm = normalMatrix(m);
     const start = this.n;
     for (let i = 0; i <= rings; i++) {
@@ -86,6 +92,7 @@ export class MeshBuilder {
 
   // A tube along local +y from 0 to 1. rBot and rTop are the radii at each end.
   tubeM(color, m, rBot, rTop, seg = 10) {
+    m = this.framed(m);
     const col = hexRgb(color), nm = normalMatrix(m);
     const slope = rBot - rTop;
     const bot = [], top = [];
@@ -117,6 +124,7 @@ export class MeshBuilder {
   }
 
   boxM(color, m) {
+    m = this.framed(m);
     const col = hexRgb(color), nm = normalMatrix(m);
     const faces = [
       [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, 1]],

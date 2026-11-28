@@ -1,7 +1,7 @@
 // Simple computer players. They are used by tests, the balance tool, and the
 // demo that plays behind the title screen. They press the same buttons a person would.
 
-import { TAU, ARENA, DRAGONS, TOWER, PUFF, PLAYER } from './config.js';
+import { TAU, ARENA, DRAGONS, FORT, TOWER, PUFF, PLAYER, SUPER } from './config.js';
 import { wrapAngle, yawTo, wallDist, gateSpot } from './game.js';
 import { makeRng } from './rng.js';
 
@@ -13,19 +13,24 @@ const WISHES = [
   'magnet', 'overcharge', 'brood', 'sticky', 'wind', 'barricade', 'spikes',
 ];
 
-function buildSpots() {
+// Where the builder puts dragons: two rings around the unicorn.
+function buildSpots(home) {
   const spots = [];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * TAU + 0.5;
-    spots.push({ x: Math.sin(a) * 9, z: Math.cos(a) * 9 });
+    spots.push({ x: home.x + Math.sin(a) * 9, z: home.z + Math.cos(a) * 9 });
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU + 0.2;
-    spots.push({ x: Math.sin(a) * 15.5, z: Math.cos(a) * 15.5 });
+    spots.push({ x: home.x + Math.sin(a) * 15.5, z: home.z + Math.cos(a) * 15.5 });
   }
   return spots;
 }
-const SPOTS = buildSpots();
+// In a raid the unicorn is a long way from the fort. After the first few dragons at home, the
+// builder puts a pair out in front, where they can reach the war parties as they form up.
+const FORWARD = [{ x: -5.5, z: -6.5 }, { x: 5.5, z: -6.5 }, { x: 0, z: -2 }];
+const stormSpots = buildSpots(FORT.home);
+const SPOTS = { guard: buildSpots({ x: 0, z: 0 }), storm: [...stormSpots.slice(0, 3), ...FORWARD, ...stormSpots.slice(3)] };
 
 export function makeBot() {
   return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false, voteTick: 0 };
@@ -44,7 +49,7 @@ function spotFree(game, s) {
 function nextBuild(game) {
   const towers = game.towers;
   const spot = towers.length < TOWER.max && towers.length < BUILD_ORDER.length
-    ? SPOTS.find((s) => spotFree(game, s)) : null;
+    ? SPOTS[game.mode].find((s) => spotFree(game, s)) : null;
   const upgradable = towers.filter((t) => t.level < 2)
     .sort((a, b) => DRAGONS[a.type].cost[a.level + 1] - DRAGONS[b.type].cost[b.level + 1])[0];
   // Only the dragons the team has unlocked.
@@ -62,14 +67,16 @@ function nextBuild(game) {
 }
 
 // What a bot should knock down next: the nearest watchtower, then the gate, then the keep.
+// A tower the engineers have put back up is left alone once the gate is down.
 function siegeTarget(game, p) {
+  const gateDown = game.gate && game.gate.hp <= 0;
   let best = null, bd = Infinity;
   for (const f of game.forts) {
-    if (f.hp <= 0 || f.kind !== 'watch') continue;
+    if (f.hp <= 0 || f.kind !== 'watch' || (f.rebuilt && gateDown)) continue;
     const d = Math.hypot(f.x - p.x, f.z - p.z);
     if (d < bd) { bd = d; best = f; }
   }
-  if (best) return best;
+  if (best || !game.storm) return best;
   if (game.gate.hp > 0) return game.gate;
   return game.keep.hp > 0 ? game.keep : null;
 }
@@ -78,6 +85,7 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   const p = game.players[index];
   const inp = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, power: false };
   if (!p || game.over) return inp;
+  const H = game.home;
 
   // Voting on an upgrade: tap to move the marker to the best one on offer, then tap throw.
   const c = game.choice;
@@ -132,7 +140,7 @@ export function botInput(game, index, mem, dt = 1 / 60) {
       for (const o of game.orcs) {
         if (o.def.flies) continue;
         if (Math.hypot(o.x - p.x, o.z - p.z) < 4.2) close++;
-        if (Math.hypot(o.x, o.z) < 12) atHome++;
+        if (Math.hypot(o.x - H.x, o.z - H.z) < 12) atHome++;
       }
       const aim = p.aimTarget && !p.aimTarget.fort ? Math.hypot(p.aimTarget.x - p.x, p.aimTarget.z - p.z) : Infinity;
       if (p.animal === 'bunny' || p.animal === 'bear') inp.power = close >= 2;
@@ -151,13 +159,30 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     if (Math.hypot(friend.x - p.x, friend.z - p.z) < 6) return finish();
   }
 
-  // 2. The builder builds. The lowest-numbered player who is on their feet has the job.
+  // 2. A bot with a full set of sidekicks merges them into a super dragon, if the team has room.
+  // One that is short of beans saves up for it.
+  const saving = game.canMerge(p) && game.bank < SUPER.cost;
+  if (game.canMerge(p) && !saving) {
+    mem.swapTick++;
+    if (p.pick !== 'super') {
+      inp.swap = mem.swapTick % 2 === 0;
+    } else if (p.preview && p.preview.mode === 'merge') {
+      mem.hold++;
+      inp.build = mem.hold < 4;
+      if (mem.hold >= 4) mem.hold = 0;
+    } else {
+      inp.turn = 1; // looking at a dragon on its roost: look somewhere else
+    }
+    return finish();
+  }
+
+  // 3. The builder builds. The lowest-numbered player who is on their feet has the job.
   const builder = game.players.find((q) => q.dizzy <= 0);
-  const plan = builder === p ? nextBuild(game) : null;
+  const plan = builder === p && !saving ? nextBuild(game) : null;
   if (plan) {
-    const out = Math.hypot(plan.x, plan.z) || 1;
-    const sx = plan.x - (plan.x / out) * TOWER.reach;
-    const sz = plan.z - (plan.z / out) * TOWER.reach;
+    const out = Math.hypot(plan.x - H.x, plan.z - H.z) || 1;
+    const sx = plan.x - ((plan.x - H.x) / out) * TOWER.reach;
+    const sz = plan.z - ((plan.z - H.z) / out) * TOWER.reach;
     if (plan.kind === 'place' && p.pick !== plan.type) {
       mem.swapTick++;
       inp.swap = mem.swapTick % 2 === 0;
@@ -179,12 +204,12 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   }
   mem.hold = 0;
 
-  // 3. Fight the orc that is closest to the unicorn, and gather beans in the lulls.
+  // 4. Fight the orc that is closest to the unicorn, and gather beans in the lulls.
   // A warg that is hunting this bot comes first.
   let foe = null, fd = Infinity, hunted = false;
   for (const o of game.orcs) {
     const mine = o.def.sniff && o.tired <= 0 && Math.hypot(o.x - p.x, o.z - p.z) < 9;
-    const d = mine ? Math.hypot(o.x - p.x, o.z - p.z) - 100 : Math.hypot(o.x, o.z);
+    const d = mine ? Math.hypot(o.x - p.x, o.z - p.z) - 100 : Math.hypot(o.x - H.x, o.z - H.z);
     if (d < fd) { fd = d; foe = o; hunted = mine; }
   }
   if (hunted) fd = 0;
@@ -199,9 +224,21 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   }
   // Storming the fort: when no orc is near the unicorn or near this bot, go and knock something down.
   // The builder stays home to guard, unless there is nobody else to do it.
-  if (game.storm && game.phase === 'wave' && (builder !== p || game.players.length < 2 || !foe)) {
+  // In either game, a watchtower the orcs' engineers have put up has to come down too.
+  if ((game.storm || game.forts.length) && game.phase === 'wave' && (builder !== p || game.players.length < 2 || !foe)) {
     const pressed = foe && (fd < 15 || Math.hypot(foe.x - p.x, foe.z - p.z) < 8 || game.orcs.some((o) => o.def.boss));
-    const target = pressed ? null : siegeTarget(game, p);
+    // Out at the fort, an orc that is close by comes first: a war party forming up at the gate,
+    // or an engineer at work. It is easier to stop them here than to chase them home.
+    let close = null, cd = 14;
+    if (!pressed) {
+      for (const o of game.orcs) {
+        if (o.def.flies) continue;
+        const d = Math.hypot(o.x - p.x, o.z - p.z) - (o.def.builds ? 6 : 0);
+        if (d < cd) { cd = d; close = o; }
+      }
+    }
+    if (close) { foe = close; fd = 0; }
+    const target = pressed || close ? null : siegeTarget(game, p);
     if (target) {
       // Shoot the keep from just outside the gate, where there is a clear line to it.
       const gate = gateSpot();
@@ -234,9 +271,9 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     return finish();
   }
 
-  // 4. Nothing to do. Wait near the unicorn, at this bot's own post.
+  // 5. Nothing to do. Wait near the unicorn, at this bot's own post.
   const post = (index / Math.max(1, game.players.length)) * TAU + game.time * 0.05;
-  goTo(Math.sin(post) * 7, Math.cos(post) * 7, 1.2);
+  goTo(H.x + Math.sin(post) * 7, H.z + Math.cos(post) * 7, 1.2);
   return finish();
 }
 

@@ -3,7 +3,7 @@
 // pose(out, offset, base, state) writes the bone matrices for one frame.
 
 import { MeshBuilder } from './shapes.js';
-import { bone, ident, translate, rotY, rotZ, rotX, scale, copy } from './math.js';
+import { bone, ident, translate, rotY, rotZ, rotX, scale, copy, xf } from './math.js';
 import { makeRng } from '../sim/rng.js';
 
 const TAU = Math.PI * 2;
@@ -151,6 +151,10 @@ const ORC_LOOKS = {
   mage: { skin: 0x7fb5a0, dark: 0x5a8f7c, cloth: 0x5a2d82, pants: 0x3a2452, hat: 'wizard', club: 0x6a4a34, weapon: 'staff', trim: 0xc77dff },
   // A necromancer: pale, in a black robe, with a skull on its staff.
   necro: { skin: 0xb9c7ae, dark: 0x8a9a84, cloth: 0x26202e, pants: 0x1c1822, hat: 'cowl', club: 0x9a8f86, weapon: 'staff', trim: 0x8dff4a, skull: true },
+  // A captain: a big orc in a red coat, with a very tall feather in his helmet and a flag on his back.
+  captain: { skin: 0x4f9a52, dark: 0x35733c, cloth: 0xb3262e, pants: 0x2f2a3c, hat: 'plume', club: 0x5e4630, flag: true },
+  // An engineer: blue overalls, a yellow hard hat, a hammer, and a pencil behind one ear.
+  engineer: { skin: 0xa5c84a, dark: 0x7fa23a, cloth: 0x3f6ab0, pants: 0x34558c, hat: 'hardhat', club: 0x8a6034, weapon: 'hammer' },
   // The orc on a warg's back. It is built like a grunt, with a spiked cap, and sits down.
   rider: { skin: 0x86b83e, dark: 0x5f8f2c, cloth: 0x5c3f2a, pants: 0x3a302f, hat: 'cap', club: 0x8a6034, rides: true },
 };
@@ -180,6 +184,22 @@ export function buildOrc(gl, type) {
     b.glow = 0.5;
     b.tube(L.trim, [0, 0.1, 0], 0.07, 0.58, 0.57, [0, 0, 0], 10);
     b.glow = 0;
+  }
+  if (L.flag) {
+    // Gold buttons, and a flag on a pole. The flag has a bean on it, so nobody forgets what this is about.
+    for (let i = 0; i < 3; i++) b.ball(0xffd24a, [0, 1.12 - i * 0.13, -0.335], 0.035, [0, 0, 0], 6, 4);
+    b.tube(0x5e4630, [-0.2, 0.7, 0.36], 2.3, 0.035, 0.03, [0, 0, 0], 5);
+    b.box(0xb3262e, [0.12, 2.72, 0.36], [0.62, 0.46, 0.04]);
+    b.glow = 0.6;
+    b.ball(0x8dff4a, [0.07, 2.72, 0.335], [0.1, 0.085, 0.03], [0, 0, 0.5], 8, 4);
+    b.ball(0x8dff4a, [0.17, 2.72, 0.335], [0.1, 0.085, 0.03], [0, 0, -0.5], 8, 4);
+    b.glow = 0;
+    b.ball(0xffd24a, [-0.2, 3.02, 0.36], 0.06, [0, 0, 0], 6, 4);
+  }
+  if (L.hat === 'hardhat') { // a tool belt, with a spanner in it
+    b.ball(0x6a4a2a, [0, 0.74, 0], [0.47, 0.09, 0.37]);
+    b.box(0x8d8a96, [-0.3, 0.68, -0.33], [0.06, 0.26, 0.04], [0, 0, 0.3]);
+    b.box(0x5e4630, [0.28, 0.66, -0.33], [0.14, 0.16, 0.06]);
   }
   if (L.skull) { // a string of little bones across the chest
     for (let i = 0; i < 4; i++) b.ball(0xe9e2cf, [-0.24 + i * 0.16, 1.02 - Math.abs(i - 1.5) * 0.05, -0.34], [0.05, 0.08, 0.04], [0, 0, 0], 6, 4);
@@ -221,6 +241,19 @@ export function buildOrc(gl, type) {
     b.ball(L.cloth, [0, 1.7, 0.08], [0.43, 0.34, 0.42]);
     b.tube(L.cloth, [0, 1.84, 0.14], 0.42, 0.24, 0, [1.1, 0, 0], 7);
     both((s) => b.tube(L.cloth, [s * 0.26, 1.9, 0.02], 0.3, 0.1, 0, [0, 0, -s * 0.35], 5));
+  } else if (L.hat === 'plume') {
+    // A helmet with a feather that is far too tall. He thinks it looks splendid.
+    b.ball(0x8d8a96, [0, 1.76, 0], [0.38, 0.2, 0.36]);
+    b.ball(0xffd24a, [0, 1.74, -0.02], [0.395, 0.05, 0.375]);
+    for (let i = 0; i < 6; i++) {
+      b.ball(i % 2 ? 0xff8fc8 : 0xff4d8a, [0, 1.98 + i * 0.16, 0.02 + i * i * 0.022], [0.09 - i * 0.008, 0.13, 0.13 - i * 0.012], [0.25 + i * 0.12, 0, 0], 8, 5);
+    }
+  } else if (L.hat === 'hardhat') {
+    b.ball(0xffd24a, [0, 1.76, 0], [0.39, 0.22, 0.38]);
+    b.ball(0xffd24a, [0, 1.72, -0.2], [0.34, 0.035, 0.3]);
+    b.box(0xe8a92a, [0, 1.93, 0], [0.07, 0.1, 0.6]);
+    b.tube(0xffe14d, [0.37, 1.6, 0.12], 0.34, 0.022, 0.022, [-1.35, 0, 0], 5); // the pencil
+    b.tube(0x35251a, [0.37, 1.675, -0.21], 0.06, 0.022, 0, [-1.35, 0, 0], 5);
   } else if (L.hat === 'cap') {
     b.ball(0x5c3f2a, [0, 1.78, 0], [0.37, 0.16, 0.35]);
     b.tube(0xe9e2cf, [0, 1.88, 0], 0.2, 0.06, 0, [0, 0, 0], 5);
@@ -262,6 +295,9 @@ export function buildOrc(gl, type) {
     b.glow = 1;
     b.ball(L.trim, [0.52, 2.27, -0.12], 0.16);
     b.glow = 0;
+  } else if (L.weapon === 'hammer') {
+    b.tube(L.club, [0.52, 0.5, 0.06], 0.9, 0.05, 0.05, [-1.2, 0, 0], 6);
+    b.box(0x8d8a96, [0.52, 0.5 + 0.31, 0.06 - 0.8], [0.2, 0.2, 0.48], [-1.2 + Math.PI / 2, 0, 0]);
   } else if (!L.weapon) {
     b.tube(L.club, [0.52, 0.5, 0.06], 1.0, 0.06, 0.17, [-1.2, 0, 0], 8);
     b.ball(L.club, [0.52, 0.5 + 0.36, 0.06 - 0.93], 0.19);
@@ -500,53 +536,23 @@ const STEEL = 0x6b7686, IRON = 0x2a3038, NEON = 0x2ee6c0, LASER = 0xff3b5c;
 
 const scratch = new Float32Array(16);
 
-// The dragon itself, sitting 1.78 above the ground as it does on a roost.
-// It uses four bones starting at `first`: body, head, left wing, right wing.
-function addDragon(b, L, first) {
-  b.bone = first; // body
+// The dragon itself, sitting 1.78 above the ground as it does on a roost. It is made in parts,
+// so that a super dragon can have three heads.
+function dragonBody(b, L, bone) {
+  b.bone = bone;
   b.ball(L.body, [0, 2.15, 0.05], [0.4, 0.42, 0.48]);
   b.ball(L.belly, [0, 2.08, -0.2], [0.3, 0.33, 0.3]);
   both((s) => b.ball(L.body, [s * 0.22, 1.83, -0.3], [0.13, 0.09, 0.19]));
   const tail = [[0, 1.98, 0.52, 0.2], [0.2, 1.9, 0.74, 0.16], [0.44, 1.87, 0.76, 0.13], [0.62, 1.87, 0.62, 0.1]];
   for (const [x, y, z, r] of tail) b.ball(L.body, [x, y, z], r);
   b.fluff(L.mane, [0.7, 1.9, 0.5], [0.08, 0.08, 0.08], 5, 0.07, 6);
-  for (let i = 0; i < 3; i++) b.tube(L.wing, [0, 2.48 - i * 0.16, 0.3 + i * 0.1], 0.18, 0.07, 0, [0.9 + i * 0.25, 0, 0], 5);
+  for (let i = 0; i < 3; i++) b.tube(L.spines ? L.spines[i] : L.wing, [0, 2.48 - i * 0.16, 0.3 + i * 0.1], 0.18, 0.07, 0, [0.9 + i * 0.25, 0, 0], 5);
   if (L.mother) { // a pink ribbon at her neck
     b.ball(0xff8fc8, [0, 2.44, -0.14], [0.27, 0.07, 0.27]);
     both((s) => b.ball(0xff8fc8, [s * 0.14, 2.4, -0.42], [0.12, 0.08, 0.05], [0, 0, s * 0.5]));
   }
-
-  b.bone = first + 1; // head
-  b.ball(L.body, [0, 2.55, -0.2], [0.22, 0.3, 0.22]);
-  b.ball(L.body, [0, 2.86, -0.35], [0.31, 0.28, 0.36]);
-  b.ball(L.body, [0, 2.79, -0.68], [0.21, 0.16, 0.2]);
-  b.fluff(L.mane, [0, 3.03, -0.12], [0.2, 0.13, 0.24], 7, 0.1, 7);
-  both((s) => {
-    b.ball(INK, [s * 0.08, 2.83, -0.865], 0.025, [0, 0, 0], 6, 4);
-    b.ball(WHITE, [s * 0.17, 2.96, -0.56], 0.105);
-    b.ball(INK, [s * 0.18, 2.96, -0.635], 0.058);
-    b.glow = 1;
-    b.ball(WHITE, [s * 0.2, 2.99, -0.685], 0.02, [0, 0, 0], 6, 4);
-    b.glow = 0;
-    b.tube(L.belly, [s * 0.16, 3.06, -0.2], 0.3, 0.07, 0, [0.55, 0, -s * 0.25], 6);
-    b.ball(0xff9db5, [s * 0.25, 2.82, -0.55], [0.05, 0.04, 0.05]);
-  });
-
-  both((s) => { // wings
-    b.bone = first + (s < 0 ? 2 : 3);
-    b.ball(L.wing, [s * 0.72, 2.52, 0.18], [0.46, 0.3, 0.05], [0, 0, s * 0.35]);
-    b.tube(L.body, [s * 0.3, 2.36, 0.14], 0.85, 0.05, 0.025, [0, 0, -s * 1.15], 5);
-    b.ball(L.wing, [s * 1.02, 2.4, 0.2], [0.24, 0.2, 0.04], [0, 0, s * 0.7]);
-    if (L.cyborg) { // a strip of light along each wing
-      b.glow = 1;
-      b.tube(NEON, [s * 0.34, 2.4, 0.09], 0.8, 0.022, 0.012, [0, 0, -s * 1.15], 4);
-      b.glow = 0;
-    }
-  });
-
   if (!L.cyborg) return;
   // The machine half: a chest panel with lights, pipes, and a jet at the back.
-  b.bone = first;
   b.box(IRON, [0, 2.12, -0.4], [0.34, 0.26, 0.1]);
   b.glow = 1;
   for (let i = 0; i < 3; i++) b.ball(i === 1 ? LASER : NEON, [(i - 1) * 0.1, 2.13, -0.46], 0.036, [0, 0, 0], 6, 4);
@@ -563,8 +569,26 @@ function addDragon(b, L, first) {
   b.glow = 1;
   b.ball(NEON, [0, 2.38, 0.66], 0.09, [0, 0, 0], 6, 4);
   b.glow = 0;
+}
+
+function dragonHead(b, L, bone) {
+  b.bone = bone;
+  b.ball(L.body, [0, 2.55, -0.2], [0.22, 0.3, 0.22]);
+  b.ball(L.body, [0, 2.86, -0.35], [0.31, 0.28, 0.36]);
+  b.ball(L.body, [0, 2.79, -0.68], [0.21, 0.16, 0.2]);
+  b.fluff(L.mane, [0, 3.03, -0.12], [0.2, 0.13, 0.24], 7, 0.1, 7);
+  both((s) => {
+    b.ball(INK, [s * 0.08, 2.83, -0.865], 0.025, [0, 0, 0], 6, 4);
+    b.ball(WHITE, [s * 0.17, 2.96, -0.56], 0.105);
+    b.ball(INK, [s * 0.18, 2.96, -0.635], 0.058);
+    b.glow = 1;
+    b.ball(WHITE, [s * 0.2, 2.99, -0.685], 0.02, [0, 0, 0], 6, 4);
+    b.glow = 0;
+    b.tube(L.belly, [s * 0.16, 3.06, -0.2], 0.3, 0.07, 0, [0.55, 0, -s * 0.25], 6);
+    b.ball(0xff9db5, [s * 0.25, 2.82, -0.55], [0.05, 0.04, 0.05]);
+  });
+  if (!L.cyborg) return;
   // A steel plate over half the face, a red lens for an eye, and an aerial.
-  b.bone = first + 1;
   b.ball(STEEL, [0.14, 2.93, -0.42], [0.2, 0.22, 0.3]);
   b.tube(IRON, [0.19, 2.96, -0.6], 0.13, 0.09, 0.085, [-Math.PI / 2, 0, 0], 8);
   b.glow = 1;
@@ -577,6 +601,27 @@ function addDragon(b, L, first) {
   b.glow = 1;
   b.ball(NEON, [-0.183, 3.51, -0.02], 0.05, [0, 0, 0], 6, 4);
   b.glow = 0;
+}
+
+function dragonWings(b, L, left, right) {
+  both((s) => {
+    b.bone = s < 0 ? left : right;
+    b.ball(L.wing, [s * 0.72, 2.52, 0.18], [0.46, 0.3, 0.05], [0, 0, s * 0.35]);
+    b.tube(L.body, [s * 0.3, 2.36, 0.14], 0.85, 0.05, 0.025, [0, 0, -s * 1.15], 5);
+    b.ball(L.wingTip || L.wing, [s * 1.02, 2.4, 0.2], [0.24, 0.2, 0.04], [0, 0, s * 0.7]);
+    if (L.cyborg) { // a strip of light along each wing
+      b.glow = 1;
+      b.tube(NEON, [s * 0.34, 2.4, 0.09], 0.8, 0.022, 0.012, [0, 0, -s * 1.15], 4);
+      b.glow = 0;
+    }
+  });
+}
+
+// A whole dragon. It uses four bones starting at `first`: body, head, left wing, right wing.
+function addDragon(b, L, first) {
+  dragonBody(b, L, first);
+  dragonHead(b, L, first + 1);
+  dragonWings(b, L, first + 2, first + 3);
 }
 
 export function buildTower(gl, type) {
@@ -662,6 +707,58 @@ export function buildSidekick(gl, type) {
       const flap = 0.1 + Math.sin(s.t * 13 + s.phase) * 0.5 + fire * 0.3;
       bone(out, off + 32, scratch, -0.3, 2.36, 0.14, 0, 0, flap);
       bone(out, off + 48, scratch, 0.3, 2.36, 0.14, 0, 0, -flap);
+    },
+  };
+}
+
+// A super dragon: three sidekicks merged into one. It has a head for each of them, in their
+// colors, rainbow spines, and a crown on the middle head, because it has earned one.
+// Bones: body, three heads, left wing, right wing.
+const SUPER_LOOK = { body: 0x8a5cf0, belly: 0xffe9a8, wing: 0x4db8ff, wingTip: 0xff8fc8, mane: 0xffffff, spines: [0xff4d5e, 0xffe14d, 0x4dd964] };
+const SUPER_NECKS = [[0, 0.08, -0.08, 0], [-0.56, -0.1, 0.08, 0.55], [0.56, -0.1, 0.08, -0.55]]; // x, y, z, and how far it turns out
+
+export function buildSuper(gl, kinds) {
+  const b = new MeshBuilder();
+  dragonBody(b, SUPER_LOOK, 0);
+  b.ball(SUPER_LOOK.body, [0, 2.3, -0.05], [0.62, 0.34, 0.4]); // broad shoulders, to carry three necks
+  RAINBOW.forEach((c, i) => b.ball(c, [0.66 + (i % 2) * 0.07, 1.98 - (i % 3) * 0.06, 0.5 + i * 0.035], 0.085, [0, 0, 0], 8, 6)); // a rainbow tuft on the tail
+  SUPER_NECKS.forEach(([x, y, z, turn], i) => {
+    b.frame = xf([x, y, z], [0, turn, 0]);
+    dragonHead(b, DRAGON_LOOKS[kinds[i]] || DRAGON_LOOKS.ember, 1 + i);
+    if (i === 0) {
+      b.tube(0xffd24a, [0, 3.12, -0.3], 0.1, 0.2, 0.22, [0, 0, 0], 10);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * TAU;
+        b.tube(0xffd24a, [Math.sin(a) * 0.2, 3.2, -0.3 + Math.cos(a) * 0.2], 0.13, 0.045, 0, [0, 0, 0], 5);
+      }
+      b.glow = 0.7;
+      b.ball(0xff5a8a, [0, 3.18, -0.52], 0.04, [0, 0, 0], 6, 4);
+      b.glow = 0;
+    }
+    b.frame = null;
+  });
+  dragonWings(b, SUPER_LOOK, 4, 5);
+  return {
+    mesh: b.build(gl),
+    bones: 6,
+    // s: { t, size, aim (which way the heads look, next to the way it flies), fire: [one for each head], bank, phase }
+    pose(out, off, base, s) {
+      copy(scratch, 0, base);
+      rotZ(scratch, 0, s.bank);
+      rotX(scratch, 0, -0.18); // nose down a little, the way big things fly
+      scale(scratch, 0, s.size, s.size, s.size);
+      translate(scratch, 0, 0, -2.15, 0);
+      const beat = Math.sin(s.t * 3.2 + s.phase);
+      bone(out, off, scratch, 0, 1.9, 0, 0, 0, 0, 0, beat * -0.05, 0);
+      SUPER_NECKS.forEach(([x, y, z], i) => {
+        const fire = Math.sin((s.fire[i] || 0) * Math.PI);
+        const nod = Math.sin(s.t * 1.4 + s.phase + i * 2.1) * 0.09;
+        bone(out, off + 16 * (1 + i), scratch, x, 2.45 + y, -0.15 + z, nod - fire * 0.5 + 0.12, s.aim + Math.sin(s.t * 0.9 + i * 1.7) * 0.12, 0, 0, beat * -0.05, 0);
+      });
+      // Long, slow wingbeats.
+      const flap = 0.05 + beat * 0.5;
+      bone(out, off + 64, scratch, -0.3, 2.36, 0.14, 0, 0, flap, 0, 0, 0, 1.7);
+      bone(out, off + 80, scratch, 0.3, 2.36, 0.14, 0, 0, -flap, 0, 0, 0, 1.7);
     },
   };
 }

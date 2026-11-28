@@ -145,10 +145,10 @@ export const WAVE_HINTS = [
   'The orcs form up at the trees, then march in together.',
   'Sneaks are quick, and they come around the side.',
   'Warg Riders! They hunt fluffy animals. Jump clear of the teeth.',
-  'Archers, and Brutes. A Brute smashes walls. It does not go around.',
-  'A Mage. It hides orcs in fog and puts dragons to sleep.',
+  'Archers, Brutes, and a Captain. When he shouts, the orcs near him go into a rage.',
+  'A Mage, with fog, sleep, and magic shields. And an Engineer, who builds a tower to shoot the unicorn.',
   'A Necromancer. It hangs back and sends bats. Fluff it, and the bats drop.',
-  'Three sides. Brutes, Archers, and a pack of Warg Riders.',
+  'Three sides. Brutes, Archers, a Captain, and a pack of Warg Riders.',
   'Two Mages. The orcs are apoplectic.',
   'Everything at once. The orcs are beside themselves.',
   'The chief is here. He is incandescent.',
@@ -160,13 +160,88 @@ export const PARTY_HINTS = [
   'Sneaks are quick, and they come around the side.',
   'Warg Riders! Jump clear of the teeth.',
   'Archers. Sidestep their arrows.',
-  'A Brute. It takes a lot of fluff, and it smashes walls.',
-  'A Mage. It hides orcs in fog and puts dragons to sleep.',
+  'A Brute, and an Engineer. It can put a fallen watchtower back up, but only once.',
+  'A Mage and a Captain. Fog, magic shields, and a great deal of shouting.',
   'A big party. The orcs are getting worried.',
   'A Necromancer. Fluff it, and its bats drop too.',
   'The orcs are throwing everything they have.',
   'And then some.',
 ];
+
+// Things the game says when something happens. One line of each list is picked at random.
+export const QUIPS = {
+  waveClear: [
+    'The orcs have gone away to have a think.',
+    'The orcs are regrouping. It involves a lot of pointing.',
+    'Somewhere in the trees, an orc is being blamed.',
+    'The unicorn looks very pleased with itself.',
+    'The orcs will be back. They left their lunch.',
+    'An orc is writing all of this down. It cannot write.',
+  ],
+  warCry: [
+    'A Captain is shouting. The orcs who heard him are furious.',
+    'The Captain said something rude about fluff. The orcs agree, loudly.',
+    'The Captain is waving his flag. The orcs near him see red.',
+  ],
+  shield: [
+    'A Mage gave the orcs magic shields. Fluff the Mage, and they all pop.',
+    'The orcs have bubbles on. Burst them, or fluff the Mage.',
+  ],
+  stompMiss: [
+    'The chief stomped on nothing. He is pretending he meant to.',
+    'A mighty stomp, and nobody under it.',
+    'The chief has hurt his foot.',
+  ],
+  stompHit: ['STOMP. Next time, jump.', 'Flattened. Jump when the ring closes in.'],
+  fortStart: [
+    'An Engineer is building a watchtower. Nobody said it could.',
+    'Hammering. An Engineer is putting up a tower to shoot the unicorn.',
+  ],
+  fortRebuild: ['An Engineer is putting a watchtower back up. The cheek of it.', 'Hammering at the fort. A watchtower is going back up.'],
+  fortBuilt: ['The watchtower is finished. The Engineer is very proud of it.', 'A new watchtower, with an archer on top. Knock it down.'],
+  builtDown: [
+    'The tower is firewood. The Engineer is taking it personally.',
+    'Down it comes. The Engineer had not finished the paperwork.',
+    'That tower took ages. It lasted no time at all.',
+  ],
+  dizzy: ['Dizzy!', 'Bonk!', 'Seeing stars!', 'Whoops!', 'Oof!', 'Wobbly!'],
+};
+
+// Shown on the pause card, one at a time, for anyone who stopped to read.
+export const FACTS = [
+  'Orc fact: an orc can count to ten, but only if nobody is watching.',
+  'Orc fact: the sacred bean was found in a boot. It was declared sacred to stop an argument.',
+  'Orc fact: Sneaks practise sneaking at home. Their mothers find it very tiresome.',
+  'Orc fact: a Brute does not walk around a wall because nobody has explained corners to it.',
+  'Orc fact: the Captain is whoever can shout the longest. Choosing one takes all day.',
+  'Orc fact: Engineers measure twice, hammer once, and then hammer forty more times to be sure.',
+  "Orc fact: a Mage's hat is taller than the Mage. This is on purpose.",
+  'Orc fact: a magic shield tickles. The orcs would rather you did not know.',
+  'Dragon fact: a super dragon has three heads, and they do not always agree about lunch.',
+  'Dragon fact: baby dragons nip ankles because that is as high as they can reach.',
+  'Dragon fact: a Cyborg Dragon is half machine. Nobody knows which half is in charge.',
+  'Warg fact: a warg will chase anything fluffy. It is nothing personal.',
+  'Bean fact: only the unicorn knows what a sacred bean tastes like, and it is not telling.',
+  'Unicorn fact: it would do it again.',
+  'Unicorn fact: the hiccups started right after the bean. The unicorn says this is a coincidence.',
+];
+
+export const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+
+// A super dragon gets a name, made from the dragons that went into it.
+const NAME_BITS = {
+  ember: ['Scorch', 'Toasty', 'Sizzle'],
+  frost: ['Brr', 'Snowball', 'Shiver'],
+  boom: ['Kaboom', 'Wallop', 'Bang'],
+  cyborg: ['Beep', 'Bolt', 'Whirr'],
+  mother: ['Mama', 'Cuddles', 'Nanny'],
+};
+const NAME_TITLES = ['the Enormous', 'the Magnificent', 'the Rather Large', 'the Three-Headed', 'the Unreasonable', 'the Very Hungry', 'the Splendid'];
+// `n` picks the title. The same dragons with the same number always get the same name.
+export function superName(kinds, n = 0) {
+  const bits = kinds.map((kind, i) => (NAME_BITS[kind] || NAME_BITS.ember)[i % 3]);
+  return `${bits.join('-')} ${NAME_TITLES[Math.abs(n) % NAME_TITLES.length]}`;
+}
 
 // The headline on the ending card. One is picked at random.
 export const HEADLINES = {
@@ -194,6 +269,8 @@ const ENDINGS = {
       { text: 'That was close. The unicorn is leaning on a dragon and pretending it is fine.', when: (g) => g.unicorn.hp < g.unicorn.maxHp * 0.3 },
       { text: 'The orcs counted the dragons, counted them again, and went home.', when: (g) => g.towers.length + g.sidekicks.length >= 10 },
       { text: 'The baby dragons chased the last orc all the way to the trees. Their mother is very proud.', when: (g) => g.babies.length >= 3 },
+      { text: 'The super dragon does one more lap, to be admired. All three heads take a bow.', when: (g) => g.supers.length >= 1 },
+      { text: 'Two super dragons circle overhead. The orcs have decided not to look up any more.', when: (g) => g.supers.length >= 2 },
       { text: 'Nobody got dizzy, not even once. The orcs are going to need bigger clubs.', when: (g) => g.players.every((p) => p.stats.dizzies === 0) },
       { text: 'Everyone got bonked at least once, and everyone got back up. That is what friends are for.', when: (g) => g.players.length > 1 && g.players.every((p) => p.stats.dizzies > 0) },
     ],
@@ -213,6 +290,7 @@ const ENDINGS = {
       { text: 'The fortress is a campfire now. The unicorn toasts its bean and shares none of it.' },
       { text: 'The orcs are homeless and beanless. They blame each other, loudly.' },
       { text: 'Not a scratch on the unicorn. It watched the whole raid like a show.', when: (g) => g.unicorn.hp >= g.unicorn.maxHp * 0.98 },
+      { text: 'The super dragon lands on the wreck of the keep, and all three heads say they did most of it.', when: (g) => g.supers.length >= 1 },
       { text: 'The unicorn was nearly done for back at camp. It says you took your time.', when: (g) => g.unicorn.hp < g.unicorn.maxHp * 0.3 },
       { text: 'You left the watchtowers standing and went straight for the keep. The archers are still up there, feeling silly.', when: (g) => g.forts.some((f) => f.kind === 'watch' && f.hp > 0) },
     ],
@@ -224,8 +302,6 @@ const ENDINGS = {
     ],
   },
 };
-
-const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 
 // The headline and the line under it for a game that has just ended.
 export function ending(game) {

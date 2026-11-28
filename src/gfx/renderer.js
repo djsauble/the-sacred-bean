@@ -7,7 +7,7 @@ import {
 } from './shaders.js';
 import { ident, translate, rotY, rotX, scale, perspective, view as viewMatrix, mul, copy, hexRgb } from './math.js';
 import {
-  buildAnimal, buildPaws, buildOrc, buildWarg, buildBat, buildUnicorn, buildTower, buildSidekick, buildBaby, buildBean, buildPuff,
+  buildAnimal, buildPaws, buildOrc, buildWarg, buildBat, buildUnicorn, buildTower, buildSidekick, buildSuper, buildBaby, buildBean, buildPuff,
   buildFireball, buildBomb, buildArrow, buildYarn, buildBareTree, buildPine, buildTomb, buildRock, buildStump,
   buildMushroom, buildTuft, buildPumpkin, buildSpire, buildBones, buildSnowman, buildCrystal,
   buildKeep, buildWatchtower, buildGate, buildRubble, buildWall, buildWallEnd, buildFence, buildBarricade,
@@ -16,11 +16,14 @@ import {
 import { PLACE_LOOKS, DAWN } from './places.js';
 import { Particles } from './particles.js';
 import { makeRng } from '../sim/rng.js';
-import { ARENA, BARRICADE, DRAGON_ORDER, FORT, PLAYER, PLAYER_COLORS } from '../sim/config.js';
+import { ARENA, BARRICADE, DRAGON_ORDER, FORT, PLAYER, PLAYER_COLORS, SUPER } from '../sim/config.js';
 import { yawTo } from '../sim/game.js';
 
 const TAU = Math.PI * 2;
 const WHITE3 = [1, 1, 1];
+const RAGE_TINT = [1.4, 0.72, 0.66];
+// What each kind of special fluff looks like in the air.
+const FLUFF_RGB = { ember: [1, 0.5, 0.15], frost: [0.55, 0.85, 1], boom: [0.75, 0.5, 1], cyborg: [1, 0.25, 0.4], mother: [1, 0.85, 0.4] };
 const RAINBOW_RGB = RAINBOW.map(hexRgb);
 const lerp = (a, b, t) => a + (b - a) * t;
 const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
@@ -62,7 +65,9 @@ export class Renderer {
         grunt: buildOrc(gl, 'grunt'), runner: buildOrc(gl, 'runner'), brute: buildOrc(gl, 'brute'), chief: buildOrc(gl, 'chief'),
         warg: buildWarg(gl), archer: buildOrc(gl, 'archer'), mage: buildOrc(gl, 'mage'),
         necro: buildOrc(gl, 'necro'), bat: buildBat(gl),
+        captain: buildOrc(gl, 'captain'), engineer: buildOrc(gl, 'engineer'),
       },
+      supers: {}, // built when one is first made, since each has its own three heads
       rider: buildOrc(gl, 'rider'),
       baby: buildBaby(gl),
       yarn: buildYarn(gl),
@@ -122,6 +127,7 @@ export class Renderer {
     this.time = 0;
     this.playerLooks = [];
     this.beams = []; // laser beams, drawn for a moment each
+    this.warns = []; // rings on the ground that say a stomp is coming
     this.fortSparkAt = 0;
   }
 
@@ -151,6 +157,7 @@ export class Renderer {
     this.smoke.clear();
     this.sparks.clear();
     this.beams.length = 0;
+    this.warns.length = 0;
     this.dawn = 0;
     this.zapFlash = 0;
 
@@ -377,10 +384,95 @@ export class Renderer {
           }
           this.burst(this.smoke, 14, e.x, 1.6, e.z, 3, { color: [0.2, 0.14, 0.26], life: 0.9, size: 0.7, grow: 2.2, a: 0.6, up: 1.5, drag: 2 });
           break;
-        case 'hatch':
-          this.burst(this.sparks, 14, e.x, 2.1, e.z, 3.5, { color: [1, 0.85, 0.35], life: 0.7, size: 0.16, a: 1, gravity: 6, up: 3 });
-          this.burst(this.smoke, 6, e.x, 2, e.z, 1.5, { color: [1, 0.96, 0.86], life: 0.5, size: 0.3, grow: 2, a: 0.7, drag: 3 });
+        case 'hatch': {
+          const y = e.y ?? 2.1;
+          this.burst(this.sparks, 14, e.x, y, e.z, 3.5, { color: [1, 0.85, 0.35], life: 0.7, size: 0.16, a: 1, gravity: 6, up: 3 });
+          this.burst(this.smoke, 6, e.x, y, e.z, 1.5, { color: [1, 0.96, 0.86], life: 0.5, size: 0.3, grow: 2, a: 0.7, drag: 3 });
           break;
+        }
+        case 'petFluff': {
+          const c = FLUFF_RGB[e.kind] || WHITE3;
+          if (e.kind === 'boom') {
+            this.burst(this.sparks, 18, e.x, e.y, e.z, e.radius / 0.3, { color: c, life: 0.35, size: 0.4, a: 0.9, drag: 4 });
+            this.burst(this.smoke, 6, e.x, e.y, e.z, 2, { color: [0.3, 0.24, 0.36], life: 0.6, size: 0.5, grow: 2.2, a: 0.5, up: 1, drag: 2 });
+          } else if (e.kind === 'frost') {
+            this.burst(this.sparks, 16, e.x, e.y, e.z, 3.5, { color: [0.9, 0.98, 1], life: 0.5, size: 0.2, a: 0.9, drag: 3 });
+          } else if (e.kind === 'mother') {
+            this.burst(this.sparks, 10, e.x, e.y, e.z, 3, { color: [1, 0.96, 0.86], life: 0.5, size: 0.14, a: 1, gravity: 8, up: 2 }); // bits of shell
+          } else {
+            this.burst(this.sparks, 12, e.x, e.y, e.z, 4, { color: c, life: 0.4, size: 0.28, a: 0.9, drag: 3 });
+          }
+          break;
+        }
+        case 'shield':
+          for (const pt of e.points) {
+            this.bolt(e.fromX, 2.5, e.fromZ, pt.x, pt.y, pt.z, 0, 0, [0.8, 0.55, 1]);
+            this.burst(this.sparks, 14, pt.x, pt.y, pt.z, 3, { rainbow: true, life: 0.6, size: 0.16, a: 0.9, drag: 3 });
+          }
+          break;
+        case 'shieldHit':
+          this.burst(this.sparks, 3, e.x, e.y, e.z, 3, { rainbow: true, life: 0.3, size: 0.12, a: 0.9, drag: 2 });
+          break;
+        case 'shieldPop':
+          // It bursts like a soap bubble.
+          for (let i = 0; i < 22; i++) {
+            const a = (i / 22) * TAU, c = rainbowAt(i / 22);
+            this.sparks.add({ x: e.x, y: e.y, z: e.z, vx: Math.cos(a) * 5, vy: 1 + Math.sin(i * 2.4) * 2.5, vz: Math.sin(a) * 5, life: 0.5, size: 0.16, r: c[0], g: c[1], b: c[2], a: 1, drag: 3, gravity: 3 });
+          }
+          break;
+        case 'warCry':
+          for (let i = 0; i < 28; i++) {
+            const a = (i / 28) * TAU;
+            this.sparks.add({ x: e.x, y: 2.0, z: e.z, vx: Math.cos(a) * e.radius * 1.6, vy: 0, vz: Math.sin(a) * e.radius * 1.6, life: 0.6, size: 0.45, grow: 0.5, r: 1, g: 0.45, b: 0.15, a: 0.55 });
+          }
+          break;
+        case 'stompStart':
+          this.warns.push({ x: e.x, z: e.z, radius: e.radius, time: e.time, t: 0 });
+          break;
+        case 'stomp': {
+          const sp = e.radius / 0.35;
+          for (let i = 0; i < 56; i++) {
+            const a = (i / 56) * TAU;
+            this.smoke.add({ x: e.x, y: 0.3, z: e.z, vx: Math.cos(a) * sp, vy: 0.8, vz: Math.sin(a) * sp, life: 0.5, size: 0.8, grow: 2.4, r: 0.75, g: 0.68, b: 0.6, a: 0.65, drag: 2.5 });
+          }
+          this.burst(this.sparks, 30, e.x, 0.6, e.z, 9, { color: [1, 0.5, 0.25], life: 0.6, size: 0.24, a: 1, gravity: 9, up: 5 });
+          break;
+        }
+        case 'hammer':
+          this.burst(this.sparks, 5, e.x + (Math.random() - 0.5) * 1.6, 0.8 + Math.random() * 1.8, e.z + (Math.random() - 0.5) * 1.6, 3, { color: [1, 0.9, 0.5], life: 0.3, size: 0.11, a: 1, gravity: 8, up: 2 });
+          this.burst(this.smoke, 2, e.x, 0.5, e.z, 1.6, { color: [0.62, 0.48, 0.34], life: 0.5, size: 0.3, grow: 2, a: 0.6, drag: 3 });
+          break;
+        case 'fortStart':
+          this.burst(this.smoke, 18, e.x, 0.5, e.z, 4, { color: [0.62, 0.48, 0.34], life: 0.8, size: 0.7, grow: 2.2, a: 0.65, drag: 3 });
+          break;
+        case 'fortBuilt':
+          this.burst(this.smoke, 14, e.x, 2, e.z, 3, { color: [0.75, 0.62, 0.45], life: 0.7, size: 0.6, grow: 2, a: 0.6, drag: 3 });
+          this.burst(this.sparks, 20, e.x, 5, e.z, 5, { color: [1, 0.3, 0.2], life: 0.8, size: 0.18, a: 1, gravity: 6, up: 3 });
+          break;
+        case 'superDragon':
+          // Three dragons go in, and one comes out, in every color there is.
+          for (let i = 0; i < 4; i++) this.burst(this.sparks, 40, e.x, e.y + i * 0.8, e.z, 6 + i * 2, { rainbow: true, life: 1.4, size: 0.28, a: 1, gravity: 3, up: 4 });
+          this.burst(this.smoke, 24, e.x, e.y, e.z, 4, { color: [1, 1, 1], life: 0.9, size: 0.9, grow: 2.2, a: 0.7, drag: 3 });
+          for (const kind of e.kinds) this.burst(this.sparks, 24, e.x, e.y + 0.5, e.z, 5, { color: hexRgb(DRAGON_COLORS[kind]), life: 1, size: 0.3, a: 1, drag: 2 });
+          break;
+        case 'hiccup': {
+          // A hiccup, and a few bean-green bubbles.
+          const u = game.unicorn;
+          const hx = u.x - Math.sin(u.yaw) * 1.4, hz = u.z - Math.cos(u.yaw) * 1.4;
+          for (let i = 0; i < 5; i++) {
+            this.sparks.add({ x: hx + (Math.random() - 0.5) * 0.3, y: 2.0 + Math.random() * 0.2, z: hz + (Math.random() - 0.5) * 0.3, vx: -Math.sin(u.yaw) * 0.8 + (Math.random() - 0.5) * 0.6, vy: 1 + Math.random() * 0.8, vz: -Math.cos(u.yaw) * 0.8 + (Math.random() - 0.5) * 0.6, life: 1.1, size: 0.1 + Math.random() * 0.08, grow: 0.6, r: 0.6, g: 1, b: 0.35, a: 0.9, drag: 1.5 });
+          }
+          break;
+        }
+        case 'waveClear': {
+          // Confetti.
+          const u = game.unicorn;
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * TAU;
+            this.burst(this.sparks, 22, u.x + Math.sin(a) * 3.5, 3.5 + (i % 2), u.z + Math.cos(a) * 3.5, 5, { rainbow: true, life: 1.5, size: 0.18, a: 1, gravity: 3.5, up: 3 });
+          }
+          break;
+        }
         case 'nip':
           this.burst(this.sparks, 3, e.x, e.y, e.z, 2.5, { color: [1, 0.85, 0.35], life: 0.25, size: 0.1, a: 1, drag: 2 });
           break;
@@ -552,7 +644,7 @@ export class Renderer {
         case 'won':
           for (let i = 0; i < 6; i++) {
             const a = Math.random() * TAU;
-            this.burst(this.sparks, 26, Math.sin(a) * 5, 4 + Math.random() * 3, Math.cos(a) * 5, 6, { rainbow: true, life: 1.4, size: 0.25, a: 1, gravity: 4 });
+            this.burst(this.sparks, 26, game.unicorn.x + Math.sin(a) * 5, 4 + Math.random() * 3, game.unicorn.z + Math.cos(a) * 5, 6, { rainbow: true, life: 1.4, size: 0.25, a: 1, gravity: 4 });
           }
           break;
         case 'laser':
@@ -633,8 +725,9 @@ export class Renderer {
       const c = rainbowAt(t * 0.3);
       this.sparks.add({ x: hx + (Math.random() - 0.5) * 0.3, y: 2.85 + Math.random() * 0.3, z: hz + (Math.random() - 0.5) * 0.3, vy: 0.5, life: 0.8, size: 0.09, r: c[0], g: c[1], b: c[2], a: 0.9 });
       for (const f of game.puffs) {
-        const pc = this.playerLooks[f.owner]?.rgb || WHITE3;
-        this.sparks.add({ x: f.x, y: f.y, z: f.z, life: 0.22, size: 0.14, grow: 0.3, r: pc[0], g: pc[1], b: pc[2], a: 0.6 });
+        // Special fluff leaves a fat trail in its own color.
+        const pc = FLUFF_RGB[f.kind] || this.playerLooks[f.owner]?.rgb || WHITE3;
+        this.sparks.add({ x: f.x, y: f.y, z: f.z, life: f.kind ? 0.35 : 0.22, size: f.kind ? 0.3 : 0.14, grow: 0.3, r: pc[0], g: pc[1], b: pc[2], a: f.kind ? 0.85 : 0.6 });
       }
       for (const s of game.shots) {
         if (s.kind === 'fire') this.sparks.add({ x: s.x, y: s.y, z: s.z, life: 0.3, size: 0.28, grow: 0.2, r: 1, g: 0.5, b: 0.12, a: 0.8 });
@@ -656,12 +749,22 @@ export class Renderer {
       // Orcs that are tangled, or frozen solid, show it.
       for (const o of game.orcs) {
         if (o.frozen > 0 && Math.random() < 0.3) this.sparks.add({ x: o.x + (Math.random() - 0.5) * 0.6, y: Math.random() * 1.6 * o.def.scale, z: o.z + (Math.random() - 0.5) * 0.6, vy: 0.3, life: 0.5, size: 0.09, r: 0.85, g: 0.95, b: 1, a: 0.9 });
+        // An orc in a rage has steam coming out of its ears.
+        if (o.rage > 0 && Math.random() < 0.35) {
+          const side = Math.random() < 0.5 ? -1 : 1, hs = o.def.scale;
+          this.smoke.add({ x: o.x + Math.cos(o.yaw) * side * 0.4 * hs, y: 1.65 * hs, z: o.z - Math.sin(o.yaw) * side * 0.4 * hs, vx: Math.cos(o.yaw) * side * 1.2, vy: 1.2, vz: -Math.sin(o.yaw) * side * 1.2, life: 0.45, size: 0.16, grow: 2.4, r: 1, g: 0.95, b: 0.95, a: 0.6 });
+        }
         if (o.burn > 0 && Math.random() < 0.4) this.smoke.add({ x: o.x, y: 1.4 * o.def.scale, z: o.z, vx: 0.2, vy: 1.4, life: 0.6, size: 0.25, grow: 2.2, r: 0.25, g: 0.2, b: 0.22, a: 0.45 });
       }
       for (const sk of game.sidekicks) {
         if (Math.random() > 0.5) continue;
         const c2 = hexRgb(DRAGON_COLORS[sk.type]);
         this.sparks.add({ x: sk.x + (Math.random() - 0.5) * 0.3, y: sk.y + 0.3 + Math.random() * 0.3, z: sk.z + (Math.random() - 0.5) * 0.3, vy: -0.3, life: 0.6, size: 0.08, r: lerp(c2[0], 1, 0.4), g: lerp(c2[1], 1, 0.4), b: lerp(c2[2], 1, 0.4), a: 0.9 });
+      }
+      // A super dragon sheds sparkles in every color as it goes.
+      for (const sd of game.supers) {
+        const c2 = rainbowAt(t * 0.4 + Math.random() * 0.2);
+        this.sparks.add({ x: sd.x + Math.sin(sd.yaw) * 2.2 + (Math.random() - 0.5) * 2.5, y: sd.y - 0.6 + Math.random() * 0.8, z: sd.z + Math.cos(sd.yaw) * 2.2 + (Math.random() - 0.5) * 2.5, vy: -0.6, life: 1.4, size: 0.16, r: c2[0], g: c2[1], b: c2[2], a: 0.9 });
       }
       for (const tw of game.towers) {
         if (tw.hexed > 0) {
@@ -683,6 +786,8 @@ export class Renderer {
         this.smoke.add({ x: f.x + Math.sin(a) * r, y: f.def.scale * 1.2, z: f.z + Math.cos(a) * r, vx: 0.3, vy: 1.6, vz: 0.1, life: 1.6, size: 0.5, grow: 2.6, r: 0.2, g: 0.18, b: 0.2, a: 0.5 });
       }
     }
+    for (const w of this.warns) w.t += dt;
+    if (this.warns.some((w) => w.t > w.time)) this.warns = this.warns.filter((w) => w.t <= w.time);
     for (const b of this.beams) b.t += dt;
     if (this.beams.some((b) => b.t > 0.22)) this.beams = this.beams.filter((b) => b.t <= 0.22);
     this.zapFlash = Math.max(0, this.zapFlash - dt * 4);
@@ -738,7 +843,7 @@ export class Renderer {
     const M = this.models;
 
     const u = game.unicorn;
-    this.place(u.x, 0, u.z, u.yaw);
+    this.place(u.x, Math.sin((u.hic || 0) * Math.PI) * 0.22, u.z, u.yaw); // a hiccup lifts it clean off the ground
     this.add(M.unicorn, { t, ram: !!u.ram, zap: u.zapAnim }, { flash: u.hurtFlash * 0.55 });
     this.shadow(u.x, u.z, 1.7);
 
@@ -756,7 +861,7 @@ export class Renderer {
     for (const o of game.orcs) {
       const s = o.def.scale;
       const slow = o.slowT > 0;
-      const look = { flash: o.flash > 0 ? 0.75 : 0, tint: o.frozen > 0 ? [0.7, 1.05, 1.6] : slow ? [0.65, 0.85, 1.25] : WHITE3 };
+      const look = { flash: o.flash > 0 ? 0.75 : 0, tint: o.frozen > 0 ? [0.7, 1.05, 1.6] : slow ? [0.65, 0.85, 1.25] : o.rage > 0 ? RAGE_TINT : WHITE3 };
       if (o.def.flies) {
         // Bats flutter at head height, and dip as they come in to bite.
         const y = 1.9 + Math.sin(t * 2.3 + o.id) * 0.3 - o.attackAnim * 0.5;
@@ -817,11 +922,13 @@ export class Renderer {
         continue;
       }
       const hurt = 1 - f.hp / f.maxHp;
-      const dim = 1 - hurt * 0.35;
+      const dim = f.rising ? 1 : 1 - hurt * 0.35;
       this.place(f.x, 0, f.z, f.kind === 'watch' ? 0 : Math.PI);
+      // A tower the engineers are still hammering together is only as tall as they have got.
+      if (f.rising) scale(this.base, 0, 1, 0.2 + 0.8 * (f.hp / f.maxHp), 1);
       this.add(M.forts[f.kind], null, { flash: f.flash > 0 ? 0.3 : 0, tint: [dim, dim, dim] });
       this.shadow(f.x, f.z, f.def.radius * 1.5);
-      if (f.kind === 'watch') {
+      if (f.kind === 'watch' && !f.rising) {
         this.place(f.x, 3.35, f.z, f.yaw, 0.95);
         this.add(M.orcs.archer, { t, walk: 0, attack: f.aimAnim, stun: false });
       }
@@ -832,6 +939,19 @@ export class Renderer {
       this.place(sk.x, sk.y + Math.sin(t * 3 + sk.id) * 0.07, sk.z, 0, pop);
       this.add(M.sidekicks[sk.type], { t, aim: sk.aimYaw, fire: sk.fireAnim, scared: sk.scared > 0, phase: sk.id, speed: sk.speedNow });
       this.shadow(sk.x, sk.z, 0.45, 0.3);
+    }
+    for (const sd of game.supers) {
+      const key = sd.heads.map((h) => h.type).join(',');
+      if (!M.supers[key]) M.supers[key] = buildSuper(this.gl, sd.heads.map((h) => h.type));
+      const pop = Math.min(1, sd.age / 0.6);
+      let aim = sd.aimYaw - sd.yaw;
+      aim = Math.atan2(Math.sin(aim), Math.cos(aim));
+      this.place(sd.x, sd.y + Math.sin(t * 1.6 + sd.id) * 0.25, sd.z, sd.yaw);
+      this.add(M.supers[key], {
+        t, size: SUPER.size * pop * (1 + (1 - pop) * 0.5), aim: Math.max(-0.7, Math.min(0.7, aim)),
+        fire: sd.heads.map((h) => h.fireAnim), bank: sd.dir * -0.22 * pop, phase: sd.id,
+      });
+      this.shadow(sd.x, sd.z, 3.2, 0.3);
     }
     for (const a of game.arrows) {
       this.place(a.x, a.y, a.z, yawTo(a.vx, a.vz), 1.25);
@@ -846,8 +966,8 @@ export class Renderer {
     }
     for (const f of game.puffs) {
       const c = this.playerLooks[f.owner]?.rgb || WHITE3;
-      this.place(f.x, f.y, f.z, t * 12 + f.id);
-      this.add(M.puff, null, { tint: mix3(c, WHITE3, 0.55) });
+      this.place(f.x, f.y, f.z, t * 12 + f.id, f.kind ? 1.5 : 1);
+      this.add(M.puff, null, { tint: f.kind ? mix3(FLUFF_RGB[f.kind], WHITE3, 0.25) : mix3(c, WHITE3, 0.55) });
     }
     for (const s of game.shots) {
       this.place(s.x, s.y, s.z, t * 9, s.mini ? 0.55 : 1 + s.level * 0.25);
@@ -864,6 +984,11 @@ export class Renderer {
         // A row of rings shows where the barricade will lie.
         const n = Math.ceil(BARRICADE.length / 0.8);
         for (let i = 0; i <= n; i++) this.ring(lerp(pv.ax, pv.bx, i / n), lerp(pv.az, pv.bz, i / n), 0.5, color, 0.75);
+        continue;
+      }
+      if (pv.mode === 'merge') {
+        // A ring under each sidekick that is about to become part of something bigger.
+        for (const sk of game.sidekicks) if (sk.owner === p.index) this.ring(sk.x, sk.z, 0.9 + Math.sin(t * 6 + sk.slot) * 0.15, pv.ok ? rainbowAt(t * 0.5 + sk.slot * 0.33) : color, 0.85);
         continue;
       }
       this.ring(pv.x, pv.z, pv.range, color, 0.7);
@@ -900,8 +1025,32 @@ export class Renderer {
         this.sparks.sprite(x, y, z, 0.15 * fat, 1, 0.85, 0.85, 0.8 * k);
       }
     }
+    // The chief is about to stomp: a red ring closes in on him. Jump when it gets there.
+    for (const w of this.warns) {
+      const f = w.t / w.time;
+      this.ring(w.x, w.z, w.radius, [1, 0.25, 0.15], 0.5 + f * 0.4);
+      this.ring(w.x, w.z, Math.max(0.6, w.radius * (1 - f)), [1, 0.7, 0.2], 0.9);
+    }
     // A staff glows, and flares as it casts: purple for a mage, green for a necromancer.
     for (const o of game.orcs) {
+      if (o.shield > 0) {
+        // A magic shield: a wobbly soap bubble, in all the colors a soap bubble has.
+        const hs = o.def.scale, full = o.shield / (o.shieldMax || 1);
+        const c = rainbowAt(t * 0.25 + o.id * 0.17);
+        const wob = 1 + Math.sin(t * 5 + o.id) * 0.06;
+        this.sparks.sprite(o.x, hs * 0.95, o.z, 2.5 * hs * wob, lerp(c[0], 0.75, 0.4), lerp(c[1], 0.6, 0.4), lerp(c[2], 1, 0.4), 0.3 + 0.25 * full);
+        // Its skin: three hoops of light that turn, each a different color.
+        for (let k = 0; k < 3; k++) {
+          const lat = (k - 1) * 0.62, rr = Math.cos(lat) * 1.05 * hs * wob, yy = hs * 0.95 + Math.sin(lat) * 1.05 * hs * wob;
+          const hc = rainbowAt(t * 0.25 + o.id * 0.17 + k * 0.33);
+          for (let j = 0; j < 9; j++) {
+            const a = (j / 9) * TAU + t * (k % 2 ? 1.3 : -1.3) + o.id;
+            this.sparks.sprite(o.x + Math.cos(a) * rr, yy, o.z + Math.sin(a) * rr, 0.2 * hs, lerp(hc[0], 1, 0.3), lerp(hc[1], 1, 0.3), lerp(hc[2], 1, 0.3), 0.5 + 0.35 * full);
+          }
+        }
+        this.sparks.sprite(o.x - 0.35 * hs, hs * 1.5, o.z, 0.45 * hs, 1, 1, 1, 0.6); // the shine on it
+        this.ring(o.x, o.z, o.def.radius + 0.45, [0.8, 0.55, 1], 0.5 + 0.3 * full);
+      }
       if (o.burn > 0) this.sparks.sprite(o.x, o.def.scale * 1.1 + Math.sin(t * 20 + o.id) * 0.1, o.z, 0.7 * o.def.scale, 1, 0.5, 0.1, 0.55);
       if (!o.def.casts && !o.def.summons) continue;
       const s = o.def.scale, cast = o.casting > 0 ? 1 : 0;
@@ -1037,6 +1186,7 @@ export class Renderer {
       gl.uniform3fv(P.u.uFogColor, fogColor);
       gl.uniform1f(P.u.uFogDensity, fogDensity);
       gl.uniform1f(P.u.uArena, ARENA.radius);
+      gl.uniform2f(P.u.uHome, game.home.x, game.home.z);
       gl.uniform1f(P.u.uTime, time);
       gl.uniform3fv(P.u.uSoil, G.soil);
       gl.uniform3fv(P.u.uMoss, G.moss);
@@ -1064,6 +1214,7 @@ export class Renderer {
       gl.uniform3fv(P.u.uGlowColor, glowColor);
       gl.uniform3fv(P.u.uFogColor, fogColor);
       gl.uniform1f(P.u.uFogDensity, fogDensity);
+      gl.uniform2f(P.u.uHome, game.home.x, game.home.z);
       gl.uniform3fv(P.u.uTopColor, L.top.color);
       gl.uniform1f(P.u.uTopAmount, L.top.amount);
       gl.uniform1f(P.u.uTopAll, L.top.all);

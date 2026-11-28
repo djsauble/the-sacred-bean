@@ -31,7 +31,7 @@ Each player joins with their own throw button. Up to four can play: two share th
 | Swap what you build | R   | /           | Y            |
 | Use your power | X        | N           | LB           |
 
-Esc pauses, and the pause card lists the upgrades you have. On the title screen, turn left or right to pick your animal, and press 1, 2, or 3 to set how angry the orcs are. Each seat shows what its animal can do. The controls and the options are folded away under "Controls and options".
+Esc pauses, and the pause card lists the upgrades you have, with an orc fact to read while you rest. On the title screen, turn left or right to pick your animal, and press 1, 2, or 3 to set how angry the orcs are. Each seat shows what its animal can do. The controls and the options are folded away under "Controls and options".
 
 ### The animals
 
@@ -47,8 +47,17 @@ Every animal has a power, on its own button, and one thing it is always good at.
 Before the game starts you also choose:
 
 - **Which game.** Guard the Unicorn, or Storm the Fortress.
-- **Where to play.** Haunted Forest, Barren Wasteland, Frozen Tundra, or Smoking Volcano. Click one, or press your swap button to step through them. The game behind the title moves there, so you can look before you pick.
+- **Where to play.** Haunted Forest, Barren Wasteland, Frozen Tundra, or Smoking Volcano. Click one, or press your swap button to step through them. The game behind the title moves there, so you can look before you pick. Every place helps you in one way and hinders you in another, and the title screen says how.
 - **Your view.** Press your jump button (LT on a gamepad) to switch between looking through your animal's eyes and following it from behind. Each player chooses their own.
+
+### The places
+
+| Place            | Helps                                                          | Hinders                                                        |
+| ---------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
+| Haunted Forest   | Rainbow Light. The unicorn's lightning reaches farther.        | Dark Woods. Aim help does not reach as far.                    |
+| Barren Wasteland | Open Ground. Dragons reach farther.                            | Nothing Grows. The unicorn gets its health back at half speed. |
+| Frozen Tundra    | Bitter Cold. A slowed orc stays slowed for half again as long. | Thick Furs. The orcs have a little more health.                |
+| Smoking Volcano  | Hot Rock. Ember Dragons and fire fluff hit harder.             | Hot Feet. The orcs walk a little faster.                       |
 
 ### The story
 
@@ -67,15 +76,17 @@ Both choices are remembered for next time.
 
 ## How it works
 
-- **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose.
+- **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose. It also has the hiccups, which do nothing.
 - **Orcs** come in waves from the tree line. A red glow shows where. Grunts are plain, Sneaks are fast, Brutes are tough, and Chief Grumblegut leads the last wave.
+  - **Leaders have powers.** A Captain wears a tall pink feather and carries a flag. Every so often he bellows, and the orcs who hear him go into a rage: they turn red, walk faster, and hit harder for a few seconds. Fluff him first. The chief stomps when you come close. He lifts his foot, a red ring closes in on him, and then anyone standing on the ground nearby is knocked flying. Jump as the ring closes and you feel nothing.
   - **Squads.** Orcs do not run straight at the unicorn. They gather at the edge of the clearing, form up in a wedge, a line, or a column, and march in together. Brutes take the front and spell casters the back. The first squad comes straight in. The next ones swing left and right, so the unicorn is hit from three sides. Sneaks go in single file and come around the back. Close to the unicorn, a squad breaks ranks and charges.
   - Warg Riders are orcs on wolves. They hunt the nearest player instead of the unicorn. Jump as one lunges and its teeth miss. A warg that cannot catch you gives up after a while. When the wolf has had enough fluff it runs off, and its rider falls off and fights on foot.
   - Necromancers stop well short of the unicorn and call up bats. Bats fly over walls and barricades, straight to the unicorn. Fluff the Necromancer and all of its bats drop with it.
   - Brutes and the chief do not walk around a wall. They smash a hole in it, and the orcs behind them pour through. Any orc that is shut out for long enough will start smashing too.
   - Archers stop at a distance and shoot, at you if you are close and at the unicorn if not. Sidestep or jump over an arrow, or stand behind a stone.
-  - Mages cast two spells in turn. Fog hides the orcs inside it from your eyes, your aim help, and your radar. A hex puts one dragon tower to sleep. Both spells end when the mage does.
-- **The radar** in the corner of your view shows the orcs as red dots. It turns as you turn, so up is always the way you face. Wargs are orange arrowheads, mages are purple, and fog is a grey patch.
+  - Mages cast three spells in turn. Fog hides the orcs inside it from your eyes, your aim help, and your radar. A hex puts one dragon tower to sleep. A magic shield goes around each of the four orcs nearest the front, like a soap bubble, and soaks up harm until it bursts. All three spells end when the mage does, so fluff the Mage.
+  - Engineers wear yellow hard hats and do not fight unless they have to. One walks to a spot within bowshot of the unicorn and hammers together a watchtower. It takes a while, and the tower shoots nobody until it is finished. After that, the archer on top shoots at you if you are close and at the unicorn if not. Fluff the Engineer, or knock the tower down. The orcs keep no more than three of these towers at once.
+- **The radar** in the corner of your view shows the orcs as red dots. It turns as you turn, so up is always the way you face. Wargs are orange arrowheads, mages are purple, and fog is a grey patch. A Captain has a gold ring, an Engineer has a yellow middle, and an orc with a shield has a purple ring. A super dragon is a big gold diamond.
 - **Beans** drop from orcs. Walk near to grab them. The whole team shares one pile.
 - **Upgrades.** You start with one kind of dragon. After every wave the game stops and the team picks one upgrade from three. Turn left or right to move your marker, and throw to vote. The most votes wins, and a tie is settled by a coin toss. Upgrades make a tree: you need the Boom Dragon before you can have the Cyborg Dragon or Cluster Bombs, and so on. Each card says what it leads to. There are new dragons, new tricks for the dragons you have, barricades, and things for your fluff, your powers, and the unicorn. You will not get them all in one game.
 - **Dragons** cost beans. Hold the build button to see where the tower will go, then let go to hatch it. Aim at a tower you already have to grow its dragon. Each dragon grows twice. You start with the Ember Dragon and unlock the rest.
@@ -85,6 +96,13 @@ Both choices are remembered for next time.
   - Cyborg Dragon: half machine. Its laser goes through every orc in a line, so put it where the orcs queue up. A Mage cannot put it to sleep, and the chief's roar does not scare it.
   - Mother Dragon: does not fight. She hatches baby dragons, and they run out and nip the orcs. An orc can bonk a baby, and then she hatches another.
 - **Sidekicks.** Grow a dragon the second time and it leaves its roost to fly beside you. It fights as hard as a fully grown tower, and it goes for whatever you aim at. You can lead three. After that, fully grown dragons stay on their roosts.
+- **Special fluff.** A sidekick changes the fluff you throw. Out of every six fluffs, each sidekick makes one special, so three sidekicks make every other fluff special. The panel above your name lists what you have.
+  - Ember Dragon, Fire Fluff: sets the orc on fire.
+  - Frost Dragon, Ice Fluff: freezes the orc for a moment, then slows it.
+  - Boom Dragon, Boom Fluff: bursts, and hits every orc close by.
+  - Cyborg Dragon, Laser Fluff: goes straight through a whole line of orcs.
+  - Mother Dragon, Egg Fluff: hatches a baby dragon where it lands.
+- **Super dragons.** When you lead three sidekicks, press swap until you see Super Dragon, then build. For 50 beans the three merge into one huge dragon with three heads and a crown. It flies in circles over the whole clearing, and each head still makes its own attack, harder and from farther off than before. Every super dragon gets a name. Your sidekicks are gone, so your fluff goes back to plain until you grow more. The team can have two super dragons.
 - **Walls.** Every clearing has a few long, low walls. Orcs cannot climb them. Most walk around the ends, which bends their path and bunches them up. Brutes smash through. You can jump over a wall, or stand on top of one, and your fluff flies over it. Look at where the walls are before you choose where to hatch a dragon.
 - **Barricades** are an upgrade. Once you have it, swap to the barricade and build one like a dragon, for 10 beans. It lies across the way you are facing. Orcs walk around it or stop to smash it. Spiked Barricades are tougher and prick any orc that hits them.
 - **Jumping** gets you over walls, arrows, warg bites, and anything low: stumps, stones, tombstones, and bones. You can stand on those too. A warg cannot bite you while you stand on a wall.
@@ -94,16 +112,18 @@ Both choices are remembered for next time.
 ### Storm the Fortress
 
 - **Upgrades** come from the fort. Every watchtower you knock down, and the gate, lets the team pick one.
+- **The unicorn stands back.** In this game it is not in the middle. It stands well back on the side away from the fort, so the orcs have a long march and you have a long walk. A dragon or two out in front, where the war parties form up, is worth having.
 - **The fort** stands at the far end of the clearing. It shows as red squares on your radar. The keep has a green bean glowing in a cage on top. Around it is a fence of logs that nothing gets over or through.
 - **Watchtowers** stand in front. The archer on each one shoots at any player who comes close. Sidestep the arrows, or knock the tower down.
 - **The gate** is the only way in. Throw fluff at it until it falls. Then you can reach the keep.
 - **The keep** is what you came for. When it is half knocked down, the chief storms out. Knock it down all the way and you win.
+- **Engineers** look after the fort. One will mend a watchtower or the gate that has been hit. One will put a fallen watchtower back up, where it stood. A tower can be put back up only once, it is flimsier the second time, and knocking it down again wins no second upgrade.
 - **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, so do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.
 - **Dragons help.** With no orc in reach, a dragon turns on the fort. A sidekick will attack whatever part of the fort you aim at. Aim at a part to see how much of it is left.
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, upgrades, and the animals' powers. The look of each place lives in `src/gfx/places.js`. The words of the story, and the lines on the ending card, live in `src/story.js`.
+Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, upgrades, the animals' powers, special fluff, super dragons, the orc leaders' powers, engineers, and what each place helps and hinders. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, and the orc facts on the pause card.
 
 ```sh
 npm test                # checks the rules of the game

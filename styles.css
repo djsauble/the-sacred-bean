@@ -104,6 +104,12 @@ kbd {
 .tale { margin-top: 0.7rem; border-left: 0.5rem solid var(--lime); padding-left: 0.7rem; }
 .tale h2 { font-size: 1.1rem; }
 .tale p { margin: 0; }
+/* What the place helps with, and what it hinders. */
+.effects { display: grid; gap: 0.1rem; margin-top: 0.35rem; }
+.tale .effects { margin-top: 0.35rem; }
+.effects .buff b { color: var(--lime); }
+.effects .debuff b { color: var(--warn); }
+.card .fact { font-style: italic; border-top: 1px solid rgba(250, 249, 246, 0.35); padding-top: 0.5em; }
 
 details { margin-top: 0.7rem; }
 summary { cursor: pointer; font-weight: 700; }
@@ -210,6 +216,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .pv .tag .chip { width: 0.8em; height: 0.8em; border: 2px solid var(--paper); display: inline-block; }
 .pv .pick { position: absolute; right: 0.5rem; bottom: 0.5rem; text-align: right; font-size: 0.92rem; }
 .pv .pick b { color: var(--lime); }
+.pv .pick .merge { color: #ffd24a; font-weight: 700; }
 /* The animal's power sits just above the name tag. It lights up when it is ready. */
 .pv .power { position: absolute; left: 0.5rem; bottom: 2.3rem; font-size: 0.92rem; }
 .pv .power b { color: var(--lime); }

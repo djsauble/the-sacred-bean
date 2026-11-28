@@ -142,6 +142,7 @@ uniform vec3 uMoonColor;
 uniform vec3 uAmbSky;
 uniform vec3 uAmbGround;
 uniform vec3 uGlowColor;
+uniform vec2 uHome;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform vec3 uTopColor;   // what settles on top of things: moss, snow, or ash
@@ -171,7 +172,7 @@ void main() {
   }
   float diff = max(dot(n, uLightDir), 0.0);
   vec3 light = uMoonColor * diff + mix(uAmbGround, uAmbSky, n.y * 0.5 + 0.5);
-  vec3 toGlow = vec3(0.0, 1.6, 0.0) - vWorld;
+  vec3 toGlow = vec3(uHome.x, 1.6, uHome.y) - vWorld;
   float gd = length(toGlow);
   light += uGlowColor * max(dot(n, toGlow / gd), 0.0) / (1.0 + gd * gd * 0.02);
   vec3 col = albedo * light;
@@ -204,6 +205,7 @@ uniform vec3 uGlowColor;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uArena;
+uniform vec2 uHome;        // where the unicorn stands
 uniform float uTime;
 uniform vec3 uSoil;
 uniform vec3 uMoss;
@@ -250,7 +252,8 @@ void main() {
   col = mix(col, grass, clearing * smoothstep(0.3, 0.62, mid) * 0.85);
   col = mix(col, leaf, smoothstep(0.62, 0.8, fbm(p * 1.7 + 31.0)) * 0.55);
   // A trampled patch of earth where the unicorn stands.
-  col = mix(col, soil * 1.15, smoothstep(5.5, 2.0, r + (mid - 0.5) * 3.0) * 0.8);
+  float hr = length(p - uHome);
+  col = mix(col, soil * 1.15, smoothstep(5.5, 2.0, hr + (mid - 0.5) * 3.0) * 0.8);
   col *= 0.62 + 0.5 * fine + 0.28 * blades;
   // Close up: streaks of grass, fallen leaves, and pebbles.
   float near = exp(-dist * 0.09);
@@ -268,7 +271,7 @@ void main() {
   if (uCrack > 0.0) {
     float c = cells(p * 0.42 + (mid - 0.5) * 0.6);
     crack = (1.0 - smoothstep(0.0, 0.035 + dist * 0.0022, c)) * exp(-dist * 0.018) * uCrack;
-    crack *= 1.0 - smoothstep(5.5, 2.5, r) * 0.7;
+    crack *= 1.0 - smoothstep(5.5, 2.5, hr) * 0.7;
     col = mix(col, uCrackColor, crack * (1.0 - step(0.001, uCrackGlow)));
   }
   col += uSparkle * step(0.965, vnoise(p * 46.0 + floor(uTime * 3.0) * 0.37)) * near * 0.9;
@@ -280,7 +283,7 @@ void main() {
   vec3 n = normalize(vec3(-hx * 2.2, 1.0, -hz * 2.2));
   float diff = max(dot(n, uLightDir), 0.0);
   vec3 light = uMoonColor * diff + uAmbSky;
-  vec3 toGlow = vec3(0.0, 1.6, 0.0) - vWorld;
+  vec3 toGlow = vec3(uHome.x, 1.6, uHome.y) - vWorld;
   float gd = length(toGlow);
   light += uGlowColor * 1.4 * max(dot(n, toGlow / gd), 0.0) / (1.0 + gd * gd * 0.02);
   // The forest beyond the clearing lies in deeper shade.

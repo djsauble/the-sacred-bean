@@ -90,6 +90,17 @@ export const PUFF = {
   aimRange: 32,
 };
 
+// A sidekick changes the fluff its player throws. Out of every `every` fluffs, each sidekick
+// makes one special. What the special fluff does depends on the kind of dragon.
+export const PET_FLUFF = {
+  every: 6,
+  ember: { name: 'Fire Fluff', text: 'sets an orc on fire', burn: 3, dps: 0.8 },
+  frost: { name: 'Ice Fluff', text: 'freezes an orc for a moment, then slows it', slow: 0.4, time: 2.5, freeze: 0.8, bossFreeze: 0.25 },
+  boom: { name: 'Boom Fluff', text: 'bursts and hits every orc close by', splash: 2.4, damage: 2 },
+  cyborg: { name: 'Laser Fluff', text: 'goes straight through a whole line of orcs', damage: 2 },
+  mother: { name: 'Egg Fluff', text: 'hatches a baby dragon where it lands', extra: 2 }, // babies over her usual brood
+};
+
 export const ORCS = {
   grunt: { name: 'Grunt', hp: 8, speed: 2.3, radius: 0.55, hit: 4, hitEvery: 1.2, bonk: 8, beans: 2, score: 10, scale: 1.0 },
   runner: { name: 'Sneak', hp: 4, speed: 4.5, radius: 0.42, hit: 2, hitEvery: 0.8, bonk: 5, beans: 1, score: 15, scale: 0.75 },
@@ -103,6 +114,10 @@ export const ORCS = {
   archer: { name: 'Archer', hp: 6, speed: 2.1, radius: 0.5, hit: 2, hitEvery: 2.4, bonk: 5, beans: 2, score: 20, scale: 0.95, shoots: true },
   mage: { name: 'Mage', hp: 16, speed: 1.6, radius: 0.55, hit: 3, hitEvery: 1.6, bonk: 6, beans: 6, score: 80, scale: 1.1, casts: true },
   necro: { name: 'Necromancer', hp: 14, speed: 1.6, radius: 0.55, hit: 3, hitEvery: 1.6, bonk: 6, beans: 7, score: 90, scale: 1.1, summons: true },
+  // A captain leads a squad. Every so often he bellows, and the orcs around him go into a rage.
+  captain: { name: 'Captain', hp: 30, speed: 2.0, radius: 0.7, hit: 6, hitEvery: 1.4, bonk: 11, beans: 6, score: 70, scale: 1.3, leads: true },
+  // An engineer does not fight unless it has to. It puts up watchtowers, and mends the ones that are hurt.
+  engineer: { name: 'Engineer', hp: 10, speed: 2.4, radius: 0.5, hit: 2, hitEvery: 1.4, bonk: 5, beans: 5, score: 40, scale: 0.95, builds: true },
   // Bats fly over walls, barricades, and everything else, straight to the unicorn.
   bat: { name: 'Bat', hp: 2, speed: 5.2, radius: 0.35, hit: 1, hitEvery: 1.1, bonk: 0, beans: 0, score: 2, scale: 0.6, flies: true },
 };
@@ -133,6 +148,43 @@ export const MAGE = {
   fogAhead: 5, // the cloud lands this far in front of the mage
   fogSight: 4, // players can still see orcs this close inside a cloud
   maxFogs: 4,
+  // The third spell: a magic shield for the orcs close by. It soaks up harm until it bursts.
+  shieldRange: 9,
+  shieldCount: 4, // how many orcs one spell covers
+  shieldHp: 6,
+  shieldBig: 0.3, // or this share of the orc's own health, if that is more
+  shieldTime: 14,
+};
+
+// The powers of the orcs' leaders. A captain's war cry puts the orcs around him in a rage: they
+// walk faster and hit harder for a while. The chief stomps when a player comes close, and the
+// shock knocks over anyone who has not jumped.
+export const LEADER = {
+  cryFirst: 5,
+  cryEvery: 9,
+  cryRadius: 8,
+  rageTime: 5,
+  rageSpeed: 1.35,
+  rageHit: 1.5,
+  stompRange: 6.5, // the chief stomps when a player is this close
+  stompEvery: 7,
+  stompWindup: 0.9, // he lifts his foot for this long first, which is the time to jump
+  stompRadius: 7.5,
+  stompDamage: 14,
+  stompKnock: 12,
+};
+
+// Engineers build watchtowers for the orcs, and mend them. In a raid they rebuild the fort's
+// towers where they stood. When there is no fort, they put up new ones around the unicorn.
+export const ENGINEER = {
+  buildTime: 9, // seconds of hammering to put up a tower from nothing
+  mend: 1.5, // health a second, when mending a tower or the gate
+  startHp: 0.1, // a tower that has just been started has this share of its health
+  hp: 0.6, // a tower they put up from nothing is flimsier than the fort's own
+  maxBuilt: 3, // no more than this many towers of the engineers' own stand at once
+  ring: [13, 15.5], // how far from the unicorn they build one
+  beans: 6, // what a tower built by an engineer drops
+  score: 60,
 };
 
 export const NECRO = {
@@ -164,9 +216,9 @@ export const FORMATION = {
   straggler: 9, // an orc this far behind its place is left to make its own way
   shapes: ['wedge', 'line', 'column'],
   // Which kind of squad each orc joins. The chief and the bats go their own way.
-  kinds: { grunt: 'foot', brute: 'foot', archer: 'foot', mage: 'foot', necro: 'foot', runner: 'sneak', warg: 'pack' },
-  // Who stands where in a squad on foot: brutes in front, spell casters at the back.
-  rank: { brute: 0, grunt: 1, archer: 2, mage: 3, necro: 3 },
+  kinds: { grunt: 'foot', brute: 'foot', captain: 'foot', archer: 'foot', mage: 'foot', necro: 'foot', runner: 'sneak', warg: 'pack' },
+  // Who stands where in a squad on foot: brutes in front, then the captain, and spell casters at the back.
+  rank: { brute: 0, captain: 0.5, grunt: 1, archer: 2, mage: 3, necro: 3 },
 };
 
 export const DRAGON_ORDER = ['ember', 'frost', 'boom', 'cyborg', 'mother'];
@@ -304,6 +356,24 @@ export const SIDEKICK = {
   slots: [[2.7, 3.3, 0], [-2.7, 3.3, 0], [0, 4.8, 1.0]],
 };
 
+// A player who leads a full set of sidekicks can merge them into one super dragon. It is huge,
+// and it flies in circles over the whole clearing. Each of the dragons that went into it still
+// makes its own attack. The team can have only a few.
+export const SUPER = {
+  name: 'Super Dragon',
+  blurb: 'Merge your three sidekicks into one huge dragon. It flies in circles over the whole clearing. Your fluff goes back to plain.',
+  needs: 3, // sidekicks it takes
+  cost: 50, // and beans
+  max: 2, // super dragons the team can have
+  level: 2, // each head fights with the numbers for this tower level
+  damage: 1.5, // and hits this much harder
+  reach: 1.25, // and this much farther
+  height: 8.5,
+  rings: [17, 10], // how wide a circle each one flies
+  speed: 6,
+  size: 2.6, // how big it is drawn, next to a dragon on a roost
+};
+
 // A wave is a list of groups. Each group sends `count` orcs of one `type`,
 // starting `at` seconds into the wave, one `every` seconds, from gate number `gate`.
 export const WAVES = [
@@ -320,6 +390,7 @@ export const WAVES = [
   { gates: 2, groups: [
     { type: 'grunt', count: 13, at: 0, every: 1.3, gate: 0 },
     { type: 'archer', count: 4, at: 5, every: 2.2, gate: 0 },
+    { type: 'captain', count: 1, at: 2, every: 1, gate: 0 },
     { type: 'brute', count: 2, at: 8, every: 7, gate: 1 },
     { type: 'runner', count: 6, at: 10, every: 0.9, gate: 1 },
   ] },
@@ -327,12 +398,14 @@ export const WAVES = [
     { type: 'runner', count: 14, at: 0, every: 0.7, gate: 0 },
     { type: 'grunt', count: 12, at: 3, every: 1.3, gate: 1 },
     { type: 'mage', count: 1, at: 4, every: 1, gate: 1 },
+    { type: 'engineer', count: 1, at: 6, every: 1, gate: 1 },
     { type: 'warg', count: 4, at: 8, every: 2.0, gate: 0 },
     { type: 'brute', count: 2, at: 12, every: 6, gate: 0 },
   ] },
   { gates: 2, groups: [
     { type: 'grunt', count: 15, at: 0, every: 1.2, gate: 0 },
     { type: 'necro', count: 1, at: 3, every: 1, gate: 0 },
+    { type: 'captain', count: 1, at: 4, every: 1, gate: 0 },
     { type: 'archer', count: 5, at: 6, every: 1.8, gate: 1 },
     { type: 'brute', count: 3, at: 8, every: 6, gate: 1 },
     { type: 'runner', count: 8, at: 11, every: 0.8, gate: 0 },
@@ -340,22 +413,28 @@ export const WAVES = [
   { gates: 3, groups: [
     { type: 'grunt', count: 17, at: 0, every: 1.05, gate: 0 },
     { type: 'brute', count: 4, at: 5, every: 6, gate: 1 },
+    { type: 'captain', count: 1, at: 6, every: 1, gate: 1 },
     { type: 'archer', count: 5, at: 7, every: 1.8, gate: 1 },
+    { type: 'engineer', count: 1, at: 8, every: 1, gate: 0 },
     { type: 'runner', count: 8, at: 9, every: 0.8, gate: 2 },
     { type: 'warg', count: 5, at: 12, every: 1.6, gate: 2 },
   ] },
   { gates: 3, groups: [
     { type: 'grunt', count: 20, at: 0, every: 0.9, gate: 0 },
     { type: 'mage', count: 2, at: 2, every: 9, gate: 0 },
+    { type: 'captain', count: 1, at: 3, every: 1, gate: 0 },
     { type: 'runner', count: 14, at: 4, every: 0.65, gate: 1 },
     { type: 'brute', count: 5, at: 6, every: 5, gate: 2 },
+    { type: 'captain', count: 1, at: 7, every: 1, gate: 2 },
     { type: 'archer', count: 6, at: 9, every: 1.6, gate: 2 },
   ] },
   { gates: 3, groups: [
     { type: 'grunt', count: 20, at: 0, every: 0.9, gate: 0 },
     { type: 'necro', count: 2, at: 2, every: 8, gate: 0 },
     { type: 'mage', count: 1, at: 5, every: 1, gate: 1 },
+    { type: 'captain', count: 2, at: 4, every: 6, gate: 0 },
     { type: 'warg', count: 7, at: 6, every: 1.4, gate: 1 },
+    { type: 'engineer', count: 2, at: 7, every: 5, gate: 2 },
     { type: 'brute', count: 5, at: 8, every: 5, gate: 2 },
     { type: 'archer', count: 6, at: 10, every: 1.6, gate: 2 },
     { type: 'runner', count: 10, at: 13, every: 0.7, gate: 1 },
@@ -364,7 +443,9 @@ export const WAVES = [
     { type: 'grunt', count: 20, at: 0, every: 0.95, gate: 0 },
     { type: 'chief', count: 1, at: 10, every: 1, gate: 1 },
     { type: 'mage', count: 2, at: 3, every: 10, gate: 1 },
+    { type: 'captain', count: 2, at: 4, every: 8, gate: 0 },
     { type: 'necro', count: 1, at: 5, every: 1, gate: 3 },
+    { type: 'engineer', count: 1, at: 7, every: 1, gate: 3 },
     { type: 'runner', count: 12, at: 6, every: 0.75, gate: 2 },
     { type: 'warg', count: 6, at: 9, every: 1.5, gate: 2 },
     { type: 'brute', count: 5, at: 14, every: 6, gate: 3 },
@@ -412,21 +493,23 @@ export const FORT = {
   // The fence of logs stands this far from the middle of the keep. It runs from one side of the
   // gate, around the front, and off into the trees. `from` and `to` are angles.
   fence: { ring: 8.6, from: 0.22, to: 2.62, steps: 6, radius: 0.6, height: 99 },
+  // In a raid the unicorn stands well back from the fort, on the far side of the clearing's middle.
+  home: { x: 0, z: 12 },
   keepOut: 15, // nothing else stands this close to the gate
   firstParty: 6, // seconds after the horn
-  partyEvery: 30,
+  partyEvery: 36,
   // War parties, in the same form as waves. After the last one, it repeats, and the orcs keep getting tougher.
   parties: [
     [{ type: 'grunt', count: 4, at: 0, every: 1.6 }],
     [{ type: 'grunt', count: 5, at: 0, every: 1.5 }, { type: 'runner', count: 3, at: 3, every: 1.0 }],
     [{ type: 'grunt', count: 5, at: 0, every: 1.4 }, { type: 'warg', count: 2, at: 4, every: 2.5 }],
     [{ type: 'grunt', count: 6, at: 0, every: 1.3 }, { type: 'archer', count: 2, at: 3, every: 2.2 }, { type: 'runner', count: 3, at: 6, every: 0.9 }],
-    [{ type: 'brute', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 6, at: 2, every: 1.3 }, { type: 'warg', count: 2, at: 6, every: 2.0 }],
-    [{ type: 'mage', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'runner', count: 4, at: 5, every: 0.8 }],
+    [{ type: 'brute', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 6, at: 2, every: 1.3 }, { type: 'warg', count: 2, at: 6, every: 2.0 }, { type: 'engineer', count: 1, at: 4, every: 1 }],
+    [{ type: 'mage', count: 1, at: 0, every: 1 }, { type: 'captain', count: 1, at: 0.5, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'runner', count: 4, at: 5, every: 0.8 }],
     [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'archer', count: 3, at: 2, every: 1.8 }, { type: 'grunt', count: 6, at: 3, every: 1.2 }, { type: 'warg', count: 3, at: 7, every: 1.6 }],
-    [{ type: 'necro', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'archer', count: 3, at: 4, every: 1.8 }],
-    [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'mage', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'runner', count: 5, at: 5, every: 0.8 }, { type: 'archer', count: 2, at: 8, every: 1.8 }],
-    [{ type: 'brute', count: 3, at: 0, every: 4 }, { type: 'necro', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'warg', count: 4, at: 5, every: 1.5 }, { type: 'archer', count: 3, at: 8, every: 1.8 }],
+    [{ type: 'necro', count: 1, at: 0, every: 1 }, { type: 'captain', count: 1, at: 0.5, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'archer', count: 3, at: 4, every: 1.8 }, { type: 'engineer', count: 1, at: 5, every: 1 }],
+    [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'mage', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'runner', count: 5, at: 5, every: 0.8 }, { type: 'archer', count: 2, at: 8, every: 1.8 }, { type: 'captain', count: 1, at: 3, every: 1 }],
+    [{ type: 'brute', count: 3, at: 0, every: 4 }, { type: 'necro', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'warg', count: 4, at: 5, every: 1.5 }, { type: 'archer', count: 3, at: 8, every: 1.8 }, { type: 'captain', count: 1, at: 3, every: 1 }, { type: 'engineer', count: 1, at: 6, every: 1 }],
   ],
   // When the keep is half knocked down, the chief comes out with a guard. He has not had
   // eight waves to work himself up, so he is not as tough as usual.
@@ -443,12 +526,25 @@ export const DIFFICULTY = {
 // Where the game is played. `obstacles` are the solid things in the clearing: `r` is how wide
 // each one is and `h` is how tall. A player can jump over anything shorter than their jump.
 // Every place has long walls too: see WALL.
+// Every place helps the team in one way and hinders it in another: `buff` and `debuff`.
+// Each has a name, a line to tell the players, and the numbers the rules use. Those numbers
+// are all things to multiply by:
+//   zapRange    how far the unicorn's lightning reaches
+//   aimRange    how far away aim help can find an orc
+//   dragonRange how far every dragon can reach
+//   uniRegen    how fast the unicorn gets its health back when it is resting
+//   chillTime   how long an orc stays slowed
+//   orcHp       how much health orcs have
+//   fire        how hard fire hits: Ember Dragons, fire fluff, and anything that burns
+//   orcSpeed    how fast orcs walk
 // The look of each place lives in src/gfx/places.js.
 export const PLACE_ORDER = ['forest', 'wasteland', 'tundra', 'volcano'];
 export const PLACES = {
   forest: {
     name: 'Haunted Forest',
     blurb: 'Moonlight, tombstones, and rainbows.',
+    buff: { name: 'Rainbow Light', text: "The unicorn's lightning reaches farther.", zapRange: 1.3 },
+    debuff: { name: 'Dark Woods', text: 'Aim help does not reach as far in the dark.', aimRange: 0.75 },
     obstacles: [
       { kind: 'tomb', r: 0.7, h: 1.15 }, { kind: 'tomb', r: 0.7, h: 1.15 }, { kind: 'rock', r: 1.2, h: 1.0 },
       { kind: 'stump', r: 0.85, h: 0.75 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -457,6 +553,8 @@ export const PLACES = {
   wasteland: {
     name: 'Barren Wasteland',
     blurb: 'Dust, bones, and a low red sun.',
+    buff: { name: 'Open Ground', text: 'Dragons can see farther, and reach farther.', dragonRange: 1.15 },
+    debuff: { name: 'Nothing Grows', text: 'The unicorn gets its health back at half the speed.', uniRegen: 0.5 },
     obstacles: [
       { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'bones', r: 0.9, h: 0.9 }, { kind: 'spire', r: 1.0, h: 99 },
       { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -465,6 +563,8 @@ export const PLACES = {
   tundra: {
     name: 'Frozen Tundra',
     blurb: 'Snow, ice, and northern lights.',
+    buff: { name: 'Bitter Cold', text: 'An orc that is slowed stays slowed for half again as long.', chillTime: 1.5 },
+    debuff: { name: 'Thick Furs', text: 'The orcs are wrapped up warm, and have a little more health.', orcHp: 1.15 },
     obstacles: [
       { kind: 'snowman', r: 0.8, h: 99 }, { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'stump', r: 0.85, h: 0.75 },
       { kind: 'crystal', r: 0.8, h: 99 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -473,6 +573,8 @@ export const PLACES = {
   volcano: {
     name: 'Smoking Volcano',
     blurb: 'Black rock, glowing cracks, and ash.',
+    buff: { name: 'Hot Rock', text: 'Fire burns hotter. Ember Dragons and fire fluff hit harder.', fire: 1.3 },
+    debuff: { name: 'Hot Feet', text: 'The orcs hurry over the hot ground, and walk a little faster.', orcSpeed: 1.1 },
     obstacles: [
       { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'spire', r: 1.0, h: 99 }, { kind: 'bones', r: 0.9, h: 0.9 },
       { kind: 'crystal', r: 0.8, h: 99 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -484,7 +586,7 @@ export const ANIMALS = ['bunny', 'kitten', 'bear', 'fox'];
 export const ANIMAL_NAMES = { bunny: 'Bunny', kitten: 'Kitten', bear: 'Bear Cub', fox: 'Fox Kit' };
 
 // What a player can build: a dragon, or a barricade. Used by the HUD and the renderer to name things.
-export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : DRAGONS[type].name);
+export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : type === 'super' ? SUPER.name : DRAGONS[type].name);
 
 // Scarf colors, one per player seat. The first is the lime accent.
 export const PLAYER_COLORS = ['#32CD32', '#3FA9F5', '#FFC83D', '#C77DFF'];
