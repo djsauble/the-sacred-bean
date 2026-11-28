@@ -1,6 +1,6 @@
 // The on-screen display: one shared strip at the top, and a small panel set for each player.
 
-import { DRAGONS, DRAGON_ORDER, PLAYER, ANIMAL_NAMES, ARENA } from '../sim/config.js';
+import { DRAGONS, DRAGON_ORDER, PLAYER, ANIMAL_NAMES, ARENA, SIDEKICK } from '../sim/config.js';
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
 
@@ -17,13 +17,15 @@ const FAIL_TEXT = {
 const WAVE_LINES = [
   'The orcs want their bean.',
   'Sneaks are quick. Watch your feet.',
-  'They come from two sides now.',
-  'A Brute lumbers in. It is not gentle.',
-  'A stampede of Sneaks.',
-  'Three sides. More Brutes.',
-  'The orcs are apoplectic.',
+  'Wargs! They hunt fluffy animals. Jump clear of their teeth.',
+  'Archers. Sidestep their arrows, or jump over them.',
+  'A Mage. It hides orcs in fog and puts dragons to sleep.',
+  'Three sides. Brutes, Archers, and a pack of Wargs.',
+  'Two Mages. The orcs are apoplectic.',
   'Chief Grumblegut is here. He is incandescent.',
 ];
+
+const RADAR_PX = 340; // the radar is drawn at this size, then scaled to fit each view
 
 function el(tag, cls, parent, text) {
   const e = document.createElement(tag);
@@ -59,9 +61,10 @@ export class Hud {
       const box = el('div', 'pv', this.root);
       const hurt = el('div', 'hurt', box);
       const cross = el('div', 'cross', box);
-      const radar = el('canvas', 'radar', box);
-      radar.width = radar.height = 220;
-      radar.style.width = radar.style.height = '110px';
+      const radarBox = el('div', 'radar', box);
+      const radar = el('canvas', '', radarBox);
+      radar.width = radar.height = RADAR_PX;
+      el('div', 'radar-label', radarBox, 'Orc radar');
       const tag = el('div', 'tag panel', box);
       const chip = el('span', 'chip', tag);
       chip.style.background = seat.color;
@@ -77,7 +80,7 @@ export class Hud {
       const dizzyText = el('div', '', dizzyPanel);
       dizzy.hidden = true;
       this.views.push({
-        box, hurt, cross, radar, ctx: radar.getContext('2d'), hp, hpFill, pick, prompt, dizzy, dizzyBig, dizzyText,
+        box, hurt, cross, radar, radarBox, ctx: radar.getContext('2d'), hp, hpFill, pick, prompt, dizzy, dizzyBig, dizzyText,
         keys: deviceInfo(seat.device || 'kb1'), flashText: '', flashTimer: 0, flashBad: false, index: i,
       });
     });
@@ -119,6 +122,9 @@ export class Hud {
       if (v.box._rect === key) return;
       v.box._rect = key;
       Object.assign(v.box.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+      // The radar takes about a third of the shorter side of the view.
+      const size = Math.round(Math.max(130, Math.min(210, Math.min(r.w, r.h) * 0.36)));
+      v.radar.style.width = v.radar.style.height = `${size}px`;
       v.box.classList.toggle('toprow', r.y < 1);
       // In a grid, keep each radar on the outer edge, clear of the shared strip in the middle.
       v.box.classList.toggle('leftcol', r.x + r.w / 2 < window.innerWidth / 2 - 1);
@@ -143,6 +149,10 @@ export class Hud {
     v.flashTimer = 1.6;
   }
 
+  flashAll(text, bad = false) {
+    for (let i = 0; i < this.views.length; i++) this.flash(i, text, bad);
+  }
+
   handleEvents(game, events) {
     for (const e of events) {
       if (e.type === 'waveStart') this.announce(`Wave ${e.wave + 1} of ${game.waveCount}`, WAVE_LINES[e.wave] || '');
@@ -150,6 +160,10 @@ export class Hud {
       else if (e.type === 'buildFail') this.flash(e.player, FAIL_TEXT[e.reason] || 'Not here.', true);
       else if (e.type === 'towerBuilt') this.flash(e.player, `${DRAGONS[e.dragon].name} hatched!`);
       else if (e.type === 'towerUpgraded') this.flash(e.player, `${DRAGONS[e.dragon].name} grew!`);
+      else if (e.type === 'sidekick') this.flash(e.player, `${DRAGONS[e.dragon].name} is your sidekick now!`);
+      else if (e.type === 'hex') this.flashAll(`A Mage put a ${DRAGONS[e.dragon].name} to sleep.`, true);
+      else if (e.type === 'fog') this.flashAll('A Mage called up fog. The radar cannot see into it.', true);
+      else if (e.type === 'dispel') this.flashAll('The Mage is gone, and its spells with it.');
       else if (e.type === 'roar') this.announce('ROAR!', 'The dragons are spooked.', 1.6);
     }
   }
@@ -198,12 +212,14 @@ export class Hud {
       let pick;
       if (pv && pv.mode === 'upgrade') {
         pick = `<kbd>${k.build}</kbd> Grow this ${DRAGONS[pv.type].name} · <b class="cost">${pv.cost}</b> beans`;
+        if (pv.sidekick) pick += '<br><span class="small">It will leave its roost and follow you.</span>';
+        else if (pv.tower.level === 1) pick += `<br><span class="small">You lead ${SIDEKICK.perPlayer} sidekicks already. This one stays put.</span>`;
       } else if (pv && pv.mode === 'max') {
         pick = `This ${DRAGONS[pv.type].name} is fully grown.`;
       } else {
         const type = DRAGON_ORDER[p.dragon];
         const d = DRAGONS[type];
-        pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${hexCss(DRAGON_COLORS[type])}">${d.name}</span> · <b class="cost">${d.cost[0]}</b> beans · <kbd>${k.swap}</kbd> swap<br><span class="small">${d.blurb}</span>`;
+        pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${hexCss(DRAGON_COLORS[type])}">${d.name}</span> · <b class="cost">${d.cost[0]}</b> beans · <kbd>${k.swap}</kbd> swap · <kbd>${k.jump}</kbd> jump<br><span class="small">${d.blurb}</span>`;
       }
       setHtml(v.pick, pick);
       v.pick.classList.toggle('poor', !!pv && pv.reason === 'beans');
@@ -216,7 +232,7 @@ export class Hud {
       } else if (p.helping >= 0 && game.players[p.helping]) {
         text = `Helping ${ANIMAL_NAMES[game.players[p.helping].animal]} up…`;
       } else if (p.buildHeld && pv) {
-        if (pv.ok) text = pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
+        if (pv.ok) text = pv.sidekick ? `Let go to make it your sidekick for ${pv.cost} beans.` : pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
         else { text = FAIL_TEXT[pv.reason]; bad = true; }
       }
       v.prompt.hidden = !text || p.dizzy > 0;
@@ -227,72 +243,132 @@ export class Hud {
     });
   }
 
+  // The radar turns with the player: up is always the way they are facing.
   drawRadar(v, game, p) {
-    const c = v.ctx, S = 220, R = S / 2 - 6, cx = S / 2, cy = S / 2;
+    const c = v.ctx, S = RADAR_PX, R = S / 2 - 8, cx = S / 2, cy = S / 2;
     const range = ARENA.radius + 8;
     const k = R / range;
+    const u = S / 220; // sizes below were tuned for a 220 pixel radar
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
-    const at = (wx, wz) => {
+    const at = (wx, wz, clampTo = R) => {
       const dx = wx - p.x, dz = wz - p.z;
       let x = (dx * rx + dz * rz) * k, y = -(dx * fx + dz * fz) * k;
       const d = Math.hypot(x, y);
-      if (d > R) { x *= R / d; y *= R / d; }
+      if (d > clampTo) { x *= clampTo / d; y *= clampTo / d; }
       return [cx + x, cy + y];
     };
-    const dot = (wx, wz, r, color) => {
+    const dot = (wx, wz, r, color, outline = '') => {
       const [x, y] = at(wx, wz);
       c.fillStyle = color;
       c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
+      c.arc(x, y, r * u, 0, Math.PI * 2);
       c.fill();
+      if (outline) { c.strokeStyle = outline; c.lineWidth = 1.5 * u; c.stroke(); }
     };
     c.clearRect(0, 0, S, S);
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, R + 4, 0, Math.PI * 2);
+    c.clip();
     // The view cone.
-    c.fillStyle = 'rgba(250,249,246,0.14)';
+    c.fillStyle = 'rgba(250,249,246,0.16)';
     c.beginPath();
     c.moveTo(cx, cy);
     c.arc(cx, cy, R, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6);
     c.fill();
     // The edge of the clearing.
-    const [ax, ay] = at(0, 0);
-    c.save();
+    const [ax, ay] = at(0, 0, Infinity);
+    c.strokeStyle = 'rgba(250,249,246,0.55)';
+    c.lineWidth = 2 * u;
     c.beginPath();
-    c.arc(cx, cy, R, 0, Math.PI * 2);
-    c.clip();
-    c.strokeStyle = 'rgba(250,249,246,0.5)';
-    c.lineWidth = 2;
-    c.beginPath();
-    c.arc(cx + (ax - cx), cy + (ay - cy), ARENA.radius * k, 0, Math.PI * 2);
+    c.arc(ax, ay, ARENA.radius * k, 0, Math.PI * 2);
     c.stroke();
-    c.restore();
+    // Where this wave's orcs come out of the trees.
+    if (game.phase === 'wave' && game.spawnQueue.length) {
+      for (const g of game.gates) {
+        const [x, y] = at(Math.sin(g) * (ARENA.radius + 2), Math.cos(g) * (ARENA.radius + 2));
+        c.fillStyle = 'rgba(255,90,77,0.45)';
+        c.beginPath();
+        c.arc(x, y, 13 * u, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
     for (const t of game.towers) {
       const [x, y] = at(t.x, t.z);
       c.fillStyle = hexCss(DRAGON_COLORS[t.type]);
-      c.fillRect(x - 5, y - 5, 10, 10);
+      c.globalAlpha = t.hexed > 0 ? 0.35 : 1;
+      c.fillRect(x - 5 * u, y - 5 * u, 10 * u, 10 * u);
+      c.globalAlpha = 1;
+      if (t.hexed > 0) { c.strokeStyle = '#c77dff'; c.lineWidth = 2 * u; c.strokeRect(x - 7 * u, y - 7 * u, 14 * u, 14 * u); }
     }
     for (const b of game.beans) dot(b.x, b.z, 3, '#32cd32');
-    for (const o of game.orcs) dot(o.x, o.z, 3 + o.def.radius * 4, '#ff5a4d');
-    dot(0, 0, 8, '#ff8fc8');
+    for (const o of game.orcs) {
+      if (game.hiddenInFog(o, p)) continue;
+      const r = 3.5 + o.def.radius * 4;
+      if (o.def.sniff) {
+        // Wargs are arrowheads, pointing the way they run.
+        const [x, y] = at(o.x, o.z);
+        const hx = -Math.sin(o.yaw), hz = -Math.cos(o.yaw);
+        const a = Math.atan2(-(hx * fx + hz * fz), hx * rx + hz * rz);
+        c.fillStyle = '#ff9a3d';
+        c.strokeStyle = '#343231';
+        c.lineWidth = 1.5 * u;
+        c.beginPath();
+        c.moveTo(x + Math.cos(a) * 9 * u, y + Math.sin(a) * 9 * u);
+        c.lineTo(x + Math.cos(a + 2.5) * 7 * u, y + Math.sin(a + 2.5) * 7 * u);
+        c.lineTo(x + Math.cos(a - 2.5) * 7 * u, y + Math.sin(a - 2.5) * 7 * u);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      } else if (o.def.casts) {
+        dot(o.x, o.z, r + 1, '#c77dff', '#faf9f6');
+      } else if (o.def.shoots) {
+        dot(o.x, o.z, r, '#ff5a4d', '#343231');
+        dot(o.x, o.z, 2, '#faf9f6');
+      } else {
+        dot(o.x, o.z, r, '#ff5a4d', '#343231');
+      }
+    }
+    // Fog covers whatever is under it.
+    for (const f of game.fogs) {
+      const [x, y] = at(f.x, f.z, Infinity);
+      const strength = Math.min(1, f.t / 1.2, (f.life - f.t) / 1.0);
+      c.fillStyle = `rgba(190,186,210,${(0.8 * strength).toFixed(2)})`;
+      c.beginPath();
+      c.arc(x, y, f.r * k, 0, Math.PI * 2);
+      c.fill();
+    }
+    for (const a of game.arrows) dot(a.x, a.z, 1.8, '#faf9f6');
+    dot(0, 0, 8, '#ff8fc8', '#faf9f6');
+    for (const sk of game.sidekicks) {
+      const [x, y] = at(sk.x, sk.z);
+      c.fillStyle = hexCss(DRAGON_COLORS[sk.type]);
+      c.beginPath();
+      c.moveTo(x, y - 5 * u); c.lineTo(x + 5 * u, y); c.lineTo(x, y + 5 * u); c.lineTo(x - 5 * u, y);
+      c.closePath();
+      c.fill();
+    }
     game.players.forEach((q, i) => {
       if (q === p) return;
-      dot(q.x, q.z, 6, this.seats[i]?.color || '#faf9f6');
+      dot(q.x, q.z, 6, this.seats[i]?.color || '#faf9f6', '#faf9f6');
       if (q.dizzy > 0) {
         const [x, y] = at(q.x, q.z);
         c.strokeStyle = '#faf9f6';
-        c.lineWidth = 2;
+        c.lineWidth = 2 * u;
         c.beginPath();
-        c.arc(x, y, 10, 0, Math.PI * 2);
+        c.arc(x, y, 10 * u, 0, Math.PI * 2);
         c.stroke();
       }
     });
+    c.restore();
     // You.
     c.fillStyle = this.seats[v.index]?.color || '#faf9f6';
     c.strokeStyle = '#faf9f6';
-    c.lineWidth = 2;
+    c.lineWidth = 2 * u;
     c.beginPath();
-    c.moveTo(cx, cy - 11);
-    c.lineTo(cx + 8, cy + 8);
-    c.lineTo(cx - 8, cy + 8);
+    c.moveTo(cx, cy - 11 * u);
+    c.lineTo(cx + 8 * u, cy + 8 * u);
+    c.lineTo(cx - 8 * u, cy + 8 * u);
     c.closePath();
     c.fill();
     c.stroke();

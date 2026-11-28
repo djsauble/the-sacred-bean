@@ -2,14 +2,14 @@
 // the left side of the keyboard, the right side of the keyboard, or a gamepad.
 
 const KEYS = {
-  kb1: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', strafeL: 'KeyQ', strafeR: 'KeyE', fire: 'Space', build: 'KeyF', swap: 'KeyR' },
-  kb2: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', strafeL: 'Comma', strafeR: 'Period', fire: 'Enter', build: 'ShiftRight', swap: 'Slash' },
+  kb1: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', strafeL: 'KeyQ', strafeR: 'KeyE', fire: 'Space', build: 'KeyF', swap: 'KeyR', jump: 'KeyC' },
+  kb2: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', strafeL: 'Comma', strafeR: 'Period', fire: 'Enter', build: 'ShiftRight', swap: 'Slash', jump: 'KeyM' },
 };
 
 export const DEVICE_INFO = {
-  kb1: { name: 'Left keys', move: 'W A S D', strafe: 'Q E', fire: 'Space', build: 'F', swap: 'R' },
-  kb2: { name: 'Right keys', move: 'Arrows', strafe: ', .', fire: 'Enter', build: 'Right Shift', swap: '/' },
-  pad: { name: 'Gamepad', move: 'Left stick', strafe: 'Left stick', fire: 'A', build: 'X', swap: 'Y' },
+  kb1: { name: 'Left keys', move: 'W A S D', turn: 'A D', strafe: 'Q E', fire: 'Space', build: 'F', swap: 'R', jump: 'C', view: 'C' },
+  kb2: { name: 'Right keys', move: 'Arrows', turn: '← →', strafe: ', .', fire: 'Enter', build: 'Right Shift', swap: '/', jump: 'M', view: 'M' },
+  pad: { name: 'Gamepad', move: 'Left stick', turn: 'Stick', strafe: 'Left stick', fire: 'A', build: 'X', swap: 'Y', jump: 'B', view: 'LT' }, // B leaves a seat, so LT picks the view
 };
 
 export function deviceInfo(id) {
@@ -46,7 +46,7 @@ export class Input {
   }
 
   read(id) {
-    const out = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, pause: false, back: false };
+    const out = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, pause: false, back: false };
     if (id.startsWith('pad')) {
       const pad = (navigator.getGamepads ? navigator.getGamepads() : [])[Number(id.slice(3))];
       if (!pad) return out;
@@ -57,6 +57,7 @@ export class Input {
       out.fire = b(0) || b(7);
       out.build = b(2) || b(5);
       out.swap = b(3) || b(4);
+      out.jump = b(1) || b(6); // B also means "back" in the menus
       out.pause = b(9);
       out.back = b(1);
       return out;
@@ -69,6 +70,7 @@ export class Input {
     out.fire = d(k.fire);
     out.build = d(k.build);
     out.swap = d(k.swap);
+    out.jump = d(k.jump);
     return out;
   }
 
@@ -80,6 +82,7 @@ export class Input {
       fire: now.fire && !before.fire,
       build: now.build && !before.build,
       swap: now.swap && !before.swap,
+      jump: now.jump && !before.jump,
       pause: now.pause && !before.pause,
       back: now.back && !before.back,
       left: now.turn < -0.5 && !(before.turn < -0.5),

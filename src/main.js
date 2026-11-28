@@ -2,7 +2,7 @@
 
 import { Game, yawTo } from './sim/game.js';
 import { botInput, makeBot } from './sim/bots.js';
-import { ANIMALS, ANIMAL_NAMES, DIFFICULTY, PLAYER, PLAYER_COLORS } from './sim/config.js';
+import { ANIMALS, ANIMAL_NAMES, ARENA, DIFFICULTY, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS } from './sim/config.js';
 import { Renderer, layoutViews } from './gfx/renderer.js';
 import { Input, deviceInfo } from './input.js';
 import { GameAudio } from './audio/audio.js';
@@ -29,11 +29,14 @@ input.onGesture = () => audio.resume();
 
 const app = {
   mode: 'lobby', // lobby | playing | over
-  seats: [null, null, null, null], // { device, animal, ready }
+  seats: [null, null, null, null], // { device, animal, view, ready }
   difficulty: 'normal',
+  place: 'forest',
+  steady: false, // no camera bob, shake, or sway
+  views: {}, // each device's last choice of view: 'eyes' or 'behind'
   countdown: 0,
   game: null,
-  players: [], // seats in play: { device, animal, color, bot }
+  players: [], // seats in play: { device, animal, color, view, bot }
   paused: false,
   overTimer: 0,
   demo: null,
@@ -65,6 +68,26 @@ function showBest() {
     : '';
 }
 
+// ------------------------------------------------------------ saved choices
+
+const VIEW_NAMES = { eyes: 'Through your eyes', behind: 'From behind' };
+
+function loadPrefs() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('sacred-bean-prefs')) || {}; } catch { /* private mode */ }
+  if (PLACES[saved.place]) app.place = saved.place;
+  app.steady = !!saved.steady;
+  for (const [device, view] of Object.entries(saved.views || {})) if (VIEW_NAMES[view]) app.views[device] = view;
+  // Links can set these too: ?place=tundra&steady=1&view=behind
+  if (PLACES[params.get('place')]) app.place = params.get('place');
+  if (params.has('steady')) app.steady = params.get('steady') !== '0';
+}
+function savePrefs() {
+  try {
+    localStorage.setItem('sacred-bean-prefs', JSON.stringify({ place: app.place, steady: app.steady, views: app.views }));
+  } catch { /* private mode */ }
+}
+
 // ------------------------------------------------------------------ lobby
 
 function buildLobby() {
@@ -79,6 +102,18 @@ function buildLobby() {
     b.addEventListener('click', () => { setDifficulty(key); b.blur(); });
     box.appendChild(b);
   }
+  const places = $('place');
+  for (const key of PLACE_ORDER) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = PLACES[key].name;
+    b.dataset.key = key;
+    b.addEventListener('click', () => { setPlace(key); b.blur(); });
+    places.appendChild(b);
+  }
+  setPlace(app.place, false);
+  $('opt-steady').checked = app.steady;
+  $('opt-steady').addEventListener('change', (e) => { app.steady = e.target.checked; savePrefs(); e.target.blur(); });
   $('opt-music').addEventListener('change', (e) => { audio.setMusic(e.target.checked); e.target.blur(); });
   $('opt-sfx').addEventListener('change', (e) => { audio.setSfx(e.target.checked); e.target.blur(); });
   showBest();
@@ -89,6 +124,22 @@ function setDifficulty(key) {
   app.difficulty = key;
   for (const b of $('difficulty').children) b.setAttribute('aria-pressed', String(b.dataset.key === key));
   showBest();
+}
+
+// Picks where to play. The game behind the title moves there too, as a preview.
+function setPlace(key, restart = true) {
+  const changed = app.place !== key;
+  app.place = key;
+  for (const b of $('place').children) b.setAttribute('aria-pressed', String(b.dataset.key === key));
+  $('place-blurb').textContent = PLACES[key].blurb;
+  savePrefs();
+  if (restart && changed && app.mode === 'lobby') startDemo();
+}
+
+function hint(parent, key, text) {
+  const k = document.createElement('kbd');
+  k.textContent = key;
+  parent.append(k, ` ${text} `);
 }
 
 function drawSeats() {
@@ -105,21 +156,33 @@ function drawSeats() {
     who.append(chip, seat ? ANIMAL_NAMES[seat.animal] : `Seat ${i + 1}`);
     const state = document.createElement('div');
     state.className = 'state';
+    li.append(who, state);
     if (!seat) {
       state.textContent = 'Empty. Press your throw button to join.';
     } else {
       const k = deviceInfo(seat.device);
-      state.textContent = seat.ready
-        ? `${k.name}. Ready!`
-        : `${k.name}. Turn to pick an animal. Press ${k.fire} when ready. ${k.build} leaves.`;
+      state.textContent = seat.ready ? `${k.name}. Ready!` : `${k.name}.`;
+      const view = document.createElement('div');
+      view.className = 'view';
+      view.textContent = `View: ${VIEW_NAMES[seat.view].toLowerCase()}`;
+      li.append(view);
+      if (!seat.ready) {
+        const hints = document.createElement('div');
+        hints.className = 'hints';
+        hint(hints, k.turn, 'animal');
+        hint(hints, k.view, 'view');
+        hint(hints, k.swap, 'place');
+        hint(hints, k.fire, 'ready');
+        hint(hints, k.build, 'leave');
+        li.append(hints);
+      }
     }
-    li.append(who, state);
     list.appendChild(li);
   });
 }
 
 function startDemo() {
-  app.demo = new Game({ players: [{ animal: 'bunny' }, { animal: 'fox' }], difficulty: 'easy', seed: (Math.random() * 1e9) | 0 });
+  app.demo = new Game({ players: [{ animal: 'bunny' }, { animal: 'fox' }], difficulty: 'easy', place: app.place, seed: (Math.random() * 1e9) | 0 });
   app.demoBots = [makeBot(), makeBot()];
   renderer.setGame(app.demo);
 }
@@ -150,7 +213,7 @@ function updateLobby(dt) {
       if (edge.fire) {
         const free = app.seats.findIndex((s) => !s);
         if (free >= 0) {
-          app.seats[free] = { device, animal: ANIMALS[free], ready: false };
+          app.seats[free] = { device, animal: ANIMALS[free], view: app.views[device] || 'eyes', ready: false };
           audio.resume();
           audio.play('join');
           changed = true;
@@ -166,6 +229,15 @@ function updateLobby(dt) {
       seat.animal = ANIMALS[(ANIMALS.indexOf(seat.animal) + (edge.right ? 1 : n - 1)) % n];
       audio.play('swap');
       changed = true;
+    } else if (!seat.ready && edge.jump) {
+      seat.view = seat.view === 'eyes' ? 'behind' : 'eyes';
+      app.views[device] = seat.view;
+      savePrefs();
+      audio.play('swap');
+      changed = true;
+    } else if (!seat.ready && edge.swap) {
+      setPlace(PLACE_ORDER[(PLACE_ORDER.indexOf(app.place) + 1) % PLACE_ORDER.length]);
+      audio.play('swap');
     }
   }
   if (input.keyPressed('Digit1')) setDifficulty('easy');
@@ -180,9 +252,9 @@ function updateLobby(dt) {
     const before = Math.ceil(app.countdown);
     app.countdown -= dt;
     if (Math.ceil(app.countdown) !== before) audio.play('tick');
-    status.textContent = `Into the woods in ${Math.max(1, Math.ceil(app.countdown))}…`;
+    status.textContent = `Off to the ${PLACES[app.place].name} in ${Math.max(1, Math.ceil(app.countdown))}…`;
     if (app.countdown <= 0) {
-      startGame(app.seats.map((s, i) => s && { device: s.device, animal: s.animal, color: PLAYER_COLORS[i] }).filter(Boolean));
+      startGame(app.seats.map((s, i) => s && { device: s.device, animal: s.animal, view: s.view, color: PLAYER_COLORS[i] }).filter(Boolean));
       return;
     }
   } else {
@@ -217,6 +289,7 @@ function startGame(players) {
   app.game = new Game({
     players: players.map((p) => ({ animal: p.animal })),
     difficulty: app.difficulty,
+    place: app.place,
     seed: Number(params.get('seed')) || (Date.now() % 2147483647),
   });
   for (const p of players) if (p.bot) p.mem = makeBot();
@@ -237,13 +310,33 @@ function musicLevel(game) {
   return 1;
 }
 
-function playerCam(p, t) {
-  const run = Math.min(1, p.speedNow / 3);
-  const bob = Math.abs(Math.sin(p.walk * 5)) * 0.05 * run;
-  if (p.dizzy > 0) {
-    return { x: p.x, y: 0.62, z: p.z, yaw: p.yaw + Math.sin(t * 1.7) * 0.25, pitch: 0.12 + Math.sin(t * 2.3) * 0.08, roll: Math.sin(t * 2.9) * 0.3 };
+// Where a player's camera is. Two things make it gentler for anyone who gets queasy:
+// the "steady" setting, which takes out every bob, shake, and sway, and the view from
+// behind, which is always steady and keeps the animal on screen as a fixed point to look at.
+function playerCam(game, p, seat, t, dt) {
+  const behind = seat.view === 'behind';
+  const steady = app.steady || behind;
+  // A steady camera rides only part of the way up a jump, and eases to its new height.
+  const ground = game.groundAt(p);
+  const want = steady ? ground + (p.y - ground) * 0.35 : p.y;
+  if (seat.camY == null || !steady) seat.camY = want;
+  else seat.camY += (want - seat.camY) * (1 - Math.exp(-9 * dt));
+  const lift = seat.camY;
+
+  if (behind) {
+    let x = p.x + Math.sin(p.yaw) * 3.6, z = p.z + Math.cos(p.yaw) * 3.6;
+    const d = Math.hypot(x, z), max = ARENA.radius + 2.2; // stay out of the tree trunks
+    if (d > max) { x *= max / d; z *= max / d; }
+    return { x, y: 2.4 + lift, z, yaw: p.yaw, pitch: -0.22, roll: 0 };
   }
-  return { x: p.x, y: PLAYER.eye + bob, z: p.z, yaw: p.yaw, pitch: 0.02, roll: p.hurtFlash * Math.sin(t * 40) * 0.04 };
+  if (p.dizzy > 0) {
+    if (steady) return { x: p.x, y: 0.62 + lift, z: p.z, yaw: p.yaw, pitch: 0.12, roll: 0 };
+    return { x: p.x, y: 0.62 + lift, z: p.z, yaw: p.yaw + Math.sin(t * 1.7) * 0.25, pitch: 0.12 + Math.sin(t * 2.3) * 0.08, roll: Math.sin(t * 2.9) * 0.3 };
+  }
+  if (steady) return { x: p.x, y: PLAYER.eye + lift, z: p.z, yaw: p.yaw, pitch: 0.02, roll: 0 };
+  const run = p.vy === 0 ? Math.min(1, p.speedNow / 3) : 0;
+  const bob = Math.abs(Math.sin(p.walk * 5)) * 0.05 * run;
+  return { x: p.x, y: PLAYER.eye + lift + bob, z: p.z, yaw: p.yaw, pitch: 0.02, roll: p.hurtFlash * Math.sin(t * 40) * 0.04 };
 }
 
 function updatePlaying(dt) {
@@ -297,7 +390,7 @@ function showOver(game) {
   const table = $('over-stats');
   table.textContent = '';
   const head = table.insertRow();
-  for (const h of ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Friends helped']) {
+  for (const h of ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Friends helped']) {
     const th = document.createElement('th');
     th.scope = 'col';
     th.textContent = h;
@@ -311,7 +404,7 @@ function showOver(game) {
     th.style.borderLeft = `0.6em solid ${app.players[i].color}`;
     th.style.paddingLeft = '0.4em';
     row.appendChild(th);
-    for (const v of [p.stats.kills, p.stats.beans, p.stats.built, p.stats.helps]) row.insertCell().textContent = v;
+    for (const v of [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.helps]) row.insertCell().textContent = v;
   });
   $('over-prompt').textContent = 'Press your throw button to go back to camp.';
   $('over').hidden = false;
@@ -353,7 +446,9 @@ function frame(ms) {
       const views = rects.map((r, i) => ({
         ...r,
         player: i < n ? i : -1,
-        cam: i < n ? playerCam(game.players[i], app.time) : orbitCam(app.time, 20, 9),
+        behind: i < n && app.players[i].view === 'behind',
+        steady: app.steady,
+        cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : orbitCam(app.time, 20, 9),
       }));
       renderer.render(game, views, app.time, step);
     }
@@ -362,13 +457,15 @@ function frame(ms) {
   requestAnimationFrame(frame);
 }
 
+loadPrefs();
 buildLobby();
 if (params.has('demo')) {
   // Testing aid: ?demo=2 starts a game played by bots. &t=60 skips ahead a minute.
   // &view=orbit watches from above instead of through the players' eyes.
   const n = Math.max(1, Math.min(4, Number(params.get('demo')) || 2));
   if (DIFFICULTY[params.get('difficulty')]) app.difficulty = params.get('difficulty');
-  startGame(Array.from({ length: n }, (_, i) => ({ device: i === 0 ? 'kb1' : i === 1 ? 'kb2' : `pad${i - 2}`, animal: ANIMALS[i], color: PLAYER_COLORS[i], bot: true })));
+  const view = params.get('view') === 'behind' ? 'behind' : 'eyes';
+  startGame(Array.from({ length: n }, (_, i) => ({ device: i === 0 ? 'kb1' : i === 1 ? 'kb2' : `pad${i - 2}`, animal: ANIMALS[i], color: PLAYER_COLORS[i], view, bot: true })));
   const skip = Number(params.get('t')) || 0;
   for (let i = 0; i < skip * 60 && !app.game.over; i++) {
     app.game.step(1 / 60, app.players.map((p, k) => botInput(app.game, k, p.mem, 1 / 60)));

@@ -1,7 +1,7 @@
 // Simple computer players. They are used by tests, the balance tool, and the
 // demo that plays behind the title screen. They press the same buttons a person would.
 
-import { TAU, ARENA, DRAGONS, DRAGON_ORDER, TOWER, PUFF } from './config.js';
+import { TAU, ARENA, DRAGONS, DRAGON_ORDER, TOWER, PUFF, PLAYER } from './config.js';
 import { wrapAngle, yawTo } from './game.js';
 import { makeRng } from './rng.js';
 
@@ -52,8 +52,15 @@ function nextBuild(game) {
 
 export function botInput(game, index, mem, dt = 1 / 60) {
   const p = game.players[index];
-  const inp = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false };
+  const inp = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false };
   if (!p || p.dizzy > 0 || game.over) return inp;
+
+  // Hop over an arrow that is about to land.
+  for (const a of game.arrows) {
+    const dx = p.x - a.x, dz = p.z - a.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 5.5 && d > 2.5 && dx * a.vx + dz * a.vz > 0.9 * d * Math.hypot(a.vx, a.vz)) inp.jump = true;
+  }
 
   const face = (yaw) => {
     const e = wrapAngle(yaw - p.yaw);
@@ -114,17 +121,20 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   mem.hold = 0;
 
   // 3. Fight the orc that is closest to the unicorn, and gather beans in the lulls.
-  let foe = null, fd = Infinity;
+  // A warg that is hunting this bot comes first.
+  let foe = null, fd = Infinity, hunted = false;
   for (const o of game.orcs) {
-    const d = Math.hypot(o.x, o.z);
-    if (d < fd) { fd = d; foe = o; }
+    const mine = o.def.sniff && o.tired <= 0 && Math.hypot(o.x - p.x, o.z - p.z) < 9;
+    const d = mine ? Math.hypot(o.x - p.x, o.z - p.z) - 100 : Math.hypot(o.x, o.z);
+    if (d < fd) { fd = d; foe = o; hunted = mine; }
   }
+  if (hunted) fd = 0;
   let bean = null, bd = 14;
   for (const b of game.beans) {
     const d = Math.hypot(b.x - p.x, b.z - p.z);
     if (d < bd) { bd = d; bean = b; }
   }
-  if (bean && (!foe || fd > 12 || bd < 4)) {
+  if (bean && !hunted && (!foe || fd > 12 || bd < 4)) {
     goTo(bean.x, bean.z, 0.2);
     return finish();
   }
@@ -134,6 +144,8 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     const err = face(yawTo(dx, dz));
     inp.fire = err < 0.2 && d < PUFF.aimRange;
     const safe = foe.def.radius + 4.5;
+    // A warg is faster than a bot walking backward, so jump as it lunges.
+    if (hunted && d < foe.def.radius + PLAYER.radius + 0.9) inp.jump = true;
     if (d < safe) inp.move = -1;
     else if (d > 16) inp.move = err < 0.6 ? 1 : 0;
     return finish();
@@ -152,7 +164,7 @@ export function runBots(game, { maxSeconds = 1500, dt = 1 / 60, onStep, idle = 0
   const mems = game.players.map(() => makeBot());
   const rng = makeRng(game.seed + 99);
   const nap = game.players.map(() => ({ until: 0, off: false }));
-  const none = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false };
+  const none = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false };
   const steps = Math.ceil(maxSeconds / dt);
   for (let i = 0; i < steps && !game.over; i++) {
     const inputs = game.players.map((_, k) => {

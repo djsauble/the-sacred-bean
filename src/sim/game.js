@@ -6,8 +6,8 @@
 
 import { makeRng } from './rng.js';
 import {
-  TAU, ARENA, TIMING, UNICORN, PLAYER, PUFF, ORCS, DRAGONS, DRAGON_ORDER, TOWER, WAVES,
-  DIFFICULTY, ANIMALS,
+  TAU, ARENA, TIMING, UNICORN, PLAYER, PUFF, ORCS, ARROW, MAGE, DRAGONS, DRAGON_ORDER, TOWER,
+  SIDEKICK, WAVES, DIFFICULTY, ANIMALS, PLACES,
 } from './config.js';
 
 export function wrapAngle(a) {
@@ -50,14 +50,7 @@ function pushOut(e, cx, cz, minDist) {
   return true;
 }
 
-function makeObstacles(rng) {
-  const kinds = [
-    { kind: 'tomb', r: 0.7 },
-    { kind: 'tomb', r: 0.7 },
-    { kind: 'rock', r: 1.2 },
-    { kind: 'stump', r: 0.85 },
-    { kind: 'tree', r: 0.8 },
-  ];
+function makeObstacles(rng, kinds) {
   const list = [];
   let tries = 0;
   while (list.length < 11 && tries++ < 400) {
@@ -67,15 +60,16 @@ function makeObstacles(rng) {
     const x = Math.sin(ang) * rad;
     const z = Math.cos(ang) * rad;
     if (list.some((o) => Math.hypot(o.x - x, o.z - z) < 7)) continue;
-    list.push({ kind: k.kind, r: k.r, x, z, rot: rng.range(0, TAU), size: rng.range(0.9, 1.2) });
+    list.push({ kind: k.kind, r: k.r, h: k.h, x, z, rot: rng.range(0, TAU), size: rng.range(0.9, 1.2) });
   }
   return list;
 }
 
 export class Game {
-  constructor({ players = [{}], difficulty = 'normal', seed = 12345 } = {}) {
+  constructor({ players = [{}], difficulty = 'normal', seed = 12345, place = 'forest' } = {}) {
     this.rng = makeRng(seed);
     this.seed = seed;
+    this.place = PLACES[place] ? place : 'forest';
     this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal';
     this.diff = DIFFICULTY[this.difficulty];
     this.time = 0;
@@ -97,7 +91,7 @@ export class Game {
       zapCd: 2, ramCd: 3, ram: null, hurtFlash: 0, zapAnim: 0,
     };
 
-    this.obstacles = makeObstacles(this.rng);
+    this.obstacles = makeObstacles(this.rng, PLACES[this.place].obstacles);
     const n = Math.max(1, players.length);
     this.countScale = (0.55 + 0.45 * n) * this.diff.count;
     this.players = players.map((p, i) => {
@@ -108,20 +102,24 @@ export class Game {
         index: i,
         animal: p.animal || ANIMALS[i % ANIMALS.length],
         x, z, yaw: yawTo(x, z), // face away from the unicorn
+        y: 0, vy: 0, jumpBuf: 0, prevJump: false, // y is the height of the feet above the ground
         vx: 0, vz: 0, kx: 0, kz: 0, turnVel: 0,
         hp: PLAYER.maxHp, sinceHurt: 99, hurtFlash: 0, invuln: 0,
         dizzy: 0, help: 0, helping: -1,
-        fireCd: 0, throwAnim: 0, aimLock: false,
+        fireCd: 0, throwAnim: 0, aimLock: false, aimTarget: null,
         dragon: i % DRAGON_ORDER.length, prevSwap: false, prevBuild: false, buildHeld: false, preview: null,
         walk: 0, speedNow: 0,
-        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0 },
+        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0 },
       };
     });
 
     this.orcs = [];
     this.towers = [];
+    this.sidekicks = [];
     this.puffs = [];
     this.shots = [];
+    this.arrows = [];
+    this.fogs = [];
     this.beans = [];
   }
 
@@ -138,7 +136,7 @@ export class Game {
   }
 
   // Advance the game by dt seconds. inputs[i] drives players[i]:
-  // { move, strafe, turn, fire, build, swap }.
+  // { move, strafe, turn, fire, build, swap, jump }.
   step(dt, inputs = []) {
     if (this.over) return;
     this.time += dt;
@@ -147,9 +145,12 @@ export class Game {
     for (const p of this.players) this.updatePlayer(p, inputs[p.index] || {}, dt);
     this.updateUnicorn(dt);
     this.updateTowers(dt);
+    this.updateSidekicks(dt);
     this.updateOrcs(dt);
     this.updatePuffs(dt);
     this.updateShots(dt);
+    this.updateArrows(dt);
+    this.updateFogs(dt);
     this.updateBeans(dt);
     if (this.orcs.some((o) => o.hp <= 0)) this.orcs = this.orcs.filter((o) => o.hp > 0);
     if (this.unicorn.hp <= 0 && this.phase !== 'lost') {
@@ -219,6 +220,9 @@ export class Game {
       hp: maxHp, maxHp,
       stun: 0, slowT: 0, slow: 1, attackCd: 0, bonkCd: 0, roarCd: 6,
       attackAnim: 0, attacking: false, flash: 0, walk: this.rng.range(0, 6), age: 0,
+      hunt: 0, tired: 0, // wargs
+      draw: 0, // archers
+      castCd: MAGE.firstCast, casting: 0, spell: 'fog', // mages
     };
     this.orcs.push(orc);
     this.emit('spawn', { orcType: type, x, z });
@@ -249,6 +253,7 @@ export class Game {
     p.throwAnim = Math.max(0, p.throwAnim - dt * 5);
     p.hurtFlash = Math.max(0, p.hurtFlash - dt * 2);
     p.sinceHurt += dt;
+    p.jumpBuf = Math.max(0, p.jumpBuf - dt);
 
     if (p.dizzy > 0) {
       let helper = null;
@@ -275,8 +280,10 @@ export class Game {
       p.vx *= kd; p.vz *= kd; p.kx *= kd; p.kz *= kd;
       p.x += p.kx * dt; p.z += p.kz * dt;
       this.collidePlayer(p);
+      this.fall(p, dt);
       p.speedNow = 0; p.turnVel = 0;
-      p.aimLock = false; p.preview = null; p.buildHeld = false; p.prevBuild = false; p.prevSwap = false;
+      p.aimLock = false; p.aimTarget = null; p.preview = null;
+      p.buildHeld = false; p.prevBuild = false; p.prevSwap = false; p.prevJump = false; p.jumpBuf = 0;
       return;
     }
 
@@ -301,12 +308,23 @@ export class Game {
     p.kx *= kd; p.kz *= kd;
     this.collidePlayer(p);
     p.speedNow = Math.hypot(p.vx, p.vz);
-    p.walk += p.speedNow * dt;
+    if (p.y <= this.groundAt(p)) p.walk += p.speedNow * dt;
+
+    // A press just before landing still counts, so hopping along feels right.
+    if (inp.jump && !p.prevJump) p.jumpBuf = 0.14;
+    p.prevJump = !!inp.jump;
+    if (p.jumpBuf > 0 && p.vy <= 0 && p.y <= this.groundAt(p) + 1e-6) {
+      p.vy = PLAYER.jumpSpeed;
+      p.jumpBuf = 0;
+      this.emit('jump', { player: p.index, x: p.x, z: p.z });
+    }
+    this.fall(p, dt);
 
     if (p.sinceHurt > PLAYER.regenDelay) p.hp = Math.min(PLAYER.maxHp, p.hp + PLAYER.regen * dt);
 
     const target = this.findAimTarget(p);
     p.aimLock = !!target;
+    p.aimTarget = target;
     if (inp.fire && p.fireCd <= 0) {
       this.firePuff(p, target);
       p.fireCd = PUFF.interval;
@@ -323,9 +341,32 @@ export class Game {
     p.prevBuild = !!inp.build;
   }
 
+  // How high the ground is under a player: the top of a stump or stone, or 0.
+  groundAt(p) {
+    let g = 0;
+    for (const o of this.obstacles) {
+      if (o.h > g && o.h < 3 && Math.hypot(p.x - o.x, p.z - o.z) < o.r) g = o.h;
+    }
+    return g;
+  }
+
+  // Jumping and falling. Players can land on top of anything low enough to jump onto.
+  fall(p, dt) {
+    const g = this.groundAt(p);
+    if (p.y <= g && p.vy <= 0) { p.y = g; p.vy = 0; return; }
+    p.vy -= PLAYER.gravity * dt;
+    p.y += p.vy * dt;
+    if (p.y <= g && p.vy <= 0) {
+      const hard = p.vy < -3;
+      p.y = g; p.vy = 0;
+      if (hard) this.emit('land', { player: p.index, x: p.x, y: g, z: p.z });
+    }
+  }
+
   collidePlayer(p) {
     const r = PLAYER.radius;
-    for (const o of this.obstacles) pushOut(p, o.x, o.z, o.r + r);
+    // Anything the player is above can be crossed, or stood on.
+    for (const o of this.obstacles) if (p.y < o.h - 0.05) pushOut(p, o.x, o.z, o.r + r);
     for (const t of this.towers) pushOut(p, t.x, t.z, TOWER.radius + r);
     pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
     for (const o of this.orcs) if (o.hp > 0) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
@@ -342,6 +383,7 @@ export class Game {
       const dx = o.x - p.x, dz = o.z - p.z;
       const d = Math.hypot(dx, dz);
       if (d > PUFF.aimRange || d < 0.05) continue;
+      if (this.hiddenInFog(o, p)) continue;
       const ang = Math.abs(wrapAngle(yawTo(dx, dz) - p.yaw));
       if (ang > PUFF.aimCone + Math.atan2(o.def.radius, d)) continue;
       const s = ang + d * 0.004;
@@ -355,7 +397,7 @@ export class Game {
     const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
     const x = p.x + fx * 0.5 + rx * 0.22;
     const z = p.z + fz * 0.5 + rz * 0.22;
-    const y = 0.8;
+    const y = 0.8 + p.y;
     let dx = fx, dz = fz, vy = 0;
     if (target) {
       const d = Math.hypot(target.x - x, target.z - z);
@@ -390,7 +432,9 @@ export class Game {
       }
       const cost = def.cost[near.level + 1];
       const ok = this.bank >= cost;
-      return { mode: 'upgrade', tower: near, type: near.type, x: near.x, z: near.z, ok, reason: ok ? null : 'beans', cost, range: def.range[near.level + 1] };
+      // The last growth turns the dragon into a sidekick, if this player has room for one.
+      const sidekick = near.level + 1 >= 2 && this.sidekicksOf(p) < SIDEKICK.perPlayer;
+      return { mode: 'upgrade', tower: near, type: near.type, x: near.x, z: near.z, ok, reason: ok ? null : 'beans', cost, range: def.range[near.level + 1], sidekick };
     }
     const type = DRAGON_ORDER[p.dragon];
     const def = DRAGONS[type];
@@ -415,17 +459,43 @@ export class Game {
     }
     this.bank -= pv.cost;
     p.stats.built++;
-    if (pv.mode === 'upgrade') {
+    if (pv.mode === 'upgrade' && pv.sidekick) {
+      const t = pv.tower;
+      this.towers = this.towers.filter((o) => o !== t);
+      this.sidekicks.push({
+        id: this.nextId++, type: t.type, owner: p.index, slot: this.sidekicksOf(p),
+        x: t.x, z: t.z, y: 2.2, aimYaw: t.aimYaw, cd: 0.6, fireAnim: 0, scared: 0, age: 0, speedNow: 0,
+      });
+      p.stats.sidekicks++;
+      this.emit('sidekick', { player: p.index, x: t.x, z: t.z, dragon: t.type });
+    } else if (pv.mode === 'upgrade') {
       pv.tower.level++;
       this.emit('towerUpgraded', { player: p.index, x: pv.x, z: pv.z, dragon: pv.type, level: pv.tower.level });
     } else {
       this.towers.push({
         id: this.nextId++, type: pv.type, level: 0, x: pv.x, z: pv.z,
-        cd: 0.5, aimYaw: yawTo(pv.x, pv.z), fireAnim: 0, scared: 0, age: 0, owner: p.index,
+        cd: 0.5, aimYaw: yawTo(pv.x, pv.z), fireAnim: 0, scared: 0, hexed: 0, age: 0, owner: p.index,
       });
       this.emit('towerBuilt', { player: p.index, x: pv.x, z: pv.z, dragon: pv.type });
     }
     p.preview = this.buildPreview(p);
+  }
+
+  sidekicksOf(p) {
+    let n = 0;
+    for (const s of this.sidekicks) if (s.owner === p.index) n++;
+    return n;
+  }
+
+  // True when a fog cloud keeps this player from seeing this orc. With no player given,
+  // it is true for any orc inside a cloud.
+  hiddenInFog(o, p) {
+    for (const f of this.fogs) {
+      if (f.t < 0.6 || f.life - f.t < 0.8) continue; // still gathering, or nearly gone
+      if (Math.hypot(o.x - f.x, o.z - f.z) > f.r) continue;
+      if (!p || Math.hypot(o.x - p.x, o.z - p.z) > MAGE.fogSight) return true;
+    }
+    return false;
   }
 
   hurtPlayer(p, dmg, from) {
@@ -538,53 +608,112 @@ export class Game {
 
   // --------------------------------------------------------------- towers
 
+  // The orc a dragon at (x, z) should attack: by default, the one in range that is nearest the unicorn.
+  dragonTarget(x, z, def, L, nearestToSelf = false) {
+    const range = def.range[L];
+    let best = null, bd = Infinity;
+    for (const o of this.orcs) {
+      if (o.hp <= 0) continue;
+      const d = Math.hypot(o.x - x, o.z - z);
+      if (d > range + o.def.radius) continue;
+      if (def.minRange && d < def.minRange) continue;
+      const score = nearestToSelf ? d : Math.hypot(o.x, o.z);
+      if (score < bd) { bd = score; best = o; }
+    }
+    return best;
+  }
+
+  // One attack by a dragon at (x, z) whose mouth is `top` high. Towers and sidekicks share this.
+  dragonFire(type, L, x, z, top, best) {
+    const def = DRAGONS[type];
+    if (type === 'ember') {
+      this.shots.push({
+        id: this.nextId++, kind: 'fire', x, z, y: top, target: best,
+        tx: best.x, tz: best.z, ty: best.def.scale, speed: 26, damage: def.damage[L], level: L,
+      });
+      this.emit('emberShot', { x, z });
+    } else if (type === 'frost') {
+      const range = def.range[L];
+      for (const o of this.orcs) {
+        if (o.hp <= 0) continue;
+        if (Math.hypot(o.x - x, o.z - z) > range + o.def.radius) continue;
+        o.slowT = def.slowTime;
+        o.slow = Math.min(o.slowT > 0 ? o.slow : 1, o.def.boss ? 0.5 + def.slow[L] * 0.5 : def.slow[L]);
+        this.damageOrc(o, def.damage[L], -1);
+      }
+      this.emit('frostPulse', { x, z, range });
+    } else {
+      const fl = def.flight;
+      this.shots.push({
+        id: this.nextId++, kind: 'bomb', sx: x, sz: z, sy: top,
+        tx: best.x + best.vx * fl, tz: best.z + best.vz * fl,
+        x, z, y: top, t: 0, dur: fl, damage: def.damage[L], splash: def.splash[L], level: L,
+      });
+      this.emit('bombShot', { x, z });
+    }
+  }
+
   updateTowers(dt) {
     for (const t of this.towers) {
       t.cd -= dt;
       t.age += dt;
       t.fireAnim = Math.max(0, t.fireAnim - dt * 3);
       t.scared = Math.max(0, t.scared - dt);
+      t.hexed = Math.max(0, (t.hexed || 0) - dt);
+      if (t.hexed > 0) continue; // fast asleep
       const def = DRAGONS[t.type];
       const L = t.level;
-      const range = def.range[L];
-      let best = null, bd = Infinity;
-      for (const o of this.orcs) {
-        if (o.hp <= 0) continue;
-        const d = Math.hypot(o.x - t.x, o.z - t.z);
-        if (d > range + o.def.radius) continue;
-        if (def.minRange && d < def.minRange) continue;
-        const home = Math.hypot(o.x, o.z);
-        if (home < bd) { bd = home; best = o; }
-      }
+      const best = this.dragonTarget(t.x, t.z, def, L);
       if (best) t.aimYaw = turnToward(t.aimYaw, yawTo(best.x - t.x, best.z - t.z), 6 * dt);
       if (!best || t.scared > 0 || t.cd > 0) continue;
       t.cd = def.cooldown[L];
       t.fireAnim = 1;
-      const top = 2.5 + L * 0.2;
-      if (t.type === 'ember') {
-        this.shots.push({
-          id: this.nextId++, kind: 'fire', x: t.x, z: t.z, y: top, target: best,
-          tx: best.x, tz: best.z, ty: best.def.scale, speed: 26, damage: def.damage[L], level: L,
-        });
-        this.emit('emberShot', { x: t.x, z: t.z });
-      } else if (t.type === 'frost') {
-        for (const o of this.orcs) {
-          if (o.hp <= 0) continue;
-          if (Math.hypot(o.x - t.x, o.z - t.z) > range + o.def.radius) continue;
-          o.slowT = def.slowTime;
-          o.slow = Math.min(o.slowT > 0 ? o.slow : 1, o.def.boss ? 0.5 + def.slow[L] * 0.5 : def.slow[L]);
-          this.damageOrc(o, def.damage[L], -1);
-        }
-        this.emit('frostPulse', { x: t.x, z: t.z, range });
-      } else {
-        const fl = def.flight;
-        this.shots.push({
-          id: this.nextId++, kind: 'bomb', sx: t.x, sz: t.z, sy: top,
-          tx: best.x + best.vx * fl, tz: best.z + best.vz * fl,
-          x: t.x, z: t.z, y: top, t: 0, dur: fl, damage: def.damage[L], splash: def.splash[L], level: L,
-        });
-        this.emit('bombShot', { x: t.x, z: t.z });
+      this.dragonFire(t.type, L, t.x, t.z, 2.5 + L * 0.2, best);
+    }
+  }
+
+  // ------------------------------------------------------------ sidekicks
+
+  updateSidekicks(dt) {
+    const L = SIDEKICK.level;
+    for (const s of this.sidekicks) {
+      const p = this.players[s.owner];
+      s.cd -= dt;
+      s.age += dt;
+      s.fireAnim = Math.max(0, s.fireAnim - dt * 3);
+      s.scared = Math.max(0, s.scared - dt);
+
+      // Fly to this sidekick's own spot beside its player. A dizzy player gets a close guard.
+      const slot = SIDEKICK.slots[s.slot % SIDEKICK.slots.length];
+      const near = p.dizzy > 0 ? 0.6 : 1;
+      const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+      const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+      const dx = p.x + (rx * slot[0] + fx * slot[1]) * near - s.x;
+      const dz = p.z + (rz * slot[0] + fz * slot[1]) * near - s.z;
+      const d = Math.hypot(dx, dz);
+      s.speedNow = Math.min(SIDEKICK.speed, d * 5);
+      if (d > 1e-4) {
+        const step = Math.min(d, s.speedNow * dt);
+        s.x += (dx / d) * step;
+        s.z += (dz / d) * step;
       }
+      s.y += (SIDEKICK.hover + slot[2] + p.y - s.y) * (1 - Math.exp(-5 * dt));
+
+      // Attack what the player is aiming at, or else whatever is closest.
+      const def = DRAGONS[s.type];
+      let best = null;
+      const aim = p.aimTarget;
+      if (aim && aim.hp > 0) {
+        const ad = Math.hypot(aim.x - s.x, aim.z - s.z);
+        if (ad <= def.range[L] + aim.def.radius && !(def.minRange && ad < def.minRange)) best = aim;
+      }
+      if (!best) best = this.dragonTarget(s.x, s.z, def, L, true);
+      const want = best ? yawTo(best.x - s.x, best.z - s.z) : p.yaw;
+      s.aimYaw = turnToward(s.aimYaw, want, 7 * dt);
+      if (!best || s.scared > 0 || s.cd > 0) continue;
+      s.cd = def.cooldown[L];
+      s.fireAnim = 1;
+      this.dragonFire(s.type, L, s.x, s.z, s.y + 0.55, best);
     }
   }
 
@@ -638,6 +767,13 @@ export class Game {
       this.beans.push({ id: this.nextId++, x: o.x, z: o.z, value: o.def.beans, age: 0, homing: false });
     }
     this.emit('orcDied', { orcType: o.type, x: o.x, z: o.z, by, scale: o.def.scale });
+    if (o.def.casts) {
+      // A mage's spells end with the mage.
+      let any = false;
+      for (const f of this.fogs) if (f.owner === o.id && f.life - f.t > 1) { f.t = f.life - 1; any = true; }
+      for (const t of this.towers) if (t.hexed > 0 && t.hexedBy === o.id) { t.hexed = 0; any = true; }
+      if (any) this.emit('dispel', { x: o.x, z: o.z });
+    }
   }
 
   // Bend a walking direction around anything solid that is just ahead.
@@ -681,17 +817,93 @@ export class Game {
       const kd = Math.exp(-4 * dt);
       o.kx *= kd; o.kz *= kd;
 
-      const dist = Math.hypot(o.x, o.z) || 1e-4;
-      const reach = UNICORN.radius + def.radius + 0.4;
+      // Where this orc is headed, and how close it wants to get. Most walk up to the unicorn and club it.
+      let gx = 0, gz = 0, stop = UNICORN.radius + def.radius + 0.4;
+      let clubs = true, hold = false, face = null;
+      const home = Math.hypot(o.x, o.z);
+      const inside = home < ARENA.radius - 1;
+      if (o.stun > 0) { o.draw = 0; o.casting = 0; }
+
+      if (def.sniff) {
+        // Wargs chase the nearest player they can smell. One that cannot catch its prey gives up for a while.
+        o.tired = Math.max(0, o.tired - dt);
+        let prey = null, pd = def.sniff;
+        if (o.tired <= 0) {
+          for (const p of this.players) {
+            if (p.dizzy > 0) continue;
+            const d = Math.hypot(p.x - o.x, p.z - o.z);
+            if (d < pd) { pd = d; prey = p; }
+          }
+        }
+        if (prey) {
+          o.hunt += dt;
+          if (o.hunt > def.patience) { o.hunt = 0; o.tired = def.rest; }
+          gx = prey.x; gz = prey.z;
+          stop = def.radius + PLAYER.radius + 0.1;
+          clubs = false;
+          face = prey;
+        } else {
+          o.hunt = 0;
+        }
+      } else if (def.shoots) {
+        // Archers shoot at a player who is close, and at the unicorn otherwise.
+        clubs = false;
+        stop = ARROW.range - 0.5;
+        let prey = null, pd = ARROW.playerRange;
+        for (const p of this.players) {
+          if (p.dizzy > 0) continue;
+          const d = Math.hypot(p.x - o.x, p.z - o.z);
+          if (d < pd) { pd = d; prey = p; }
+        }
+        const mark = prey || (home <= ARROW.range ? this.unicorn : null);
+        if (mark && inside && o.stun <= 0) {
+          hold = true;
+          face = mark;
+          if (o.draw > 0) {
+            o.draw -= dt;
+            o.attackAnim = Math.max(o.attackAnim, 0.5);
+            if (o.draw <= 0) {
+              o.draw = 0;
+              o.attackCd = def.hitEvery;
+              o.attackAnim = 1;
+              this.shootArrow(o, mark, mark === prey);
+            }
+          } else if (o.attackCd <= 0) {
+            o.draw = ARROW.aimTime;
+          }
+        } else {
+          o.draw = 0;
+        }
+      } else if (def.casts) {
+        o.castCd -= dt;
+        if (o.casting > 0) {
+          hold = true;
+          o.casting -= dt;
+          o.attackAnim = Math.max(0, o.casting / MAGE.castTime); // the staff goes up and comes down
+          if (o.casting <= 0) { o.casting = 0; this.castSpell(o); }
+        } else if (o.castCd <= 0 && inside && o.stun <= 0 && home > stop) {
+          o.castCd = MAGE.castEvery;
+          o.casting = MAGE.castTime;
+          o.attackAnim = 1;
+          hold = true;
+          this.emit('castStart', { x: o.x, z: o.z });
+        }
+      }
+
+      const tx = gx - o.x, tz = gz - o.z;
+      const dist = Math.hypot(tx, tz) || 1e-4;
       let tvx = 0, tvz = 0;
       o.attacking = false;
       if (o.stun <= 0) {
-        if (dist > reach) {
-          const [dx, dz] = this.steer(o, -o.x / dist, -o.z / dist);
+        if (hold) {
+          // Standing still to shoot or cast.
+        } else if (dist > stop) {
+          const [dx, dz] = this.steer(o, tx / dist, tz / dist);
           const sp = def.speed * o.slow * this.diff.speed;
           tvx = dx * sp; tvz = dz * sp;
-        } else {
+        } else if (clubs) {
           o.attacking = true;
+          face = this.unicorn;
           if (o.attackCd <= 0) {
             o.attackCd = def.hitEvery;
             o.attackAnim = 1;
@@ -701,7 +913,7 @@ export class Game {
         if (def.boss) {
           o.roarCd -= dt;
           if (o.roarCd <= 0) {
-            const near = this.towers.filter((t) => Math.hypot(t.x - o.x, t.z - o.z) < 14);
+            const near = [...this.towers, ...this.sidekicks].filter((t) => Math.hypot(t.x - o.x, t.z - o.z) < 14);
             if (near.length) {
               o.roarCd = 9;
               for (const t of near) t.scared = 3;
@@ -717,7 +929,7 @@ export class Game {
       const sp = Math.hypot(o.vx, o.vz);
       o.walk += sp * dt;
       if (sp > 0.25) o.yaw = turnToward(o.yaw, yawTo(o.vx, o.vz), 8 * dt);
-      else if (o.attacking) o.yaw = turnToward(o.yaw, yawTo(-o.x, -o.z), 8 * dt);
+      else if (face) o.yaw = turnToward(o.yaw, yawTo(face.x - o.x, face.z - o.z), 8 * dt);
     }
 
     // Orcs shove each other apart. Big orcs barely budge.
@@ -753,13 +965,110 @@ export class Game {
       if (p.dizzy > 0 || p.invuln > 0) continue;
       for (const o of orcs) {
         if (o.hp <= 0 || o.stun > 0 || o.bonkCd > 0) continue;
+        if (p.y > (o.def.low ? PLAYER.jumpDodge : 1.15)) continue; // jumped clear
         if (Math.hypot(o.x - p.x, o.z - p.z) > o.def.radius + PLAYER.radius + 0.35) continue;
         o.bonkCd = 1.1;
         o.attackAnim = 1;
+        o.hunt = 0;
         this.hurtPlayer(p, o.def.bonk * this.diff.damage, o);
         break;
       }
     }
+  }
+
+  // ------------------------------------------------------ arrows and spells
+
+  shootArrow(o, mark, atPlayer) {
+    const y = ARROW.height * o.def.scale;
+    let tx = mark.x, tz = mark.z;
+    const far = Math.hypot(tx - o.x, tz - o.z) || 1;
+    if (atPlayer) {
+      // Lead a moving player a little. A sidestep or a jump still gets clear.
+      const t = far / ARROW.speed;
+      tx += mark.vx * t * 0.5;
+      tz += mark.vz * t * 0.5;
+    }
+    const dx = tx - o.x, dz = tz - o.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const ty = atPlayer ? mark.y + 0.6 : 1.3;
+    this.arrows.push({
+      id: this.nextId++, x: o.x + (dx / d) * 0.5, z: o.z + (dz / d) * 0.5, y,
+      vx: (dx / d) * ARROW.speed, vz: (dz / d) * ARROW.speed, vy: (ty - y) / (d / ARROW.speed),
+      life: ARROW.life, fx: o.x, fz: o.z,
+      damage: o.def.hit * this.diff.damage, playerDamage: ARROW.playerDamage * this.diff.damage,
+    });
+    this.emit('arrow', { x: o.x, z: o.z });
+  }
+
+  updateArrows(dt) {
+    const u = this.unicorn;
+    for (const a of this.arrows) {
+      const x0 = a.x, z0 = a.z;
+      a.x += a.vx * dt; a.z += a.vz * dt; a.y += a.vy * dt;
+      a.life -= dt;
+      if (a.life <= 0 || a.y < 0) { a.done = true; continue; }
+      const sx = a.x - x0, sz = a.z - z0;
+      const sl2 = sx * sx + sz * sz || 1e-6;
+      const near = (cx, cz) => {
+        let t = ((cx - x0) * sx + (cz - z0) * sz) / sl2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        return Math.hypot(x0 + sx * t - cx, z0 + sz * t - cz);
+      };
+      const from = { x: a.fx, z: a.fz };
+      for (const p of this.players) {
+        if (p.dizzy > 0) continue;
+        if (a.y < p.y - 0.1 || a.y > p.y + 1.3) continue; // over the head, or under a jump
+        if (near(p.x, p.z) > PLAYER.radius + 0.15) continue;
+        a.done = true;
+        this.hurtPlayer(p, a.playerDamage, from);
+        this.emit('arrowHit', { x: a.x, y: a.y, z: a.z });
+        break;
+      }
+      if (a.done) continue;
+      if (a.y < 2.6 && near(u.x, u.z) < UNICORN.radius + 0.2) {
+        a.done = true;
+        this.hurtUnicorn(a.damage, from);
+        this.emit('arrowHit', { x: a.x, y: a.y, z: a.z });
+        continue;
+      }
+      // Stones, trees, and dragon roosts make good cover.
+      let blocked = false;
+      for (const ob of this.obstacles) if (a.y < ob.h && near(ob.x, ob.z) < ob.r * 0.85) { blocked = true; break; }
+      if (!blocked) for (const t of this.towers) if (a.y < 2 && near(t.x, t.z) < TOWER.radius * 0.9) { blocked = true; break; }
+      if (blocked) {
+        a.done = true;
+        this.emit('arrowMiss', { x: a.x, y: a.y, z: a.z });
+      }
+    }
+    if (this.arrows.some((a) => a.done)) this.arrows = this.arrows.filter((a) => !a.done);
+  }
+
+  // A mage takes turns: a cloud of fog to hide the orcs, then a hex to put a dragon to sleep.
+  castSpell(o) {
+    let tower = null, td = MAGE.hexRange;
+    for (const t of this.towers) {
+      if (t.hexed > 0) continue;
+      const d = Math.hypot(t.x - o.x, t.z - o.z);
+      if (d < td) { td = d; tower = t; }
+    }
+    const canFog = this.fogs.length < MAGE.maxFogs;
+    const hex = tower && (o.spell === 'hex' || !canFog);
+    if (hex) {
+      tower.hexed = MAGE.hexTime;
+      tower.hexedBy = o.id;
+      this.emit('hex', { x: tower.x, z: tower.z, fromX: o.x, fromZ: o.z, dragon: tower.type });
+    } else if (canFog) {
+      const d = Math.hypot(o.x, o.z) || 1;
+      const x = o.x - (o.x / d) * MAGE.fogAhead, z = o.z - (o.z / d) * MAGE.fogAhead;
+      this.fogs.push({ id: this.nextId++, owner: o.id, x, z, r: MAGE.fogRadius, t: 0, life: MAGE.fogTime });
+      this.emit('fog', { x, z, r: MAGE.fogRadius, fromX: o.x, fromZ: o.z });
+    }
+    o.spell = hex ? 'fog' : 'hex';
+  }
+
+  updateFogs(dt) {
+    for (const f of this.fogs) f.t += dt;
+    if (this.fogs.some((f) => f.t >= f.life)) this.fogs = this.fogs.filter((f) => f.t < f.life);
   }
 
   // ---------------------------------------------------------------- puffs

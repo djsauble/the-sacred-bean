@@ -17,13 +17,21 @@
       <header>
         <h1>The Sacred Bean</h1>
         <p class="lede">The unicorn ate the orcs' sacred bean. The orcs want it back. They are not polite about it.</p>
-        <p>Guard the unicorn. Hatch dragons. Outlast eight waves of irate orcs.</p>
+        <p>Guard the unicorn. Hatch dragons. Outlast eight waves of irate orcs, wargs, archers, and mages.</p>
       </header>
 
       <section aria-labelledby="seats-title">
         <h2 id="seats-title">Who is playing?</h2>
         <ol id="seats" class="seats"></ol>
         <p id="lobby-status" class="status" role="status"></p>
+      </section>
+
+      <section class="wide">
+        <fieldset>
+          <legend>Where?</legend>
+          <div id="place" class="choices"></div>
+          <p id="place-blurb" class="small"></p>
+        </fieldset>
       </section>
 
       <section class="columns">
@@ -33,11 +41,18 @@
             <li>Throw fluff at orcs.</li>
             <li>Grab the beans they drop.</li>
             <li>Spend beans on dragon towers.</li>
+            <li>Grow a dragon all the way and it becomes your sidekick.</li>
+            <li>Jump over arrows and warg bites.</li>
             <li>Dizzy friend? Stand close to help.</li>
           </ul>
           <fieldset>
             <legend>How angry are the orcs?</legend>
             <div id="difficulty" class="choices"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Queasy?</legend>
+            <label><input type="checkbox" id="opt-steady"> Steady camera</label>
+            <p class="small">No bob, shake, or sway. The view from behind your animal is gentler still: pick it at your seat.</p>
           </fieldset>
           <fieldset>
             <legend>Sound</legend>
@@ -55,6 +70,7 @@
               <tr><th scope="row">Walk and turn</th><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Arrows</td><td>Sticks</td></tr>
               <tr><th scope="row">Sidestep</th><td><kbd>Q</kbd><kbd>E</kbd></td><td><kbd>,</kbd><kbd>.</kbd></td><td>Left stick</td></tr>
               <tr><th scope="row">Throw fluff</th><td><kbd>Space</kbd></td><td><kbd>Enter</kbd></td><td><kbd>A</kbd></td></tr>
+              <tr><th scope="row">Jump</th><td><kbd>C</kbd></td><td><kbd>M</kbd></td><td><kbd>B</kbd> or <kbd>LT</kbd></td></tr>
               <tr><th scope="row">Build or grow</th><td><kbd>F</kbd></td><td><kbd>Right Shift</kbd></td><td><kbd>X</kbd></td></tr>
               <tr><th scope="row">Swap dragon</th><td><kbd>R</kbd></td><td><kbd>/</kbd></td><td><kbd>Y</kbd></td></tr>
             </tbody>

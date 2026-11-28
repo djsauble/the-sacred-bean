@@ -314,6 +314,16 @@ export class GameAudio {
       case 'join': this.notes([72, 79], 'triangle', 0.2, 0.07); break;
       case 'ready': this.notes([72, 76, 84], 'triangle', 0.2, 0.06); break;
       case 'tick': this.tone({ type: 'square', from: 880, dur: 0.05, vol: 0.12 }); break;
+      case 'jump': this.tone({ type: 'triangle', from: 300, to: 620, dur: 0.12, vol: 0.14 }); break;
+      case 'land': this.tone({ from: 150, to: 70, dur: 0.08, vol: 0.2 }); this.hiss({ kind: 'lowpass', from: 700, to: 200, dur: 0.07, vol: 0.12 }); break;
+      case 'sidekick': this.notes([72, 76, 79, 84, 88, 91, 96], 'triangle', 0.22, 0.06, 0.2); this.hiss({ kind: 'highpass', from: 2000, to: 7000, dur: 0.5, vol: 0.1 }); break;
+      case 'arrow': this.hiss({ from: 2600, to: 900, dur: 0.12, vol: 0.16, q: 3 }); this.tone({ type: 'triangle', from: 190, to: 140, dur: 0.07, vol: 0.12 }); break;
+      case 'arrowHit': this.tone({ type: 'square', from: 240, to: 120, dur: 0.07, vol: 0.14 }); break;
+      case 'howl': this.tone({ type: 'sawtooth', from: 260, to: 520, dur: 0.35, vol: 0.12 }); this.tone({ type: 'sawtooth', from: 520, to: 300, dur: 0.6, vol: 0.12, delay: 0.33 }); break;
+      case 'cast': this.tone({ from: 300, to: 1200, dur: 0.9, vol: 0.1 }); this.tone({ type: 'triangle', from: 450, to: 1800, dur: 0.9, vol: 0.06 }); break;
+      case 'hex': this.notes([79, 75, 72, 68, 63], 'square', 0.1, 0.07, 0.16); break;
+      case 'fog': this.hiss({ kind: 'lowpass', from: 300, to: 1400, dur: 1.1, vol: 0.22 }); this.tone({ from: 180, to: 90, dur: 0.9, vol: 0.14 }); break;
+      case 'dispel': this.notes([68, 72, 75, 80, 84], 'sine', 0.16, 0.05, 0.2); break;
       default:
     }
   }
@@ -325,7 +335,12 @@ export class GameAudio {
       emberShot: 'ember', emberHit: 'emberHit', frostPulse: 'frost', bombShot: 'bombShot',
       bombLand: 'boom', unicornHurt: 'unicornHurt', playerHurt: 'playerHurt', dizzy: 'dizzy',
       recovered: 'recovered', waveStart: 'horn', waveClear: 'clear', roar: 'roar', won: 'won', lost: 'lost',
+      jump: 'jump', land: 'land', sidekick: 'sidekick', arrow: 'arrow', arrowHit: 'arrowHit',
+      castStart: 'cast', hex: 'hex', fog: 'fog', dispel: 'dispel',
     };
-    for (const e of events) if (map[e.type]) this.play(map[e.type]);
+    for (const e of events) {
+      if (map[e.type]) this.play(map[e.type]);
+      else if (e.type === 'spawn' && e.orcType === 'warg') this.play('howl');
+    }
   }
 }

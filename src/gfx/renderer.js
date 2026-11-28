@@ -7,18 +7,18 @@ import {
 } from './shaders.js';
 import { ident, translate, rotY, scale, perspective, view as viewMatrix, mul, copy, hexRgb } from './math.js';
 import {
-  buildAnimal, buildPaws, buildOrc, buildUnicorn, buildTower, buildBean, buildPuff, buildFireball,
-  buildBomb, buildBareTree, buildPine, buildTomb, buildRock, buildStump, buildMushroom, buildTuft,
-  buildPumpkin, RAINBOW, DRAGON_COLORS,
+  buildAnimal, buildPaws, buildOrc, buildWarg, buildUnicorn, buildTower, buildSidekick, buildBean, buildPuff,
+  buildFireball, buildBomb, buildArrow, buildBareTree, buildPine, buildTomb, buildRock, buildStump,
+  buildMushroom, buildTuft, buildPumpkin, buildSpire, buildBones, buildSnowman, buildCrystal,
+  RAINBOW, DRAGON_COLORS,
 } from './models.js';
+import { PLACE_LOOKS, DAWN } from './places.js';
 import { Particles } from './particles.js';
 import { makeRng } from '../sim/rng.js';
 import { ARENA, PLAYER, PLAYER_COLORS } from '../sim/config.js';
 import { yawTo } from '../sim/game.js';
 
 const TAU = Math.PI * 2;
-const norm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
-const MOON = norm([-0.45, 0.62, -0.64]);
 const WHITE3 = [1, 1, 1];
 const RAINBOW_RGB = RAINBOW.map(hexRgb);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -57,8 +57,13 @@ export class Renderer {
 
     this.models = {
       unicorn: buildUnicorn(gl),
-      orcs: { grunt: buildOrc(gl, 'grunt'), runner: buildOrc(gl, 'runner'), brute: buildOrc(gl, 'brute'), chief: buildOrc(gl, 'chief') },
+      orcs: {
+        grunt: buildOrc(gl, 'grunt'), runner: buildOrc(gl, 'runner'), brute: buildOrc(gl, 'brute'), chief: buildOrc(gl, 'chief'),
+        warg: buildWarg(gl), archer: buildOrc(gl, 'archer'), mage: buildOrc(gl, 'mage'),
+      },
       towers: { ember: buildTower(gl, 'ember'), frost: buildTower(gl, 'frost'), boom: buildTower(gl, 'boom') },
+      sidekicks: { ember: buildSidekick(gl, 'ember'), frost: buildSidekick(gl, 'frost'), boom: buildSidekick(gl, 'boom') },
+      arrow: buildArrow(gl),
       bean: buildBean(gl),
       puff: buildPuff(gl),
       fireball: buildFireball(gl),
@@ -77,7 +82,12 @@ export class Renderer {
       mushroom: buildMushroom(gl),
       tuft: buildTuft(gl),
       pumpkin: buildPumpkin(gl),
+      spire: [buildSpire(gl, 4), buildSpire(gl, 9)],
+      bones: buildBones(gl),
+      snowman: buildSnowman(gl),
+      crystal: buildCrystal(gl, 8),
     };
+    this.look = PLACE_LOOKS.forest;
     this.envList = [];
 
     this.bonePool = new Float32Array(16 * 12 * 420);
@@ -124,6 +134,7 @@ export class Renderer {
     this.dawn = 0;
     this.zapFlash = 0;
 
+    const L = this.look = PLACE_LOOKS[game.place] || PLACE_LOOKS.forest;
     const rng = makeRng(7);
     const lists = new Map();
     const decals = [];
@@ -135,23 +146,28 @@ export class Renderer {
     };
     const shade = (x, z, r, a) => decals.push(x, z, r, 0, 0.02, 0.02, 0.06, a);
     const E = this.envMeshes;
+    const one = (mesh) => (Array.isArray(mesh) ? rng.pick(mesh) : mesh);
+    const dim = (tint, k) => [tint[0] * k, tint[1] * k, tint[2] * k, tint[3]];
+    const crystalTint = L.crystalTint || [1, 1, 1, 1];
 
-    // The woods around the clearing.
+    // What stands around the clearing: woods, or rocks and dead trees.
     const trunks = [];
     let tries = 0;
-    while (trunks.length < 190 && tries++ < 4000) {
+    while (trunks.length < L.woods.count && tries++ < 4000) {
       const ang = rng.range(0, TAU);
       const rad = ARENA.radius + 3.5 + Math.pow(rng(), 1.5) * 62;
       const x = Math.sin(ang) * rad, z = Math.cos(ang) * rad;
       if (trunks.some((t) => Math.hypot(t.x - x, t.z - z) < 3.4)) continue;
       trunks.push({ x, z });
-      const kind = rng();
+      let roll = rng(), kind = L.woods.kinds[0][0];
+      for (const [k, share] of L.woods.kinds) { kind = k; if ((roll -= share) < 0) break; }
       const s = rng.range(0.95, 1.9);
-      const dark = rng.range(0.75, 1.05);
-      const tint = [dark, dark, dark, 1];
-      if (kind < 0.5) put(rng.pick(E.pine), x, z, rng.range(0, TAU), s, tint, s * rng.range(0.9, 1.25));
-      else if (kind < 0.78) put(rng.pick(E.bare), x, z, rng.range(0, TAU), s * 1.1, tint);
-      else put(rng.pick(E.leafy), x, z, rng.range(0, TAU), s * 1.1, tint);
+      const dark = rng.range(L.woods.dark[0], L.woods.dark[1]);
+      const rot = rng.range(0, TAU);
+      if (kind === 'pine') put(one(E.pine), x, z, rot, s, [dark, dark, dark, 1], s * rng.range(0.9, 1.25));
+      else if (kind === 'bare' || kind === 'leafy') put(one(E[kind]), x, z, rot, s * 1.1, dim(L.treeTint, dark));
+      else if (kind === 'spire') put(one(E.spire), x, z, rot, s * 1.2, dim(L.rockTint, dark), s * rng.range(1.0, 1.9));
+      else put(E.rock, x, z, rot, s * 1.6, dim(L.rockTint, dark));
       shade(x, z, 3.2 * s, 0.4);
     }
     // Things in the clearing that the game treats as solid.
@@ -165,46 +181,70 @@ export class Renderer {
         }
         shade(o.x, o.z, 1.2, 0.4);
       } else if (o.kind === 'rock') {
-        put(E.rock, o.x, o.z, o.rot, o.size);
+        put(E.rock, o.x, o.z, o.rot, o.size, L.rockTint);
         shade(o.x, o.z, 1.9, 0.4);
       } else if (o.kind === 'stump') {
         put(E.stump, o.x, o.z, o.rot, o.size);
         shade(o.x, o.z, 1.5, 0.4);
+      } else if (o.kind === 'spire') {
+        put(E.spire[o.rot > Math.PI ? 1 : 0], o.x, o.z, o.rot, o.size, L.rockTint);
+        shade(o.x, o.z, 1.9, 0.45);
+      } else if (o.kind === 'bones') {
+        put(E.bones, o.x, o.z, o.rot, o.size * 1.15);
+        shade(o.x, o.z, 1.5, 0.35);
+      } else if (o.kind === 'snowman') {
+        put(E.snowman, o.x, o.z, face, o.size);
+        shade(o.x, o.z, 1.3, 0.4);
+      } else if (o.kind === 'crystal') {
+        put(E.crystal, o.x, o.z, o.rot, o.size * 1.7, crystalTint);
+        shade(o.x, o.z, 1.3, 0.4);
       } else {
-        put(E.bare[0], o.x, o.z, o.rot, 1.35 * o.size);
+        put(E.bare[0], o.x, o.z, o.rot, 1.35 * o.size, L.treeTint);
         shade(o.x, o.z, 3.4, 0.45);
       }
     }
-    // A few old graves and pumpkins among the trees.
+    // A few odds and ends at the edge of the clearing.
     for (let i = 0; i < 16; i++) {
       const ang = rng.range(0, TAU), rad = ARENA.radius + rng.range(1.5, 9);
       const x = Math.sin(ang) * rad, z = Math.cos(ang) * rad;
+      const size = rng.range(0.9, 1.3), turn = rng.range(-0.3, 0.3);
       if (trunks.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) continue;
-      if (i % 3 === 0) put(E.pumpkin, x, z, yawTo(-x, -z), rng.range(0.8, 1.4));
-      else put(i % 2 ? E.tomb : E.cross, x, z, yawTo(-x, -z) + rng.range(-0.3, 0.3), rng.range(0.9, 1.3));
+      const kind = L.edge[i % 3];
+      if (kind === 'rock') put(E.rock, x, z, turn * 9, size * 0.7, L.rockTint);
+      else if (kind === 'crystal') put(E.crystal, x, z, turn * 9, size, crystalTint);
+      else put(E[kind], x, z, yawTo(-x, -z) + turn, size);
       shade(x, z, 1.1, 0.35);
     }
-    const glowTints = [[0.45, 1, 0.95, 1], [1, 0.5, 0.85, 1], [0.65, 1, 0.4, 1], [0.7, 0.6, 1, 1]];
-    for (let i = 0; i < 90; i++) {
-      const ang = rng.range(0, TAU), rad = rng.range(6, 60);
-      put(E.mushroom, Math.sin(ang) * rad, Math.cos(ang) * rad, rng.range(0, TAU), rng.range(0.7, 1.35), rng.pick(glowTints));
+    if (L.glow) {
+      for (let i = 0; i < L.glow.count; i++) {
+        const ang = rng.range(0, TAU), rad = rng.range(6, 60);
+        put(E[L.glow.mesh], Math.sin(ang) * rad, Math.cos(ang) * rad, rng.range(0, TAU), rng.range(L.glow.size[0], L.glow.size[1]), rng.pick(L.glow.tints));
+      }
     }
-    for (let i = 0; i < 620; i++) {
-      const ang = rng.range(0, TAU), rad = 3 + Math.sqrt(rng()) * 58;
-      const g = rng.range(0.7, 1.2);
-      put(E.tuft, Math.sin(ang) * rad, Math.cos(ang) * rad, rng.range(0, TAU), rng.range(0.45, 1.0), [g, g, g * 0.9, 1]);
+    if (L.tufts) {
+      for (let i = 0; i < L.tufts.count; i++) {
+        const ang = rng.range(0, TAU), rad = 3 + Math.sqrt(rng()) * 58;
+        const g = rng.range(0.7, 1.2), c = L.tufts.tint;
+        put(E.tuft, Math.sin(ang) * rad, Math.cos(ang) * rad, rng.range(0, TAU), rng.range(0.45, 1.0), [g * c[0], g * c[1], g * c[2], 1]);
+      }
+    }
+    // Small stones: snowdrifts in the cold, cinders by the volcano.
+    for (let i = 0; i < L.pebbles; i++) {
+      const ang = rng.range(0, TAU), rad = 5 + Math.sqrt(rng()) * 56;
+      const s = rng.range(0.16, 0.5);
+      put(E.rock, Math.sin(ang) * rad, Math.cos(ang) * rad, rng.range(0, TAU), s, L.rockTint, s * rng.range(0.5, 0.9));
     }
     this.envList = [];
     for (const [mesh, data] of lists) {
       mesh.setInstances(new Float32Array(data));
       this.envList.push(mesh);
     }
-    for (const list of [E.bare, E.leafy, E.pine]) for (const mesh of list) if (!lists.has(mesh)) mesh.instances = 0;
-    for (const mesh of [E.tomb, E.cross, E.rock, E.stump, E.pumpkin]) if (!lists.has(mesh)) mesh.instances = 0;
+    // Meshes this place does not use keep nothing over from the last one.
+    for (const mesh of Object.values(E).flat()) if (!lists.has(mesh)) mesh.instances = 0;
     this.staticDecals = new Float32Array(decals);
 
     this.wisps = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < (L.weather === 'wisps' ? 16 : 0); i++) {
       this.wisps.push({ a: rng.range(0, TAU), r: rng.range(12, 44), y: rng.range(0.8, 2.6), sp: rng.range(-0.05, 0.05) || 0.03, ph: rng.range(0, TAU), hue: rng() });
     }
   }
@@ -224,7 +264,7 @@ export class Renderer {
     }
   }
 
-  bolt(ax, ay, az, bx, by, bz, hue0, hue1) {
+  bolt(ax, ay, az, bx, by, bz, hue0, hue1, color = null) {
     const steps = 22;
     for (let strand = 0; strand < 2; strand++) {
       let ox = 0, oy = 0, oz = 0;
@@ -233,7 +273,7 @@ export class Renderer {
         const edge = Math.sin(f * Math.PI);
         ox += (Math.random() - 0.5) * 0.5; oy += (Math.random() - 0.5) * 0.5; oz += (Math.random() - 0.5) * 0.5;
         ox *= 0.8; oy *= 0.8; oz *= 0.8;
-        const c = strand ? [1, 1, 1] : rainbowAt(lerp(hue0, hue1, f));
+        const c = strand ? [1, 1, 1] : color || rainbowAt(lerp(hue0, hue1, f));
         this.sparks.add({
           x: lerp(ax, bx, f) + ox * edge, y: lerp(ay, by, f) + oy * edge, z: lerp(az, bz, f) + oz * edge,
           life: 0.18 + Math.random() * 0.22, size: strand ? 0.16 : 0.42, grow: 0.3,
@@ -308,6 +348,44 @@ export class Renderer {
           this.burst(this.sparks, 12, e.x, 2.5, e.z, 4, { color: [1, 0.9, 0.4], life: 0.9, size: 0.16, a: 1, gravity: 4, up: 4 });
           break;
         }
+        case 'sidekick': {
+          const c = hexRgb(DRAGON_COLORS[e.dragon]);
+          // The roost crumbles in a puff, and the dragon takes off in a shower of sparks.
+          this.burst(this.smoke, 22, e.x, 1, e.z, 4, { color: [0.75, 0.73, 0.8], life: 0.8, size: 0.8, grow: 2, a: 0.7, drag: 3 });
+          this.burst(this.sparks, 40, e.x, 2.4, e.z, 7, { rainbow: true, life: 1.1, size: 0.22, a: 1, gravity: 5, up: 5 });
+          this.burst(this.sparks, 24, e.x, 2.4, e.z, 4, { color: c, life: 0.9, size: 0.3, a: 1, drag: 2 });
+          break;
+        }
+        case 'land':
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * TAU;
+            this.smoke.add({ x: e.x, y: e.y + 0.1, z: e.z, vx: Math.cos(a) * 2.6, vy: 0.4, vz: Math.sin(a) * 2.6, life: 0.4, size: 0.2, grow: 2.2, r: 0.8, g: 0.76, b: 0.72, a: 0.45, drag: 5 });
+          }
+          break;
+        case 'arrowHit':
+          this.burst(this.sparks, 7, e.x, e.y, e.z, 4, { color: [1, 0.85, 0.5], life: 0.3, size: 0.13, a: 1, drag: 2 });
+          break;
+        case 'arrowMiss':
+          this.burst(this.smoke, 4, e.x, e.y, e.z, 1.2, { color: [0.8, 0.75, 0.65], life: 0.3, size: 0.16, grow: 2, a: 0.6, drag: 3 });
+          break;
+        case 'castStart':
+          for (let i = 0; i < 20; i++) {
+            const a = (i / 20) * TAU;
+            this.sparks.add({ x: e.x + Math.cos(a) * 1.1, y: 0.2, z: e.z + Math.sin(a) * 1.1, vx: -Math.sin(a) * 2.5, vy: 2.6, vz: Math.cos(a) * 2.5, life: 0.95, size: 0.16, r: 0.78, g: 0.45, b: 1, a: 0.9 });
+          }
+          break;
+        case 'hex':
+          this.bolt(e.fromX, 2.5, e.fromZ, e.x, 2.8, e.z, 0, 0, [0.7, 0.35, 1]);
+          this.burst(this.sparks, 26, e.x, 2.6, e.z, 4, { color: [0.75, 0.4, 1], life: 0.8, size: 0.24, a: 1, drag: 2 });
+          this.burst(this.smoke, 10, e.x, 2.4, e.z, 2, { color: [0.4, 0.25, 0.55], life: 0.9, size: 0.5, grow: 2, a: 0.6, up: 1 });
+          break;
+        case 'fog':
+          this.bolt(e.fromX, 2.5, e.fromZ, e.x, 1.5, e.z, 0, 0, [0.7, 0.7, 0.9]);
+          this.burst(this.smoke, 30, e.x, 1.2, e.z, e.r * 1.4, { color: this.fogTint(), life: 1.4, size: 1.3, grow: 2.2, a: 0.5, drag: 2.5 });
+          break;
+        case 'dispel':
+          this.burst(this.sparks, 30, e.x, 1.6, e.z, 7, { color: [0.8, 0.6, 1], life: 0.7, size: 0.2, a: 1, drag: 3 });
+          break;
         case 'dizzy':
         case 'playerHurt':
           this.burst(this.sparks, 6, e.x, 1, e.z, 3, { color: [1, 0.95, 0.5], life: 0.4, size: 0.14, a: 1, drag: 2 });
@@ -329,6 +407,39 @@ export class Renderer {
           break;
         default:
       }
+    }
+  }
+
+  // The color of a mage's fog: paler than the air of the place, so it stands out.
+  fogTint() {
+    return mix3(this.look.fog, [0.86, 0.84, 0.95], 0.6);
+  }
+
+  // Snow, dust, or embers, depending on the place.
+  weather() {
+    const kind = this.look.weather;
+    const spot = () => {
+      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (ARENA.radius + 6);
+      return [Math.sin(a) * r, Math.cos(a) * r];
+    };
+    if (kind === 'snow') {
+      for (let i = 0; i < 7; i++) {
+        const [x, z] = spot();
+        const y = 2 + Math.random() * 7;
+        this.sparks.add({ x, y, z, vx: 0.5 + Math.random() * 0.4, vy: -1.5 - Math.random() * 0.5, vz: 0.2, life: Math.min(5, y / 1.7), size: 0.05 + Math.random() * 0.03, r: 0.85, g: 0.92, b: 1, a: 0.75 });
+      }
+    } else if (kind === 'dust') {
+      for (let i = 0; i < 2; i++) {
+        const [x, z] = spot();
+        this.smoke.add({ x, y: 0.3 + Math.random() * 1.8, z, vx: 2.2 + Math.random() * 1.5, vy: 0.15, vz: 0.6, life: 4.5, size: 0.6, grow: 2.4, r: 0.8, g: 0.6, b: 0.45, a: 0.1 });
+      }
+    } else if (kind === 'embers') {
+      for (let i = 0; i < 3; i++) {
+        const [x, z] = spot();
+        this.sparks.add({ x, y: 0.1, z, vx: Math.random() - 0.5, vy: 0.8 + Math.random() * 1.2, vz: Math.random() - 0.5, life: 2.5 + Math.random() * 2, size: 0.05 + Math.random() * 0.04, r: 1, g: 0.5, b: 0.12, a: 0.95 });
+      }
+      const [x, z] = spot();
+      this.smoke.add({ x, y: 5 + Math.random() * 3, z, vx: 0.3, vy: -0.9, vz: 0.2, life: 5, size: 0.07, grow: 1, r: 0.5, g: 0.48, b: 0.5, a: 0.6 });
     }
   }
 
@@ -356,7 +467,21 @@ export class Renderer {
         const a = t * 5 + p.index;
         this.sparks.add({ x: p.x + Math.cos(a) * 0.4, y: 1.5, z: p.z + Math.sin(a) * 0.4, life: 0.35, size: 0.11, r: 1, g: 0.95, b: 0.4, a: 1 });
       }
+      this.weather();
+      for (const a of game.arrows) {
+        this.sparks.add({ x: a.x, y: a.y, z: a.z, life: 0.25, size: 0.1, grow: 0.3, r: 1, g: 0.85, b: 0.6, a: 0.5 });
+      }
+      for (const sk of game.sidekicks) {
+        if (Math.random() > 0.5) continue;
+        const c2 = hexRgb(DRAGON_COLORS[sk.type]);
+        this.sparks.add({ x: sk.x + (Math.random() - 0.5) * 0.3, y: sk.y + 0.3 + Math.random() * 0.3, z: sk.z + (Math.random() - 0.5) * 0.3, vy: -0.3, life: 0.6, size: 0.08, r: lerp(c2[0], 1, 0.4), g: lerp(c2[1], 1, 0.4), b: lerp(c2[2], 1, 0.4), a: 0.9 });
+      }
       for (const tw of game.towers) {
+        if (tw.hexed > 0) {
+          // A sleeping dragon blows slow purple bubbles.
+          if (Math.random() < 0.3) this.sparks.add({ x: tw.x + (Math.random() - 0.5) * 0.5, y: 2.9, z: tw.z + (Math.random() - 0.5) * 0.5, vx: 0.3, vy: 0.9, life: 1.1, size: 0.12, grow: 2.2, r: 0.75, g: 0.45, b: 1, a: 0.8 });
+          continue;
+        }
         if (Math.random() > 0.12) continue;
         const c2 = hexRgb(DRAGON_COLORS[tw.type]);
         const pool = tw.type === 'frost' ? this.sparks : this.smoke;
@@ -421,11 +546,11 @@ export class Renderer {
     game.players.forEach((p, i) => {
       const look = this.playerLooks[i];
       if (!look) return;
-      this.place(p.x, 0, p.z, p.yaw);
+      this.place(p.x, p.y, p.z, p.yaw);
       const blink = p.invuln > 0 && Math.sin(t * 30) > 0 ? 0.35 : 0;
-      this.add(M.animals[look.key], { t, walk: p.walk, speed: p.speedNow, throwing: p.throwAnim, dizzy: p.dizzy > 0 },
+      this.add(M.animals[look.key], { t, walk: p.walk, speed: p.speedNow, throwing: p.throwAnim, dizzy: p.dizzy > 0, air: p.vy !== 0 },
         { hide: i, flash: Math.max(p.hurtFlash * 0.5, blink) });
-      this.shadow(p.x, p.z, 0.6);
+      this.shadow(p.x, p.z, 0.6 / (1 + p.y * 0.4), 0.45 / (1 + p.y * 0.5));
       if (p.dizzy > 0) this.ring(p.x, p.z, PLAYER.helpRadius, look.rgb, 0.5 + Math.sin(t * 6) * 0.2);
     });
 
@@ -442,8 +567,21 @@ export class Renderer {
       const pop = Math.min(1, tw.age / 0.3);
       const s = pop < 1 ? pop * (1 + (1 - pop) * 0.6) : 1;
       this.place(tw.x, 0, tw.z, 0, s);
-      this.add(M.towers[tw.type], { t, aim: tw.aimYaw, level: tw.level, fire: tw.fireAnim, scared: tw.scared > 0, phase: tw.id });
+      const asleep = tw.hexed > 0;
+      this.add(M.towers[tw.type], { t, aim: tw.aimYaw, level: tw.level, fire: tw.fireAnim, scared: tw.scared > 0, phase: tw.id, asleep },
+        { tint: asleep ? [0.72, 0.6, 1.0] : WHITE3 });
       this.shadow(tw.x, tw.z, 1.5);
+    }
+
+    for (const sk of game.sidekicks) {
+      const pop = Math.min(1, sk.age / 0.3);
+      this.place(sk.x, sk.y + Math.sin(t * 3 + sk.id) * 0.07, sk.z, 0, pop);
+      this.add(M.sidekicks[sk.type], { t, aim: sk.aimYaw, fire: sk.fireAnim, scared: sk.scared > 0, phase: sk.id, speed: sk.speedNow });
+      this.shadow(sk.x, sk.z, 0.45, 0.3);
+    }
+    for (const a of game.arrows) {
+      this.place(a.x, a.y, a.z, yawTo(a.vx, a.vz), 1.25);
+      this.add(M.arrow, null);
     }
 
     for (const b of game.beans) {
@@ -486,6 +624,25 @@ export class Renderer {
         this.sparks.sprite(x, 2.5, z, 5, 1, 0.2, 0.15, pulse * (game.spawnQueue.length ? 1 : 0.35));
       }
     }
+    // A mage's staff glows, and flares as it casts.
+    for (const o of game.orcs) {
+      if (!o.def.casts) continue;
+      const s = o.def.scale, cast = o.casting > 0 ? 1 : 0;
+      this.sparks.sprite(o.x + Math.cos(o.yaw) * 0.52 * s, 2.3 * s + cast * 0.4, o.z - Math.sin(o.yaw) * 0.52 * s, 0.45 + cast * 0.9, 0.78, 0.45, 1, 0.4 + cast * 0.4);
+    }
+    // Fog clouds: slow heaps of mist, thick enough to hide whatever walks inside.
+    const fogColor = this.fogTint();
+    for (const f of game.fogs) {
+      const strength = Math.min(1, f.t / 1.2, (f.life - f.t) / 1.0);
+      for (let i = 0; i < 60; i++) {
+        const h1 = Math.sin(i * 12.9898 + f.id * 3.1) * 43758.5453, h2 = Math.sin(i * 78.233 + f.id * 1.7) * 12345.678;
+        const u1 = h1 - Math.floor(h1), u2 = h2 - Math.floor(h2);
+        const a = u1 * TAU + t * 0.07 * (i % 2 ? 1 : -1);
+        const r = Math.sqrt(u2) * f.r * 0.95;
+        const y = 0.7 + ((i * 7) % 10) * 0.3 + Math.sin(t * 0.6 + i) * 0.2;
+        this.smoke.sprite(f.x + Math.cos(a) * r, y, f.z + Math.sin(a) * r, 2.0 + u1 * 0.9, fogColor[0], fogColor[1], fogColor[2], 0.6 * strength);
+      }
+    }
     for (const w of this.wisps) {
       const a = w.a + t * w.sp;
       const c = rainbowAt(w.hue + t * 0.02);
@@ -503,7 +660,9 @@ export class Renderer {
 
   // ----------------------------------------------------------- drawing
 
-  // views: [{ x, y, w, h, cam: { x, y, z, yaw, pitch, roll }, player }], in CSS pixels.
+  // views: [{ x, y, w, h, cam: { x, y, z, yaw, pitch, roll }, player, behind, steady }], in CSS pixels.
+  // `behind` means the camera follows the player from behind, so their animal is drawn and their paws are not.
+  // `steady` keeps the paws from bobbing.
   render(game, views, time, dt) {
     const gl = this.gl;
     this.time = time;
@@ -512,15 +671,19 @@ export class Renderer {
     this.buildFrame(game);
 
     const dawn = this.dawn;
-    const fogColor = mix3([0.33, 0.29, 0.47], [0.98, 0.8, 0.68], dawn);
-    const fogDensity = lerp(0.0165, 0.008, dawn);
-    const moonColor = mix3([0.62, 0.66, 0.95], [1.25, 1.05, 0.85], dawn);
-    const ambSky = mix3([0.36, 0.35, 0.56], [0.6, 0.6, 0.7], dawn);
-    const ambGround = mix3([0.2, 0.17, 0.25], [0.35, 0.3, 0.28], dawn);
+    const L = this.look, S = L.sky, G = L.ground;
+    const fogColor = mix3(L.fog, DAWN.fog, dawn);
+    const fogDensity = lerp(L.fogDensity, DAWN.fogDensity, dawn);
+    const moonColor = mix3(L.lightColor, DAWN.lightColor, dawn);
+    const ambSky = mix3(L.ambSky, DAWN.ambSky, dawn);
+    const ambGround = mix3(L.ambGround, DAWN.ambGround, dawn);
     const glow = 1.1 + this.zapFlash * 3;
     const glowColor = [1.0 * glow, 0.5 * glow, 0.82 * glow];
-    const shade = mix3([0.66, 0.62, 0.86], [0.74, 0.66, 0.68], dawn);
-    const lightDir = MOON;
+    const shade = mix3(L.shade, DAWN.shade, dawn);
+    const lightDir = L.light;
+    const zenith = mix3(S.zenith, DAWN.zenith, dawn);
+    const middle = mix3(S.middle, DAWN.middle, dawn);
+    const horizon = mix3(S.horizon, DAWN.horizon, dawn);
 
     gl.enable(gl.SCISSOR_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -562,8 +725,23 @@ export class Renderer {
       gl.uniform1f(P.u.uAspect, aspect);
       gl.uniform1f(P.u.uTime, time);
       gl.uniform1f(P.u.uDawn, dawn);
-      gl.uniform3fv(P.u.uMoonDir, MOON);
+      gl.uniform3fv(P.u.uMoonDir, lightDir);
       gl.uniform3fv(P.u.uFogColor, fogColor);
+      gl.uniform3fv(P.u.uZenith, zenith);
+      gl.uniform3fv(P.u.uMiddle, middle);
+      gl.uniform3fv(P.u.uHorizon, horizon);
+      gl.uniform1f(P.u.uStars, S.stars);
+      gl.uniform3fv(P.u.uOrbColor, S.orb);
+      gl.uniform1f(P.u.uOrbSize, S.orbSize);
+      gl.uniform3fv(P.u.uOrbGlow, S.orbGlow);
+      gl.uniform1f(P.u.uOrbSeas, S.orbSeas);
+      gl.uniform3fv(P.u.uCloudDark, S.cloudDark);
+      gl.uniform3fv(P.u.uCloudLit, S.cloudLit);
+      gl.uniform1f(P.u.uCloudCover, S.cloudCover);
+      gl.uniform1f(P.u.uRainbow, S.rainbow);
+      gl.uniform1f(P.u.uAurora, S.aurora);
+      gl.uniform1f(P.u.uRidge, S.ridge);
+      gl.uniform3fv(P.u.uRidgeColor, S.ridgeColor);
       gl.bindVertexArray(this.quad);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -581,6 +759,16 @@ export class Renderer {
       gl.uniform3fv(P.u.uFogColor, fogColor);
       gl.uniform1f(P.u.uFogDensity, fogDensity);
       gl.uniform1f(P.u.uArena, ARENA.radius);
+      gl.uniform1f(P.u.uTime, time);
+      gl.uniform3fv(P.u.uSoil, G.soil);
+      gl.uniform3fv(P.u.uMoss, G.moss);
+      gl.uniform3fv(P.u.uGrass, G.grass);
+      gl.uniform3fv(P.u.uLeaf, G.leaf);
+      gl.uniform1f(P.u.uLitter, G.litter);
+      gl.uniform1f(P.u.uCrack, G.crack);
+      gl.uniform3fv(P.u.uCrackColor, G.crackColor);
+      gl.uniform1f(P.u.uCrackGlow, G.crackGlow);
+      gl.uniform1f(P.u.uSparkle, G.sparkle);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       // Woodland.
@@ -598,6 +786,9 @@ export class Renderer {
       gl.uniform3fv(P.u.uGlowColor, glowColor);
       gl.uniform3fv(P.u.uFogColor, fogColor);
       gl.uniform1f(P.u.uFogDensity, fogDensity);
+      gl.uniform3fv(P.u.uTopColor, L.top.color);
+      gl.uniform1f(P.u.uTopAmount, L.top.amount);
+      gl.uniform1f(P.u.uTopAll, L.top.all);
       for (const mesh of this.envList) mesh.drawInstanced();
 
       // Shadows and rings on the ground.
@@ -626,7 +817,7 @@ export class Renderer {
       gl.uniform3fv(P.u.uShade, shade);
       const visible = [];
       for (const it of this.items) {
-        if (it.hide === v.player) continue;
+        if (it.hide === v.player && !v.behind) continue;
         const dx = it.x - cam.x, dz = it.z - cam.z;
         if (dx * fwd[0] + dz * fwd[2] < -6) continue;
         visible.push(it);
@@ -668,7 +859,7 @@ export class Renderer {
       // The player's own paws, drawn over everything else.
       const p = v.player >= 0 ? game.players[v.player] : null;
       const look = p && this.playerLooks[v.player];
-      if (p && look) {
+      if (p && look && !v.behind) {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.CULL_FACE);
         const pawFov = 0.95;
@@ -679,7 +870,8 @@ export class Renderer {
         scale(this.base, 0, 0.8, 0.8, 0.8);
         const model = this.models.paws[look.key];
         const off = this.bonePool.length - 32;
-        model.pose(this.bonePool, off, this.base, { walk: p.walk, speed: p.speedNow, throwing: p.throwAnim, dizzy: p.dizzy > 0 });
+        const lift = Math.max(-1, Math.min(1, p.vy / 6));
+        model.pose(this.bonePool, off, this.base, { walk: p.walk, speed: v.steady ? 0 : p.speedNow, throwing: p.throwAnim, dizzy: p.dizzy > 0, lift: v.steady ? 0 : lift });
         P = this.toon;
         gl.useProgram(P.prog);
         gl.uniformMatrix4fv(P.u.uVP, false, this.proj);
