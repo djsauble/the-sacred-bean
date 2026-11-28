@@ -17,8 +17,10 @@ export const STORY = {
         'Something howls in the graveyard.',
         'The orcs stop asking nicely. They never started.',
         'A cold fog creeps out of the crypts.',
+        'Bats pour out of the crypts. Somebody has been reading the wrong sort of book.',
         'The unicorn hiccups. The bean glows.',
         'The whole forest is awake now, and cross.',
+        'The orcs have run out of patience. They did not bring much.',
         'The trees shake. Chief Grumblegut has come for his bean.',
       ],
       win: 'The orcs trudge home through the graveyard. The bean is gone for good. The unicorn burps, unrepentant.',
@@ -49,8 +51,10 @@ export const STORY = {
         'Wargs lope out of the dunes.',
         'The low sun glints on arrowheads.',
         'A dust devil walks in, carrying a staff.',
+        'A thin orc in black whistles, and the red sky fills with bats.',
         'The orcs have not eaten since Tuesday.',
         'Bones rattle. The whole clan is here.',
+        'The Dustbellies bang their empty pots. It is nearly dinner time.',
         'Warlord Dustbelly has tucked in his napkin.',
       ],
       win: 'The Dustbellies go home hungry. The unicorn feels a little bad about it, and then it does not.',
@@ -81,8 +85,10 @@ export const STORY = {
         'Wargs love the snow. It is the only thing they love.',
         'Arrows whistle out of the white.',
         'The snow starts falling sideways. That is not weather.',
+        'Something flaps down out of the northern lights. A lot of somethings.',
         'The unicorn breathes out a little cloud. It smells of bean.',
         'The ice groans under a great many boots.',
+        'The wind drops. Every orc on the ice is looking at the unicorn.',
         'Jarl Frostbottom has waited a thousand years for that bean.',
       ],
       win: 'The orcs march home across the snow. A thousand years of careful freezing, gone in one gulp.',
@@ -113,8 +119,10 @@ export const STORY = {
         'Wargs run across the hot rock without a yelp.',
         'Arrows hiss through the falling ash.',
         'Smoke gathers where no fire burns.',
+        'Bats rise out of the smoke, though there is no cave for miles.',
         'The volcano rumbles again. It sounds hungry.',
         'The cracks in the ground glow brighter.',
+        'The ash falls thick. The orcs come on through it anyway.',
         'Chief Cinderbelch has to feed the volcano something. He would like it to be the bean.',
       ],
       win: 'The orcs slink off. The volcano grumbles, rolls over, and goes back to sleep. It was never that hungry.',
@@ -134,26 +142,30 @@ export const STORY = {
 
 // What each new wave brings, in Guard the Unicorn. These are hints, and are the same in every place.
 export const WAVE_HINTS = [
-  'Keep the orcs away from the unicorn.',
-  'Sneaks are quick. Watch your feet.',
-  'Wargs! They hunt fluffy animals. Jump clear of their teeth.',
-  'Archers. Sidestep their arrows, or jump over them.',
+  'The orcs form up at the trees, then march in together.',
+  'Sneaks are quick, and they come around the side.',
+  'Warg Riders! They hunt fluffy animals. Jump clear of the teeth.',
+  'Archers, and Brutes. A Brute smashes walls. It does not go around.',
   'A Mage. It hides orcs in fog and puts dragons to sleep.',
-  'Three sides. Brutes, Archers, and a pack of Wargs.',
+  'A Necromancer. It hangs back and sends bats. Fluff it, and the bats drop.',
+  'Three sides. Brutes, Archers, and a pack of Warg Riders.',
   'Two Mages. The orcs are apoplectic.',
+  'Everything at once. The orcs are beside themselves.',
   'The chief is here. He is incandescent.',
 ];
 
 // What each new war party brings, in Storm the Fortress. After the last line, it is all of the above.
 export const PARTY_HINTS = [
   'A war party heads for the unicorn. Do not leave it alone.',
-  'Sneaks are quick. Watch your feet.',
-  'Wargs! Jump clear of their teeth.',
+  'Sneaks are quick, and they come around the side.',
+  'Warg Riders! Jump clear of the teeth.',
   'Archers. Sidestep their arrows.',
-  'A Brute. It takes a lot of fluff.',
+  'A Brute. It takes a lot of fluff, and it smashes walls.',
   'A Mage. It hides orcs in fog and puts dragons to sleep.',
   'A big party. The orcs are getting worried.',
+  'A Necromancer. Fluff it, and its bats drop too.',
   'The orcs are throwing everything they have.',
+  'And then some.',
 ];
 
 // The headline on the ending card. One is picked at random.
@@ -173,7 +185,7 @@ export const HEADLINES = {
 const ENDINGS = {
   guard: {
     won: [
-      { text: 'Eight waves, and not one orc got its bean. The unicorn would like a nap now.' },
+      { text: 'Ten waves, and not one orc got its bean. The unicorn would like a nap now.' },
       { text: 'The orcs have filed a complaint. Nobody is going to read it.' },
       { text: 'The orcs retreat to think of a new plan. The new plan will also involve shouting.' },
       { text: 'Peace returns. The dragons curl up, the dust settles, and the unicorn looks for something else to eat.' },
@@ -181,6 +193,7 @@ const ENDINGS = {
       { text: 'Not a scratch on the unicorn. The orcs never laid a club on it.', when: (g) => g.unicorn.hp >= g.unicorn.maxHp * 0.98 },
       { text: 'That was close. The unicorn is leaning on a dragon and pretending it is fine.', when: (g) => g.unicorn.hp < g.unicorn.maxHp * 0.3 },
       { text: 'The orcs counted the dragons, counted them again, and went home.', when: (g) => g.towers.length + g.sidekicks.length >= 10 },
+      { text: 'The baby dragons chased the last orc all the way to the trees. Their mother is very proud.', when: (g) => g.babies.length >= 3 },
       { text: 'Nobody got dizzy, not even once. The orcs are going to need bigger clubs.', when: (g) => g.players.every((p) => p.stats.dizzies === 0) },
       { text: 'Everyone got bonked at least once, and everyone got back up. That is what friends are for.', when: (g) => g.players.length > 1 && g.players.every((p) => p.stats.dizzies > 0) },
     ],
@@ -189,7 +202,7 @@ const ENDINGS = {
       { text: 'The orcs carry their bean home, singing. They are terrible singers.' },
       { text: 'The unicorn is fine. It is only sulking. The bean, though, is gone.' },
       { text: 'Wave {wave} was one wave too many. The orcs are very pleased with themselves.' },
-      { text: 'So close. The chief himself had to come and fetch it.', when: (g) => g.wave >= 7 },
+      { text: 'So close. The chief himself had to come and fetch it.', when: (g) => g.wave >= g.waveCount - 1 },
     ],
   },
   storm: {

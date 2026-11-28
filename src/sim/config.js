@@ -6,6 +6,13 @@ export const ARENA = { radius: 36, spawnRadius: 41 };
 
 export const TIMING = { firstBuild: 14, intermission: 10, hurry: 4 };
 
+// Picking an upgrade. The game stops while the team votes.
+export const CHOICE = {
+  offers: 3, // how many upgrades to choose from
+  time: 30, // seconds to vote before the game picks for you
+  grace: 0.7, // nobody can lock in a vote before this, so a held button does not choose by accident
+};
+
 export const UNICORN = {
   radius: 1.3,
   maxHp: 100,
@@ -47,6 +54,32 @@ export const PLAYER = {
   jumpDodge: 0.55, // higher than this, arrows and warg bites pass underneath
 };
 
+// What makes each animal different: a power to use, on its own button, and something it is
+// always good at. `cooldown` is how many seconds a power takes to come back. `short` is the
+// power in a few words, for the title screen.
+export const POWERS = {
+  bunny: {
+    name: 'Thump', short: 'stuns the orcs all around.', text: 'Leaps high and lands with a thump. Every orc close by is stunned.',
+    trait: 'Jumps higher than anyone.', jump: 1.25,
+    cooldown: 12, leap: 10.5, radius: 5.5, stun: 2.2, damage: 2, knock: 7,
+  },
+  kitten: {
+    name: 'Yarn Ball', short: 'tangles a whole line of orcs.', text: 'Rolls a ball of yarn. Every orc in its way gets tangled up.',
+    trait: 'Shakes off being dizzy twice as fast.', dizzy: 0.5,
+    cooldown: 10, speed: 16, life: 1.5, radius: 0.75, stun: 2.6, damage: 2,
+  },
+  bear: {
+    name: 'Big Swipe', short: 'sends orcs flying.', text: 'A mighty swipe that sends the orcs in front flying.',
+    trait: 'Has half again as much health.', hp: 1.5,
+    cooldown: 10, reach: 4.4, cone: 0.95, damage: 9, knock: 13, stun: 0.8,
+  },
+  fox: {
+    name: 'Decoy', short: 'fools orcs with a fake fox.', text: 'Leaves a fake fox behind. Orcs close by go for it and not the unicorn.',
+    trait: 'Sniffs out beans from twice as far.', magnet: 2,
+    cooldown: 16, life: 6, lure: 11, hp: 30,
+  },
+};
+
 export const PUFF = {
   speed: 34,
   life: 1.0,
@@ -60,12 +93,23 @@ export const PUFF = {
 export const ORCS = {
   grunt: { name: 'Grunt', hp: 8, speed: 2.3, radius: 0.55, hit: 4, hitEvery: 1.2, bonk: 8, beans: 2, score: 10, scale: 1.0 },
   runner: { name: 'Sneak', hp: 4, speed: 4.5, radius: 0.42, hit: 2, hitEvery: 0.8, bonk: 5, beans: 1, score: 15, scale: 0.75 },
-  brute: { name: 'Brute', hp: 46, speed: 1.45, radius: 1.0, hit: 10, hitEvery: 1.6, bonk: 18, beans: 8, score: 60, scale: 1.6 },
-  chief: { name: 'Chief Grumblegut', hp: 460, speed: 1.05, radius: 1.5, hit: 12, hitEvery: 1.8, bonk: 25, beans: 0, score: 500, scale: 2.2, boss: true },
-  // Wargs hunt any player they can smell. Archers stop and shoot from far off. Mages cast spells.
-  warg: { name: 'Warg', hp: 7, speed: 5.0, radius: 0.6, hit: 3, hitEvery: 1.0, bonk: 9, beans: 2, score: 20, scale: 1.0, sniff: 13, patience: 9, rest: 7, low: true },
+  // Brutes and the chief are too big to bother with walking around a wall. They smash through.
+  brute: { name: 'Brute', hp: 46, speed: 1.45, radius: 1.0, hit: 10, hitEvery: 1.6, bonk: 18, beans: 8, score: 60, scale: 1.6, smashes: true },
+  chief: { name: 'Chief Grumblegut', hp: 460, speed: 1.05, radius: 1.5, hit: 12, hitEvery: 1.8, bonk: 25, beans: 0, score: 500, scale: 2.2, boss: true, smashes: true },
+  // A warg is a wolf with an orc on its back. It hunts any player it can smell. When the wolf
+  // has had enough fluff it runs off, and its rider falls off and fights on foot.
+  warg: { name: 'Warg Rider', hp: 6, speed: 5.0, radius: 0.6, hit: 3, hitEvery: 1.0, bonk: 9, beans: 0, score: 10, scale: 1.0, sniff: 13, patience: 9, rest: 7, low: true, rider: 'grunt' },
+  // Archers stop and shoot from far off. Mages cast spells. Necromancers hang back and call up bats.
   archer: { name: 'Archer', hp: 6, speed: 2.1, radius: 0.5, hit: 2, hitEvery: 2.4, bonk: 5, beans: 2, score: 20, scale: 0.95, shoots: true },
   mage: { name: 'Mage', hp: 16, speed: 1.6, radius: 0.55, hit: 3, hitEvery: 1.6, bonk: 6, beans: 6, score: 80, scale: 1.1, casts: true },
+  necro: { name: 'Necromancer', hp: 14, speed: 1.6, radius: 0.55, hit: 3, hitEvery: 1.6, bonk: 6, beans: 7, score: 90, scale: 1.1, summons: true },
+  // Bats fly over walls, barricades, and everything else, straight to the unicorn.
+  bat: { name: 'Bat', hp: 2, speed: 5.2, radius: 0.35, hit: 1, hitEvery: 1.1, bonk: 0, beans: 0, score: 2, scale: 0.6, flies: true },
+};
+
+export const RIDER = {
+  hp: 0.6, // a rider who has lost his wolf has this share of a grunt's health
+  stun: 1.5, // and sits on the ground this long first
 };
 
 export const ARROW = {
@@ -91,7 +135,43 @@ export const MAGE = {
   maxFogs: 4,
 };
 
-export const DRAGON_ORDER = ['ember', 'frost', 'boom', 'cyborg'];
+export const NECRO = {
+  firstCast: 3,
+  castEvery: 8,
+  castTime: 1.0,
+  bats: 3, // bats in each swarm
+  maxBats: 6, // one necromancer keeps no more than this many in the air
+  standoff: 15, // it stops this far from the unicorn, and never comes closer
+};
+
+// Orcs do not just run at the unicorn. They gather into squads at the edge of the clearing,
+// form up, and march in together. Some squads swing around to come at the unicorn from the side.
+export const FORMATION = {
+  rally: 31, // squads form up this far from the middle
+  stormRally: 6, // in a raid, this far out from the fort's gate
+  size: { foot: 7, sneak: 5, pack: 4 }, // the most orcs in one squad of each kind
+  join: 6, // a squad takes in new orcs for this many seconds
+  muster: 11, // and waits no longer than this for them all to find their places
+  wait: 3.5, // it sets off sooner when nobody else is due within this many seconds
+  catchUp: 1.5, // an orc that is well out of its place runs this much faster to get back
+  patience: 50, // a squad that has marched this long without getting there gives up and charges
+  gap: 1.5, // room between orcs in a formation
+  charge: 11, // this close to the unicorn, the squad breaks ranks and charges
+  flank: [0.75, 1.25], // how far round a flanking squad swings, as an angle
+  sneakFlank: [1.5, 2.3], // sneaks swing much wider, and come in from behind
+  flankRing: 19, // how far from the middle a flanking squad turns in
+  hustle: 1.3, // slow orcs step out this much faster to keep up with a squad
+  straggler: 9, // an orc this far behind its place is left to make its own way
+  shapes: ['wedge', 'line', 'column'],
+  // Which kind of squad each orc joins. The chief and the bats go their own way.
+  kinds: { grunt: 'foot', brute: 'foot', archer: 'foot', mage: 'foot', necro: 'foot', runner: 'sneak', warg: 'pack' },
+  // Who stands where in a squad on foot: brutes in front, spell casters at the back.
+  rank: { brute: 0, grunt: 1, archer: 2, mage: 3, necro: 3 },
+};
+
+export const DRAGON_ORDER = ['ember', 'frost', 'boom', 'cyborg', 'mother'];
+// Every game starts with these. The rest are unlocked by picking upgrades: see UPGRADES.
+export const START_DRAGONS = ['ember'];
 
 // Each list is indexed by tower level: 0, 1, 2.
 export const DRAGONS = {
@@ -134,6 +214,80 @@ export const DRAGONS = {
     width: 0.55, // half the width of the beam
     steady: true, // cannot be hexed or scared
   },
+  // The mother dragon does not fight. She hatches babies, and they do.
+  mother: {
+    name: 'Mother Dragon',
+    blurb: 'Hatches baby dragons that run out and nip the orcs. An orc can bonk a baby.',
+    cost: [35, 40, 60],
+    range: [13, 14.5, 16], // how far from her the babies will chase an orc
+    damage: [1.5, 2, 2.6], // one nip from a baby
+    cooldown: [7, 6, 5], // seconds between hatchings
+    brood: [2, 3, 4], // how many babies she keeps at once
+    babyHp: [10, 14, 18],
+    hatches: true,
+  },
+};
+
+export const BABY = {
+  speed: 6.2,
+  radius: 0.3,
+  nipEvery: 0.7,
+  reach: 0.35, // how close a baby gets before it nips, and how close an orc must be to bonk it
+  orcRest: 1.1, // an orc that has just bonked a baby waits this long before the next bonk
+};
+
+// Wooden barricades, which players build once they have the upgrade. They are short, low walls.
+// Orcs walk around them. Brutes smash them, and so does any orc that cannot find a way around.
+export const BARRICADE = {
+  name: 'Barricade',
+  blurb: 'A wooden wall across the way. Orcs walk around it, or stop to smash it.',
+  cost: 10,
+  length: 4.4,
+  radius: 0.45,
+  height: 1.0,
+  hp: 24,
+  spikedHp: 40,
+  prick: 3, // what a spiked barricade does to an orc that hits it
+  max: 8,
+};
+
+// The upgrades. After every wave, and every time a part of the fort falls, the team picks one
+// from a few that are on offer. `needs` lists upgrades that must be picked first.
+// `kind` groups them: a new dragon, a new trick for a dragon, or something else.
+export const UPGRADES = {
+  frost: { name: 'Frost Dragon', kind: 'dragon', text: 'A new dragon to hatch. It chills and slows every orc nearby.' },
+  boom: { name: 'Boom Dragon', kind: 'dragon', text: 'A new dragon to hatch. It lobs bombs that blast a crowd.' },
+  mother: { name: 'Mother Dragon', kind: 'dragon', text: 'A new dragon to hatch. Her babies run out and nip the orcs.' },
+  cyborg: { name: 'Cyborg Dragon', kind: 'dragon', needs: ['boom'], text: 'A new dragon to hatch. Its laser goes through a whole line of orcs.' },
+  wildfire: { name: 'Wildfire', kind: 'trick', text: 'Ember Dragons set orcs alight. The fire keeps burning for a few seconds.' },
+  deepfreeze: { name: 'Deep Freeze', kind: 'trick', needs: ['frost'], text: 'Every fourth breath from a Frost Dragon freezes orcs solid for a moment.' },
+  cluster: { name: 'Cluster Bombs', kind: 'trick', needs: ['boom'], text: 'Each bomb from a Boom Dragon throws out three little bombs where it lands.' },
+  overcharge: { name: 'Overcharge', kind: 'trick', needs: ['cyborg'], text: 'Cyborg lasers are twice as wide and hit harder.' },
+  brood: { name: 'Big Brood', kind: 'trick', needs: ['mother'], text: 'Mother Dragons keep two more babies, and hatch them sooner.' },
+  barricade: { name: 'Barricades', kind: 'build', text: 'Build wooden barricades for 10 beans each. Orcs have to walk around them, or stop and smash them.' },
+  spikes: { name: 'Spiked Barricades', kind: 'build', needs: ['barricade'], text: 'Barricades are much tougher, and they prick any orc that hits them.' },
+  heavy: { name: 'Heavy Fluff', kind: 'team', text: 'Your fluff hits half again as hard.' },
+  sticky: { name: 'Sticky Fluff', kind: 'team', needs: ['heavy'], text: 'Fluff sticks. Any orc you hit is slowed for a moment.' },
+  wind: { name: 'Second Wind', kind: 'team', text: 'Your animal powers come back much sooner.' },
+  magnet: { name: 'Bean Magnet', kind: 'team', text: 'Beans fly to you from twice as far, and every pile has one more bean in it.' },
+  horn: { name: 'Storm Horn', kind: 'unicorn', text: "The unicorn's lightning strikes more often, and jumps to five orcs." },
+  hide: { name: 'Thick Hide', kind: 'unicorn', text: 'The unicorn has half again as much health, and gets a good rest right now.' },
+};
+export const UPGRADE_ORDER = Object.keys(UPGRADES);
+
+// The numbers behind the upgrades.
+export const TRICKS = {
+  wildfire: { time: 3, share: 0.2 }, // each second, the fire does this share of the fireball's damage
+  deepfreeze: { every: 4, stun: 1.2, bossStun: 0.4 },
+  cluster: { count: 3, damage: 0.4, splash: 0.6, spread: 1.0, flight: 0.45 },
+  overcharge: { width: 2, damage: 1.25 },
+  brood: { more: 2, sooner: 0.7 },
+  heavy: { damage: 1.5 },
+  sticky: { slow: 0.65, time: 1.5 },
+  wind: { cooldown: 0.6 },
+  magnet: { reach: 2, beans: 1 },
+  horn: { cooldown: 2.4, damage: [6, 5, 4, 3, 3] },
+  hide: { hp: 1.5, heal: 50 },
 };
 
 export const TOWER = { radius: 0.9, spacing: 4.5, max: 16, reach: 4.2, keepOut: 5.5, snap: 2.1 };
@@ -176,6 +330,13 @@ export const WAVES = [
     { type: 'warg', count: 4, at: 8, every: 2.0, gate: 0 },
     { type: 'brute', count: 2, at: 12, every: 6, gate: 0 },
   ] },
+  { gates: 2, groups: [
+    { type: 'grunt', count: 15, at: 0, every: 1.2, gate: 0 },
+    { type: 'necro', count: 1, at: 3, every: 1, gate: 0 },
+    { type: 'archer', count: 5, at: 6, every: 1.8, gate: 1 },
+    { type: 'brute', count: 3, at: 8, every: 6, gate: 1 },
+    { type: 'runner', count: 8, at: 11, every: 0.8, gate: 0 },
+  ] },
   { gates: 3, groups: [
     { type: 'grunt', count: 17, at: 0, every: 1.05, gate: 0 },
     { type: 'brute', count: 4, at: 5, every: 6, gate: 1 },
@@ -190,10 +351,20 @@ export const WAVES = [
     { type: 'brute', count: 5, at: 6, every: 5, gate: 2 },
     { type: 'archer', count: 6, at: 9, every: 1.6, gate: 2 },
   ] },
+  { gates: 3, groups: [
+    { type: 'grunt', count: 20, at: 0, every: 0.9, gate: 0 },
+    { type: 'necro', count: 2, at: 2, every: 8, gate: 0 },
+    { type: 'mage', count: 1, at: 5, every: 1, gate: 1 },
+    { type: 'warg', count: 7, at: 6, every: 1.4, gate: 1 },
+    { type: 'brute', count: 5, at: 8, every: 5, gate: 2 },
+    { type: 'archer', count: 6, at: 10, every: 1.6, gate: 2 },
+    { type: 'runner', count: 10, at: 13, every: 0.7, gate: 1 },
+  ] },
   { gates: 4, groups: [
     { type: 'grunt', count: 20, at: 0, every: 0.95, gate: 0 },
     { type: 'chief', count: 1, at: 10, every: 1, gate: 1 },
     { type: 'mage', count: 2, at: 3, every: 10, gate: 1 },
+    { type: 'necro', count: 1, at: 5, every: 1, gate: 3 },
     { type: 'runner', count: 12, at: 6, every: 0.75, gate: 2 },
     { type: 'warg', count: 6, at: 9, every: 1.5, gate: 2 },
     { type: 'brute', count: 5, at: 14, every: 6, gate: 3 },
@@ -209,6 +380,10 @@ export const WALL = {
   length: [7.5, 10.5],
   radius: 0.55, // half as thick as the wall is
   height: 0.8,
+  hp: 30, // what it takes for a brute to smash a hole in one
+  hole: 1.0, // a hole is this much wider than the orc that made it, on each side
+  stub: 1.5, // a piece of wall shorter than this falls down with the hole
+  stuck: 2.5, // an orc that has been held up at a wall for this long starts to smash it
   ring: [12.5, 26], // how far from the middle a wall can be
   apart: 5.5, // walls keep at least this far from each other, so that a brute fits between
   clear: 4.2, // stones and stumps keep this far from a wall
@@ -217,7 +392,7 @@ export const WALL = {
 // The two ways to play. The story for each lives in src/story.js.
 export const MODE_ORDER = ['guard', 'storm'];
 export const MODES = {
-  guard: { name: 'Guard the Unicorn', goal: 'Protect the unicorn from eight waves of orcs.' },
+  guard: { name: 'Guard the Unicorn', goal: 'Protect the unicorn from ten waves of orcs.' },
   storm: { name: 'Storm the Fortress', goal: 'Knock down the orc keep. Keep the unicorn safe while you do.' },
 };
 
@@ -228,7 +403,7 @@ export const FORT = {
   keep: { name: 'Keep', x: 0, z: -28.5, radius: 3.2, hp: 450, scale: 3.2, score: 1000, beans: 0 },
   gate: { name: 'Gate', radius: 1.9, hp: 200, scale: 1.7, score: 300, beans: 20 },
   watch: {
-    name: 'Watchtower', radius: 1.25, hp: 80, scale: 2.4, score: 150, beans: 12,
+    name: 'Watchtower', radius: 1.25, hp: 60, scale: 2.4, score: 150, beans: 12,
     spots: [[-8, -16.5], [8, -16.5], [-17.5, -21], [17.5, -21]],
     range: 15, // the archer on top shoots at players this close
     every: 2.8,
@@ -239,7 +414,7 @@ export const FORT = {
   fence: { ring: 8.6, from: 0.22, to: 2.62, steps: 6, radius: 0.6, height: 99 },
   keepOut: 15, // nothing else stands this close to the gate
   firstParty: 6, // seconds after the horn
-  partyEvery: 26,
+  partyEvery: 30,
   // War parties, in the same form as waves. After the last one, it repeats, and the orcs keep getting tougher.
   parties: [
     [{ type: 'grunt', count: 4, at: 0, every: 1.6 }],
@@ -249,7 +424,9 @@ export const FORT = {
     [{ type: 'brute', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 6, at: 2, every: 1.3 }, { type: 'warg', count: 2, at: 6, every: 2.0 }],
     [{ type: 'mage', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'runner', count: 4, at: 5, every: 0.8 }],
     [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'archer', count: 3, at: 2, every: 1.8 }, { type: 'grunt', count: 6, at: 3, every: 1.2 }, { type: 'warg', count: 3, at: 7, every: 1.6 }],
+    [{ type: 'necro', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'archer', count: 3, at: 4, every: 1.8 }],
     [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'mage', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'runner', count: 5, at: 5, every: 0.8 }, { type: 'archer', count: 2, at: 8, every: 1.8 }],
+    [{ type: 'brute', count: 3, at: 0, every: 4 }, { type: 'necro', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'warg', count: 4, at: 5, every: 1.5 }, { type: 'archer', count: 3, at: 8, every: 1.8 }],
   ],
   // When the keep is half knocked down, the chief comes out with a guard. He has not had
   // eight waves to work himself up, so he is not as tough as usual.
@@ -305,6 +482,9 @@ export const PLACES = {
 
 export const ANIMALS = ['bunny', 'kitten', 'bear', 'fox'];
 export const ANIMAL_NAMES = { bunny: 'Bunny', kitten: 'Kitten', bear: 'Bear Cub', fox: 'Fox Kit' };
+
+// What a player can build: a dragon, or a barricade. Used by the HUD and the renderer to name things.
+export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : DRAGONS[type].name);
 
 // Scarf colors, one per player seat. The first is the lime accent.
 export const PLAYER_COLORS = ['#32CD32', '#3FA9F5', '#FFC83D', '#C77DFF'];

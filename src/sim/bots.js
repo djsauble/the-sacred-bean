@@ -1,11 +1,17 @@
 // Simple computer players. They are used by tests, the balance tool, and the
 // demo that plays behind the title screen. They press the same buttons a person would.
 
-import { TAU, ARENA, DRAGONS, DRAGON_ORDER, TOWER, PUFF, PLAYER } from './config.js';
+import { TAU, ARENA, DRAGONS, TOWER, PUFF, PLAYER } from './config.js';
 import { wrapAngle, yawTo, wallDist, gateSpot } from './game.js';
 import { makeRng } from './rng.js';
 
-const BUILD_ORDER = ['ember', 'frost', 'ember', 'boom', 'cyborg', 'frost', 'boom', 'ember', 'cyborg', 'boom', 'frost', 'ember'];
+const BUILD_ORDER = ['ember', 'frost', 'ember', 'boom', 'cyborg', 'mother', 'frost', 'boom', 'ember', 'cyborg', 'boom', 'frost', 'mother', 'ember'];
+
+// Which upgrade a bot votes for: the first of these that is on offer.
+const WISHES = [
+  'frost', 'boom', 'heavy', 'cyborg', 'wildfire', 'horn', 'mother', 'deepfreeze', 'cluster', 'hide',
+  'magnet', 'overcharge', 'brood', 'sticky', 'wind', 'barricade', 'spikes',
+];
 
 function buildSpots() {
   const spots = [];
@@ -22,7 +28,7 @@ function buildSpots() {
 const SPOTS = buildSpots();
 
 export function makeBot() {
-  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false };
+  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false, voteTick: 0 };
 }
 
 function spotFree(game, s) {
@@ -41,7 +47,10 @@ function nextBuild(game) {
     ? SPOTS.find((s) => spotFree(game, s)) : null;
   const upgradable = towers.filter((t) => t.level < 2)
     .sort((a, b) => DRAGONS[a.type].cost[a.level + 1] - DRAGONS[b.type].cost[b.level + 1])[0];
-  const type = BUILD_ORDER[towers.length % BUILD_ORDER.length];
+  // Only the dragons the team has unlocked.
+  const can = game.buildList();
+  const order = BUILD_ORDER.filter((t) => can.includes(t));
+  const type = order[towers.length % order.length];
   const placeCost = DRAGONS[type].cost[0];
   const wantPlace = spot && (towers.length < 4 || !upgradable || placeCost <= DRAGONS[upgradable.type].cost[upgradable.level + 1]);
   if (wantPlace) return game.bank >= placeCost ? { kind: 'place', x: spot.x, z: spot.z, type } : null;
@@ -67,8 +76,24 @@ function siegeTarget(game, p) {
 
 export function botInput(game, index, mem, dt = 1 / 60) {
   const p = game.players[index];
-  const inp = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false };
-  if (!p || p.dizzy > 0 || game.over) return inp;
+  const inp = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, power: false };
+  if (!p || game.over) return inp;
+
+  // Voting on an upgrade: tap to move the marker to the best one on offer, then tap throw.
+  const c = game.choice;
+  if (c) {
+    if (c.locked[index]) return inp;
+    let want = 0, rank = Infinity;
+    c.options.forEach((id, i) => {
+      const r = WISHES.indexOf(id);
+      if (r >= 0 && r < rank) { rank = r; want = i; }
+    });
+    const tap = mem.voteTick++ % 2 === 0;
+    if (c.picks[index] !== want) inp.turn = tap ? 1 : 0;
+    else inp.fire = tap;
+    return inp;
+  }
+  if (p.dizzy > 0) return inp;
 
   // Hop over an arrow that is about to land.
   for (const a of game.arrows) {
@@ -87,7 +112,8 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     const d = Math.hypot(dx, dz);
     if (d < stop) return d;
     const err = face(yawTo(dx, dz));
-    if (err < 0.7) inp.move = Math.min(1, d / 1.5 + 0.35);
+    // Close in, turn first and then walk, or the bot circles the spot for ever.
+    if (err < (d < 1.5 ? 0.25 : 0.7)) inp.move = Math.min(1, d / 1.5 + 0.35);
     return d;
   };
 
@@ -100,6 +126,19 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     const atWall = inp.move > 0.3 && p.y === 0 && game.walls.some((w) => w.h < 2 && wallDist(w, ahead.x, ahead.z) < w.r + 0.25);
     if (atWall && !mem.hop) inp.jump = true;
     mem.hop = atWall;
+    // Use this animal's power when it would do some good.
+    if (p.powerCd <= 0 && game.phase === 'wave') {
+      let close = 0, atHome = 0;
+      for (const o of game.orcs) {
+        if (o.def.flies) continue;
+        if (Math.hypot(o.x - p.x, o.z - p.z) < 4.2) close++;
+        if (Math.hypot(o.x, o.z) < 12) atHome++;
+      }
+      const aim = p.aimTarget && !p.aimTarget.fort ? Math.hypot(p.aimTarget.x - p.x, p.aimTarget.z - p.z) : Infinity;
+      if (p.animal === 'bunny' || p.animal === 'bear') inp.power = close >= 2;
+      else if (p.animal === 'kitten') inp.power = aim > 2 && aim < 14;
+      else inp.power = atHome >= 3 || close >= 2;
+    }
     if (inp.move > 0.3 && moved < 0.01) mem.stuckT += dt; else mem.stuckT = Math.max(0, mem.stuckT - dt);
     if (mem.stuckT > 0.4) { mem.dodge = 0.6; mem.dodgeDir = -mem.dodgeDir; mem.stuckT = 0; }
     if (mem.dodge > 0) { mem.dodge -= dt; inp.strafe = mem.dodgeDir; }
@@ -119,7 +158,7 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     const out = Math.hypot(plan.x, plan.z) || 1;
     const sx = plan.x - (plan.x / out) * TOWER.reach;
     const sz = plan.z - (plan.z / out) * TOWER.reach;
-    if (plan.kind === 'place' && DRAGON_ORDER[p.dragon] !== plan.type) {
+    if (plan.kind === 'place' && p.pick !== plan.type) {
       mem.swapTick++;
       inp.swap = mem.swapTick % 2 === 0;
     }
@@ -208,14 +247,14 @@ export function runBots(game, { maxSeconds = 1500, dt = 1 / 60, onStep, idle = 0
   const mems = game.players.map(() => makeBot());
   const rng = makeRng(game.seed + 99);
   const nap = game.players.map(() => ({ until: 0, off: false }));
-  const none = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false };
+  const none = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, power: false };
   const steps = Math.ceil(maxSeconds / dt);
   for (let i = 0; i < steps && !game.over; i++) {
     const inputs = game.players.map((_, k) => {
       const n = nap[k];
       if (game.time >= n.until) { n.off = rng() < idle; n.until = game.time + rng.range(1.5, 3); }
       const inp = botInput(game, k, mems[k], dt);
-      return n.off ? none : inp;
+      return n.off && !game.choice ? none : inp; // even a daydreamer votes
     });
     game.step(dt, inputs);
     if (onStep) onStep(game);

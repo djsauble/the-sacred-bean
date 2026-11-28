@@ -326,6 +326,21 @@ export class GameAudio {
       case 'dispel': this.notes([68, 72, 75, 80, 84], 'sine', 0.16, 0.05, 0.2); break;
       case 'laser': this.tone({ type: 'sawtooth', from: 1900, to: 320, dur: 0.2, vol: 0.14 }); this.tone({ type: 'square', from: 2400, to: 900, dur: 0.12, vol: 0.06 }); break;
       case 'fortHurt': this.tone({ type: 'triangle', from: 150, to: 90, dur: 0.07, vol: 0.16 }); break;
+      case 'choice': this.notes([67, 72, 79], 'triangle', 0.2, 0.09, 0.22); break;
+      case 'unlock': this.notes([60, 67, 72, 76, 79, 84, 91], 'triangle', 0.22, 0.07, 0.24); this.hiss({ kind: 'highpass', from: 2500, to: 8000, dur: 0.6, vol: 0.08 }); break;
+      case 'thump': this.tone({ from: 160, to: 34, dur: 0.35, vol: 0.55 }); this.hiss({ kind: 'lowpass', from: 1500, to: 120, dur: 0.3, vol: 0.35 }); break;
+      case 'swipe': this.hiss({ from: 900, to: 4200, dur: 0.14, vol: 0.3, q: 2 }); this.tone({ type: 'sawtooth', from: 150, to: 70, dur: 0.22, vol: 0.25 }); break;
+      case 'yarn': this.tone({ type: 'triangle', from: 420, to: 880, dur: 0.18, vol: 0.16 }); this.tone({ type: 'triangle', from: 880, to: 520, dur: 0.3, vol: 0.1, delay: 0.16 }); break;
+      case 'tangle': this.notes([86, 82, 79], 'sine', 0.12, 0.04, 0.1); break;
+      case 'decoy': this.hiss({ kind: 'lowpass', from: 400, to: 2400, dur: 0.22, vol: 0.2 }); this.notes([76, 71, 79], 'triangle', 0.14, 0.06, 0.12); break;
+      case 'hatch': this.tone({ type: 'square', from: 1300, to: 900, dur: 0.04, vol: 0.1 }); this.notes([88, 93], 'sine', 0.14, 0.07, 0.12); break;
+      case 'nip': this.tone({ type: 'triangle', from: 900, to: 600, dur: 0.04, vol: 0.08 }); break;
+      case 'babyDown': this.notes([84, 79, 74], 'sine', 0.14, 0.07, 0.14); break;
+      case 'summon': this.tone({ type: 'sawtooth', from: 90, to: 220, dur: 0.8, vol: 0.16 }); this.hiss({ kind: 'highpass', from: 5000, to: 2500, dur: 0.7, vol: 0.12 }); this.notes([63, 66, 69], 'square', 0.07, 0.12, 0.2); break;
+      case 'dismount': this.tone({ type: 'sawtooth', from: 620, to: 280, dur: 0.28, vol: 0.12 }); this.tone({ from: 130, to: 60, dur: 0.12, vol: 0.25, delay: 0.2 }); break;
+      case 'wallDown': this.tone({ from: 130, to: 32, dur: 0.6, vol: 0.5 }); this.hiss({ kind: 'lowpass', from: 2400, to: 120, dur: 0.7, vol: 0.4 }); break;
+      case 'drum': this.tone({ from: 110, to: 60, dur: 0.16, vol: 0.3 }); this.tone({ from: 110, to: 60, dur: 0.16, vol: 0.3, delay: 0.22 }); this.tone({ from: 130, to: 60, dur: 0.22, vol: 0.34, delay: 0.44 }); break;
+      case 'warcry': this.tone({ type: 'sawtooth', from: 170, to: 260, dur: 0.3, vol: 0.14 }); this.tone({ type: 'sawtooth', from: 200, to: 120, dur: 0.4, vol: 0.14, delay: 0.25 }); break;
       case 'fortDown': this.tone({ from: 120, to: 28, dur: 0.9, vol: 0.5 }); this.hiss({ kind: 'lowpass', from: 2600, to: 100, dur: 1.1, vol: 0.45 }); this.notes([60, 55, 48], 'triangle', 0.14, 0.12, 0.3); break;
       default:
     }
@@ -341,12 +356,18 @@ export class GameAudio {
       jump: 'jump', land: 'land', sidekick: 'sidekick', arrow: 'arrow', arrowHit: 'arrowHit',
       castStart: 'cast', hex: 'hex', fog: 'fog', dispel: 'dispel',
       laser: 'laser', fortDown: 'fortDown', raidStart: 'horn', lastStand: 'roar',
+      choice: 'choice', choiceMove: 'swap', choiceLock: 'ready', upgrade: 'unlock',
+      thump: 'thump', swipe: 'swipe', tangle: 'tangle', decoy: 'decoy', decoyGone: 'puffHit', decoyHurt: 'puffHit',
+      hatch: 'hatch', nip: 'nip', babyDown: 'babyDown', babyHurt: 'playerHurt', summon: 'summon', dismount: 'dismount',
+      barricadeBuilt: 'build', wallHurt: 'fortHurt', wallDown: 'wallDown', march: 'drum', charge: 'warcry', powerFail: 'fail',
     };
     // A fort that is under dragon fire is hit many times a second. One thud in a while is plenty.
     const now = this.ctx ? this.ctx.currentTime : 0;
     for (const e of events) {
       if (map[e.type]) this.play(map[e.type]);
       else if (e.type === 'spawn' && e.orcType === 'warg') this.play('howl');
+      else if (e.type === 'power' && e.animal === 'kitten') this.play('yarn');
+      else if (e.type === 'power' && e.animal === 'bunny') this.play('jump');
       else if (e.type === 'fortHurt' && now - (this.lastPlayed.get('fortHurt') || 0) > 0.16) this.play('fortHurt');
     }
   }

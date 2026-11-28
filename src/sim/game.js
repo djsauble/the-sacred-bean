@@ -6,7 +6,8 @@
 
 import { makeRng } from './rng.js';
 import {
-  TAU, ARENA, TIMING, UNICORN, PLAYER, PUFF, ORCS, ARROW, MAGE, DRAGONS, DRAGON_ORDER, TOWER,
+  TAU, ARENA, TIMING, CHOICE, UNICORN, PLAYER, POWERS, PUFF, ORCS, RIDER, ARROW, MAGE, NECRO, FORMATION,
+  DRAGONS, DRAGON_ORDER, START_DRAGONS, BABY, BARRICADE, UPGRADES, UPGRADE_ORDER, TRICKS, TOWER,
   SIDEKICK, WAVES, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT,
 } from './config.js';
 
@@ -100,7 +101,7 @@ function makeWalls(rng, storm) {
     const cx = Math.sin(ang) * rad, cz = Math.cos(ang) * rad;
     const ux = Math.sin(turn), uz = Math.cos(turn);
     const w = {
-      kind: 'wall', r: WALL.radius, h: WALL.height, seed: rng.range(0, 100),
+      kind: 'wall', r: WALL.radius, h: WALL.height, hp: WALL.hp, maxHp: WALL.hp, seed: rng.range(0, 100),
       ax: cx - ux * half, az: cz - uz * half, bx: cx + ux * half, bz: cz + uz * half,
     };
     if (Math.max(Math.hypot(w.ax, w.az), Math.hypot(w.bx, w.bz)) > ARENA.radius - 5) continue;
@@ -170,7 +171,8 @@ function makeObstacles(rng, kinds, walls, storm) {
 }
 
 export class Game {
-  constructor({ players = [{}], difficulty = 'normal', seed = 12345, place = 'forest', mode = 'guard' } = {}) {
+  // `upgrades` lists upgrades the team has from the start. A normal game starts with none.
+  constructor({ players = [{}], difficulty = 'normal', seed = 12345, place = 'forest', mode = 'guard', upgrades = [] } = {}) {
     this.rng = makeRng(seed);
     this.seed = seed;
     this.place = PLACES[place] ? place : 'forest';
@@ -191,6 +193,12 @@ export class Game {
 
     this.bank = this.diff.startBeans;
     this.score = 0;
+    this.upgrades = []; // the upgrades the team has picked, in order
+    this.choice = null; // the vote on the next upgrade, while one is going on
+    this.pendingChoice = 0; // votes that are owed
+    this.wallsVersion = 0; // goes up whenever a wall or barricade changes, so the renderer can tell
+    this.squads = [];
+    this.squadSeq = { foot: 0, sneak: 0, pack: 0 };
 
     this.unicorn = {
       x: 0, z: 0, yaw: 0, hp: UNICORN.maxHp, maxHp: UNICORN.maxHp,
@@ -210,29 +218,38 @@ export class Game {
       const ang = (i / n) * TAU + Math.PI;
       const x = Math.sin(ang) * 6.5;
       const z = Math.cos(ang) * 6.5;
+      const animal = POWERS[p.animal] ? p.animal : ANIMALS[i % ANIMALS.length];
+      const maxHp = Math.round(PLAYER.maxHp * (POWERS[animal].hp || 1));
       return {
         index: i,
-        animal: p.animal || ANIMALS[i % ANIMALS.length],
+        animal,
         x, z, yaw: yawTo(x, z), // face away from the unicorn
         y: 0, vy: 0, jumpBuf: 0, prevJump: false, // y is the height of the feet above the ground
         vx: 0, vz: 0, kx: 0, kz: 0, turnVel: 0,
-        hp: PLAYER.maxHp, sinceHurt: 99, hurtFlash: 0, invuln: 0,
+        hp: maxHp, maxHp, sinceHurt: 99, hurtFlash: 0, invuln: 0,
         dizzy: 0, help: 0, helping: -1,
         fireCd: 0, throwAnim: 0, aimLock: false, aimTarget: null,
-        dragon: i % DRAGON_ORDER.length, prevSwap: false, prevBuild: false, buildHeld: false, preview: null,
+        pick: START_DRAGONS[0], // what the build button builds: a kind of dragon, or 'barricade'
+        prevSwap: false, prevBuild: false, buildHeld: false, preview: null,
+        powerCd: 0, prevPower: false, powerAnim: 0, thump: false,
+        voteFire: false, voteTurn: 0,
         walk: 0, speedNow: 0,
-        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, smashed: 0 },
+        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, smashed: 0, powers: 0 },
       };
     });
 
     this.orcs = [];
     this.towers = [];
     this.sidekicks = [];
+    this.babies = [];
     this.puffs = [];
     this.shots = [];
     this.arrows = [];
+    this.yarns = [];
+    this.decoys = [];
     this.fogs = [];
     this.beans = [];
+    for (const id of upgrades) this.applyUpgrade(id);
   }
 
   emit(type, data) {
@@ -266,9 +283,11 @@ export class Game {
   }
 
   // Advance the game by dt seconds. inputs[i] drives players[i]:
-  // { move, strafe, turn, fire, build, swap, jump }.
+  // { move, strafe, turn, fire, build, swap, jump, power }.
   step(dt, inputs = []) {
     if (this.over) return;
+    // Everything stands still while the team votes on an upgrade.
+    if (this.choice) { this.updateChoice(dt, inputs); return; }
     this.time += dt;
     this.updatePhase(dt, inputs);
     for (const p of this.players) p.helping = -1;
@@ -276,11 +295,15 @@ export class Game {
     this.updateUnicorn(dt);
     this.updateTowers(dt);
     this.updateSidekicks(dt);
+    this.updateSquads(dt);
     this.updateOrcs(dt);
+    this.updateBabies(dt);
     this.updateForts(dt);
     this.updatePuffs(dt);
     this.updateShots(dt);
     this.updateArrows(dt);
+    this.updateYarns(dt);
+    this.updateDecoys(dt);
     this.updateFogs(dt);
     this.updateBeans(dt);
     if (this.orcs.some((o) => o.hp <= 0)) this.orcs = this.orcs.filter((o) => o.hp > 0);
@@ -288,6 +311,105 @@ export class Game {
       this.unicorn.hp = 0;
       this.phase = 'lost';
       this.emit('lost', {});
+    }
+    if (this.pendingChoice > 0 && !this.over) {
+      this.pendingChoice--;
+      this.offerChoice();
+    }
+  }
+
+  // ------------------------------------------------------------- upgrades
+
+  has(id) {
+    return this.upgrades.includes(id);
+  }
+
+  // Everything a player can build right now, in the order the swap button steps through it.
+  buildList() {
+    const list = DRAGON_ORDER.filter((t) => START_DRAGONS.includes(t) || this.has(t));
+    if (this.has('barricade')) list.push('barricade');
+    return list;
+  }
+
+  // The upgrades that could be offered next: not picked yet, and with everything they need.
+  openUpgrades() {
+    return UPGRADE_ORDER.filter((id) => !this.has(id) && (UPGRADES[id].needs || []).every((n) => this.has(n)));
+  }
+
+  // Put a few upgrades to the vote. Returns false if there are none left.
+  offerChoice() {
+    const pool = this.openUpgrades();
+    if (!pool.length) return false;
+    const options = [];
+    const take = (id) => { options.push(id); pool.splice(pool.indexOf(id), 1); };
+    // While there is a new dragon to be had, one is always on offer.
+    const dragons = pool.filter((id) => UPGRADES[id].kind === 'dragon');
+    if (dragons.length) take(this.rng.pick(dragons));
+    while (options.length < CHOICE.offers && pool.length) take(this.rng.pick(pool));
+    options.sort((a, b) => UPGRADE_ORDER.indexOf(a) - UPGRADE_ORDER.indexOf(b));
+    const middle = Math.floor((options.length - 1) / 2);
+    this.choice = {
+      options, timer: CHOICE.time, age: 0,
+      picks: this.players.map(() => middle), // the card each player has their marker on
+      locked: this.players.map(() => false),
+    };
+    for (const p of this.players) { p.voteFire = true; p.voteTurn = 0; }
+    this.emit('choice', { options: options.slice() });
+    return true;
+  }
+
+  // Each player turns left or right to move their marker, and throws to lock in their vote.
+  updateChoice(dt, inputs) {
+    const c = this.choice;
+    c.age += dt;
+    c.timer -= dt;
+    const n = c.options.length;
+    for (const p of this.players) {
+      const inp = inputs[p.index] || {};
+      const lean = Math.abs(inp.turn || 0) >= Math.abs(inp.strafe || 0) ? inp.turn || 0 : inp.strafe || 0;
+      const turn = lean > 0.5 ? 1 : lean < -0.5 ? -1 : 0;
+      if (!c.locked[p.index]) {
+        if (turn && turn !== p.voteTurn) {
+          c.picks[p.index] = (c.picks[p.index] + turn + n) % n;
+          this.emit('choiceMove', { player: p.index });
+        }
+        if (inp.fire && !p.voteFire && c.age >= CHOICE.grace) {
+          c.locked[p.index] = true;
+          this.emit('choiceLock', { player: p.index });
+        }
+      }
+      p.voteTurn = turn;
+      p.voteFire = !!inp.fire;
+    }
+    if (c.locked.every(Boolean) || c.timer <= 0) this.resolveChoice();
+  }
+
+  // The upgrade with the most votes wins. A tie is settled by a coin toss.
+  resolveChoice() {
+    const c = this.choice;
+    const votes = c.options.map((_, i) => c.picks.filter((k) => k === i).length);
+    const most = Math.max(...votes);
+    const id = this.rng.pick(c.options.filter((_, i) => votes[i] === most));
+    this.choice = null;
+    this.applyUpgrade(id);
+    this.emit('upgrade', { id });
+  }
+
+  applyUpgrade(id) {
+    if (!UPGRADES[id] || this.has(id)) return;
+    this.upgrades.push(id);
+    const u = this.unicorn;
+    if (id === 'hide') {
+      u.maxHp = Math.round(UNICORN.maxHp * TRICKS.hide.hp);
+      u.hp = Math.min(u.maxHp, u.hp + TRICKS.hide.heal);
+    } else if (id === 'spikes') {
+      for (const w of this.walls) {
+        if (w.kind !== 'barricade') continue;
+        w.hp += BARRICADE.spikedHp - w.maxHp;
+        w.maxHp = BARRICADE.spikedHp;
+        w.spiked = true;
+      }
+      this.wallsVersion++;
     }
   }
 
@@ -339,6 +461,7 @@ export class Game {
         this.spawnQueue.push({
           t: this.waveClock + group.at + i * every,
           type: group.type,
+          gate: 0,
           x: gate.x + this.rng.range(-1.3, 1.3),
           z: gate.z + 2.6 + this.rng.range(0, 1.6),
         });
@@ -353,6 +476,7 @@ export class Game {
     this.wave = index;
     this.phase = 'wave';
     this.waveClock = 0;
+    this.squadSeq = { foot: 0, sneak: 0, pack: 0 };
     const base = this.rng.range(0, TAU);
     this.gates = [];
     for (let g = 0; g < wave.gates; g++) {
@@ -367,6 +491,7 @@ export class Game {
         queue.push({
           t: group.at + i * every,
           type: group.type,
+          gate: group.gate % this.gates.length,
           angle: this.gates[group.gate % this.gates.length] + this.rng.range(-0.32, 0.32),
         });
       }
@@ -378,7 +503,8 @@ export class Game {
   }
 
   // An orc comes out of the trees at `angle`, or appears at (x, z) if those are given.
-  spawnOrc({ type, angle, x, z }) {
+  // One that comes with a `gate` number joins a squad there. The rest make their own way.
+  spawnOrc({ type, angle, x, z, gate }) {
     const def = ORCS[type];
     const hpScale = this.diff.hp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : 1) : 1 + 0.1 * Math.max(0, this.wave));
     if (x == null) {
@@ -394,17 +520,162 @@ export class Game {
       stun: 0, slowT: 0, slow: 1, attackCd: 0, bonkCd: 0, roarCd: 6,
       attackAnim: 0, attacking: false, flash: 0, walk: this.rng.range(0, 6), age: 0,
       pass: null, // the wall this orc is walking around
+      touch: null, stuckT: 0, wantSp: 0, px: x, pz: z, // walls it has run into
+      squad: null, burn: 0, burnDps: 0, frozen: 0,
       hunt: 0, tired: 0, // wargs
       draw: 0, // archers
-      castCd: MAGE.firstCast, casting: 0, spell: 'fog', // mages
+      castCd: def.summons ? NECRO.firstCast : MAGE.firstCast, casting: 0, spell: 'fog', // mages and necromancers
+      master: 0, // bats: the necromancer that called them
     };
     this.orcs.push(orc);
+    if (gate != null) this.joinSquad(orc, gate);
     this.emit('spawn', { orcType: type, x, z });
     return orc;
   }
 
+  // ---------------------------------------------------------------- squads
+
+  // Put a new orc in a squad that is still forming up at its gate, or start a new one.
+  joinSquad(orc, gate) {
+    const kind = FORMATION.kinds[orc.type];
+    if (!kind) return;
+    let sq = this.squads.find((s) => s.state === 'muster' && s.age < FORMATION.join && s.kind === kind && s.gate === gate && s.members.length < FORMATION.size[kind]);
+    if (!sq) sq = this.makeSquad(kind, gate, orc);
+    sq.members.push(orc);
+    orc.squad = sq;
+    const rank = (o) => FORMATION.rank[o.type] ?? 1;
+    sq.members.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+  }
+
+  makeSquad(kind, gate, orc) {
+    const F = FORMATION;
+    // Where the squad forms up: just inside the trees, or just outside the fort's gate.
+    let x, z;
+    if (this.storm) {
+      const g = gateSpot();
+      x = g.x + this.rng.range(-2.5, 2.5);
+      z = g.z + F.stormRally;
+    } else {
+      const a = this.gates.length ? this.gates[gate % this.gates.length] : Math.atan2(orc.x, orc.z);
+      x = Math.sin(a) * F.rally;
+      z = Math.cos(a) * F.rally;
+    }
+    const seq = this.squadSeq[kind]++;
+    // The first squad on foot comes straight in. The ones after it swing left and right, so the
+    // unicorn is hit from three sides. Sneaks and wargs always come around the side.
+    const side = kind === 'foot' ? (this.wave < 1 && !this.storm ? 0 : [0, -1, 1][seq % 3]) : seq % 2 ? 1 : -1;
+    const sq = {
+      id: this.nextId++, kind, gate, state: 'muster', members: [], age: 0,
+      shape: kind === 'foot' ? F.shapes[seq % F.shapes.length] : kind === 'sneak' ? 'file' : 'pack',
+      x, z, yaw: 0, speedNow: 0, side,
+      def: { radius: 1.0, smashes: false }, pass: null, // so the squad can find its way like an orc does
+      pts: [],
+    };
+    this.clearSpot(sq);
+    if (side) {
+      const [lo, hi] = kind === 'sneak' ? F.sneakFlank : F.flank;
+      const a = Math.atan2(sq.x, sq.z) + side * this.rng.range(lo, hi);
+      const r = Math.min(F.flankRing, Math.hypot(sq.x, sq.z));
+      const turn = { x: Math.sin(a) * r, z: Math.cos(a) * r, def: sq.def };
+      this.clearSpot(turn);
+      sq.pts.push(turn);
+    }
+    sq.pts.push({ x: 0, z: 0 });
+    sq.yaw = yawTo(sq.pts[0].x - sq.x, sq.pts[0].z - sq.z);
+    this.squads.push(sq);
+    return sq;
+  }
+
+  // Nudge a spot out of anything solid, so a squad is never told to stand inside a stone.
+  clearSpot(s) {
+    for (const ob of this.obstacles) pushOut(s, ob.x, ob.z, ob.r + 1.6);
+    for (const w of this.walls) pushOutWall(s, w, w.r + 1.6);
+  }
+
+  // Where an orc stands in its squad: `i` is its place in the list, counted from the front.
+  slot(sq, i) {
+    const g = FORMATION.gap;
+    let right = 0, back = 0;
+    if (sq.shape === 'wedge') { // a V, with the first orc at the point
+      const row = Math.ceil(i / 2);
+      right = (i % 2 ? -1 : 1) * row * g * 0.8;
+      back = row * g;
+    } else if (sq.shape === 'line') { // ranks of four, side by side
+      right = ((i % 4) - 1.5) * g;
+      back = Math.floor(i / 4) * g;
+    } else if (sq.shape === 'column') { // two by two
+      right = ((i % 2) - 0.5) * g;
+      back = Math.floor(i / 2) * g;
+    } else if (sq.shape === 'file') { // one behind the other
+      back = i * g;
+    } else { // a pack, spread out side by side
+      right = (i - (sq.members.length - 1) / 2) * g * 1.6;
+    }
+    const fx = -Math.sin(sq.yaw), fz = -Math.cos(sq.yaw);
+    const rx = Math.cos(sq.yaw), rz = -Math.sin(sq.yaw);
+    return [sq.x + rx * right - fx * back, sq.z + rz * right - fz * back];
+  }
+
+  updateSquads(dt) {
+    const F = FORMATION;
+    for (const sq of this.squads) {
+      if (sq.members.some((o) => o.hp <= 0 || o.squad !== sq)) sq.members = sq.members.filter((o) => o.hp > 0 && o.squad === sq);
+      const n = sq.members.length;
+      if (!n) { sq.done = true; continue; }
+      sq.age += dt;
+      sq.def.smashes = sq.members.some((o) => o.def.smashes);
+      // How far the orcs are from their places: on the whole, and the one who is farthest.
+      let lag = 0, worst = 0;
+      sq.members.forEach((o, i) => {
+        const [sx, sz] = this.slot(sq, i);
+        const d = Math.hypot(sx - o.x, sz - o.z);
+        lag += d / n;
+        worst = Math.max(worst, d);
+      });
+      const goal = sq.pts[0];
+      if (sq.state === 'muster') {
+        sq.speedNow = 0;
+        const full = n >= F.size[sq.kind];
+        const due = this.spawnQueue.some((q) => q.gate === sq.gate && F.kinds[q.type] === sq.kind && q.t <= this.waveClock + F.wait);
+        // Set off when everyone who is coming has come, and has found their place.
+        if ((full || !due || sq.age > F.join) && (worst < 2.5 || sq.age > F.muster)) {
+          sq.state = 'march';
+          sq.age = 0;
+          this.emit('march', { x: sq.x, z: sq.z, kind: sq.kind, count: n, side: sq.side });
+        }
+        continue;
+      }
+      // The squad moves as fast as its slowest orc. Slow orcs step out to keep up. The squad
+      // slows down for stragglers, and stops behind a brute that is smashing a wall for it.
+      let speed = Infinity;
+      for (const o of sq.members) speed = Math.min(speed, o.def.speed * (o.def.speed < 1.9 ? F.hustle : 1));
+      const wait = sq.members[0].smashing ? 0 : Math.max(0.35, Math.min(1, 1 - (lag - 1.5) / 3));
+      const v = speed * this.diff.speed * wait;
+      sq.speedNow = v;
+      const [wx, wz] = this.route(sq, goal.x, goal.z);
+      const dx = wx - sq.x, dz = wz - sq.z;
+      const d = Math.hypot(dx, dz) || 1e-4;
+      const step = Math.min(d, v * dt);
+      sq.x += (dx / d) * step;
+      sq.z += (dz / d) * step;
+      if (d > 0.5) sq.yaw = turnToward(sq.yaw, yawTo(dx, dz), 1.2 * dt);
+      // The middle of a squad is only a spot on the ground. Walls do not stop it: each orc
+      // finds its own way around them.
+      for (const ob of this.obstacles) pushOut(sq, ob.x, ob.z, ob.r + 1.0);
+      if (sq.pts.length > 1 && Math.hypot(goal.x - sq.x, goal.z - sq.z) < 2.2) sq.pts.shift();
+      if (Math.hypot(sq.x, sq.z) < F.charge || sq.age > F.patience) {
+        // Close enough, or out of patience. Break ranks and charge.
+        for (const o of sq.members) o.squad = null;
+        sq.done = true;
+        this.emit('charge', { x: sq.x, z: sq.z, kind: sq.kind, count: n });
+      }
+    }
+    if (this.squads.some((s) => s.done)) this.squads = this.squads.filter((s) => !s.done);
+  }
+
   waveCleared() {
     const bonus = 12 + 4 * this.wave;
+    this.squads = [];
     this.bank += bonus;
     this.score += 100 * (this.wave + 1);
     for (const b of this.beans) b.homing = true;
@@ -416,6 +687,7 @@ export class Game {
     } else {
       this.phase = 'intermission';
       this.phaseTimer = TIMING.intermission;
+      this.pendingChoice++; // the team picks an upgrade before the next wave
     }
   }
 
@@ -428,6 +700,8 @@ export class Game {
     p.hurtFlash = Math.max(0, p.hurtFlash - dt * 2);
     p.sinceHurt += dt;
     p.jumpBuf = Math.max(0, p.jumpBuf - dt);
+    p.powerCd = Math.max(0, p.powerCd - dt);
+    p.powerAnim = Math.max(0, p.powerAnim - dt * 3);
 
     if (p.dizzy > 0) {
       let helper = null;
@@ -458,6 +732,7 @@ export class Game {
       p.speedNow = 0; p.turnVel = 0;
       p.aimLock = false; p.aimTarget = null; p.preview = null;
       p.buildHeld = false; p.prevBuild = false; p.prevSwap = false; p.prevJump = false; p.jumpBuf = 0;
+      p.prevPower = false; p.thump = false;
       return;
     }
 
@@ -488,13 +763,13 @@ export class Game {
     if (inp.jump && !p.prevJump) p.jumpBuf = 0.14;
     p.prevJump = !!inp.jump;
     if (p.jumpBuf > 0 && p.vy <= 0 && p.y <= this.groundAt(p) + 1e-6) {
-      p.vy = PLAYER.jumpSpeed;
+      p.vy = PLAYER.jumpSpeed * (POWERS[p.animal].jump || 1);
       p.jumpBuf = 0;
       this.emit('jump', { player: p.index, x: p.x, z: p.z });
     }
     this.fall(p, dt);
 
-    if (p.sinceHurt > PLAYER.regenDelay) p.hp = Math.min(PLAYER.maxHp, p.hp + PLAYER.regen * dt);
+    if (p.sinceHurt > PLAYER.regenDelay) p.hp = Math.min(p.maxHp, p.hp + PLAYER.regen * dt);
 
     const target = this.findAimTarget(p);
     p.aimLock = !!target;
@@ -503,10 +778,17 @@ export class Game {
       this.firePuff(p, target);
       p.fireCd = PUFF.interval;
     }
+    if (inp.power && !p.prevPower) {
+      if (p.powerCd <= 0) this.usePower(p, target);
+      else this.emit('powerFail', { player: p.index });
+    }
+    p.prevPower = !!inp.power;
 
+    const list = this.buildList();
+    if (!list.includes(p.pick)) p.pick = list[0];
     if (inp.swap && !p.prevSwap) {
-      p.dragon = (p.dragon + 1) % DRAGON_ORDER.length;
-      this.emit('swap', { player: p.index, dragon: DRAGON_ORDER[p.dragon] });
+      p.pick = list[(list.indexOf(p.pick) + 1) % list.length];
+      this.emit('swap', { player: p.index, dragon: p.pick });
     }
     p.prevSwap = !!inp.swap;
     p.preview = this.buildPreview(p);
@@ -530,14 +812,130 @@ export class Game {
   // Jumping and falling. Players can land on top of anything low enough to jump onto.
   fall(p, dt) {
     const g = this.groundAt(p);
-    if (p.y <= g && p.vy <= 0) { p.y = g; p.vy = 0; return; }
+    if (p.y <= g && p.vy <= 0) {
+      p.y = g; p.vy = 0;
+      if (p.thump) this.thump(p);
+      return;
+    }
     p.vy -= PLAYER.gravity * dt;
     p.y += p.vy * dt;
     if (p.y <= g && p.vy <= 0) {
       const hard = p.vy < -3;
       p.y = g; p.vy = 0;
-      if (hard) this.emit('land', { player: p.index, x: p.x, y: g, z: p.z });
+      if (p.thump) this.thump(p);
+      else if (hard) this.emit('land', { player: p.index, x: p.x, y: g, z: p.z });
     }
+  }
+
+  // ---------------------------------------------------------- animal powers
+
+  // Push an orc away from a spot. Big orcs barely budge.
+  shove(o, x, z, knock) {
+    const dx = o.x - x, dz = o.z - z;
+    const d = Math.hypot(dx, dz) || 1;
+    const weight = o.def.boss ? 0.25 : 1 / Math.max(1, o.def.scale);
+    o.kx += (dx / d) * knock * weight;
+    o.kz += (dz / d) * knock * weight;
+  }
+
+  usePower(p, target) {
+    const P = POWERS[p.animal];
+    p.powerCd = P.cooldown * (this.has('wind') ? TRICKS.wind.cooldown : 1);
+    p.powerAnim = 1;
+    p.stats.powers++;
+    this.emit('power', { player: p.index, animal: p.animal, x: p.x, z: p.z });
+    // Aim where the aim help points, or straight ahead.
+    let yaw = p.yaw;
+    if (target) yaw = yawTo(target.x - p.x, target.z - p.z);
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    if (p.animal === 'bunny') {
+      // A great leap. The thump comes when the bunny lands.
+      if (p.y <= this.groundAt(p) + 1e-6) p.vy = P.leap;
+      p.thump = true;
+    } else if (p.animal === 'kitten') {
+      this.yarns.push({
+        id: this.nextId++, owner: p.index, x: p.x + fx * 0.7, z: p.z + fz * 0.7,
+        vx: fx * P.speed, vz: fz * P.speed, life: P.life, hit: new Set(),
+      });
+    } else if (p.animal === 'bear') {
+      let count = 0;
+      const inReach = (o) => {
+        const dx = o.x - p.x, dz = o.z - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d > P.reach + o.def.radius) return false;
+        return d < 1.2 + o.def.radius || Math.abs(wrapAngle(yawTo(dx, dz) - yaw)) < P.cone;
+      };
+      for (const o of this.orcs) {
+        if (o.hp <= 0 || !inReach(o)) continue;
+        this.shove(o, p.x, p.z, P.knock);
+        o.stun = Math.max(o.stun, P.stun * (o.def.boss ? 0.4 : 1));
+        this.damageOrc(o, P.damage, p.index);
+        count++;
+      }
+      for (const f of this.forts) if (f.hp > 0 && f.open && inReach(f)) this.damageFort(f, P.damage, p.index);
+      this.emit('swipe', { player: p.index, x: p.x + fx * 1.6, z: p.z + fz * 1.6, yaw, count });
+    } else {
+      // One decoy for each fox. A new one takes the place of the old.
+      this.decoys = this.decoys.filter((d) => d.owner !== p.index);
+      this.decoys.push({ id: this.nextId++, owner: p.index, x: p.x, z: p.z, yaw: p.yaw, hp: P.hp, life: P.life, flash: 0 });
+      this.emit('decoy', { player: p.index, x: p.x, z: p.z });
+    }
+  }
+
+  // The bunny lands. Orcs close by are knocked back and see stars.
+  thump(p) {
+    const P = POWERS.bunny;
+    p.thump = false;
+    let count = 0;
+    for (const o of this.orcs) {
+      if (o.hp <= 0 || Math.hypot(o.x - p.x, o.z - p.z) > P.radius + o.def.radius) continue;
+      this.shove(o, p.x, p.z, P.knock);
+      o.stun = Math.max(o.stun, P.stun * (o.def.boss ? 0.4 : 1));
+      this.damageOrc(o, P.damage, p.index);
+      count++;
+    }
+    this.emit('thump', { player: p.index, x: p.x, y: p.y, z: p.z, radius: P.radius, count });
+  }
+
+  // A ball of yarn rolls in a straight line and tangles every orc it touches.
+  updateYarns(dt) {
+    const P = POWERS.kitten;
+    for (const y of this.yarns) {
+      y.x += y.vx * dt; y.z += y.vz * dt;
+      y.life -= dt;
+      if (y.life <= 0 || Math.hypot(y.x, y.z) > ARENA.radius + 2) { y.done = true; continue; }
+      for (const o of this.orcs) {
+        if (o.hp <= 0 || y.hit.has(o.id)) continue;
+        if (Math.hypot(o.x - y.x, o.z - y.z) > P.radius + o.def.radius) continue;
+        y.hit.add(o.id);
+        o.stun = Math.max(o.stun, P.stun * (o.def.boss ? 0.3 : 1));
+        this.damageOrc(o, P.damage, y.owner);
+        this.emit('tangle', { x: o.x, z: o.z, y: o.def.scale });
+      }
+    }
+    if (this.yarns.some((y) => y.done)) this.yarns = this.yarns.filter((y) => !y.done);
+  }
+
+  updateDecoys(dt) {
+    for (const d of this.decoys) {
+      d.life -= dt;
+      d.flash = Math.max(0, d.flash - dt);
+      if (d.life <= 0 || d.hp <= 0) {
+        d.done = true;
+        this.emit('decoyGone', { x: d.x, z: d.z });
+      }
+    }
+    if (this.decoys.some((d) => d.done)) this.decoys = this.decoys.filter((d) => !d.done);
+  }
+
+  // The decoy an orc at (x, z) would fall for, if any.
+  lure(x, z) {
+    let best = null, bd = POWERS.fox.lure;
+    for (const d of this.decoys) {
+      const dist = Math.hypot(d.x - x, d.z - z);
+      if (dist < bd) { bd = dist; best = d; }
+    }
+    return best;
   }
 
   collidePlayer(p) {
@@ -548,7 +946,7 @@ export class Game {
     for (const f of this.forts) if (f.hp > 0) pushOut(p, f.x, f.z, f.def.radius + r);
     for (const t of this.towers) pushOut(p, t.x, t.z, TOWER.radius + r);
     pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
-    for (const o of this.orcs) if (o.hp > 0) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
+    for (const o of this.orcs) if (o.hp > 0 && !o.def.flies) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
     const d = Math.hypot(p.x, p.z);
     const max = ARENA.radius - r;
     if (d > max) { p.x *= max / d; p.z *= max / d; }
@@ -617,7 +1015,8 @@ export class Game {
       const sidekick = near.level + 1 >= 2 && this.sidekicksOf(p) < SIDEKICK.perPlayer;
       return { mode: 'upgrade', tower: near, type: near.type, x: near.x, z: near.z, ok, reason: ok ? null : 'beans', cost, range: def.range[near.level + 1], sidekick };
     }
-    const type = DRAGON_ORDER[p.dragon];
+    const type = p.pick;
+    if (type === 'barricade') return this.barricadePreview(p, x, z);
     const def = DRAGONS[type];
     const cost = def.cost[0];
     const fromHome = Math.hypot(x, z);
@@ -633,6 +1032,25 @@ export class Game {
     return { mode: 'place', tower: null, type, x, z, ok: !reason, reason, cost, range: def.range[0] };
   }
 
+  // A barricade goes down across the way the player is facing, a little way in front.
+  barricadePreview(p, x, z) {
+    const B = BARRICADE;
+    const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+    const half = B.length / 2;
+    const ax = x - rx * half, az = z - rz * half, bx = x + rx * half, bz = z + rz * half;
+    const near = (cx, cz) => pointSeg(cx, cz, ax, az, bx, bz);
+    let reason = null;
+    if (this.walls.filter((w) => w.kind === 'barricade').length >= B.max) reason = 'many';
+    else if (Math.max(Math.hypot(ax, az), Math.hypot(bx, bz)) > ARENA.radius - 1.5) reason = 'edge';
+    else if (near(0, 0) < TOWER.keepOut) reason = 'unicorn';
+    else if (this.obstacles.some((o) => near(o.x, o.z) < o.r + B.radius + 0.3)) reason = 'blocked';
+    else if (this.walls.some((w) => segSeg(ax, az, bx, bz, w.ax, w.az, w.bx, w.bz) < w.r + B.radius)) reason = 'blocked';
+    else if (this.towers.some((t) => near(t.x, t.z) < TOWER.radius + B.radius + 0.3)) reason = 'blocked';
+    else if (this.forts.some((f) => f.hp > 0 && near(f.x, f.z) < f.def.radius + B.radius + 0.5)) reason = 'blocked';
+    else if (this.bank < B.cost) reason = 'beans';
+    return { mode: 'place', tower: null, type: 'barricade', x, z, ax, az, bx, bz, ok: !reason, reason, cost: B.cost, range: 0 };
+  }
+
   tryBuild(p) {
     const pv = p.preview;
     if (!pv) return;
@@ -642,11 +1060,21 @@ export class Game {
     }
     this.bank -= pv.cost;
     p.stats.built++;
-    if (pv.mode === 'upgrade' && pv.sidekick) {
+    if (pv.type === 'barricade' && pv.mode === 'place') {
+      const spiked = this.has('spikes');
+      const hp = spiked ? BARRICADE.spikedHp : BARRICADE.hp;
+      this.walls.push({
+        id: this.nextId++, kind: 'barricade', r: BARRICADE.radius, h: BARRICADE.height, hp, maxHp: hp, spiked,
+        seed: this.nextId, ax: pv.ax, az: pv.az, bx: pv.bx, bz: pv.bz, owner: p.index,
+      });
+      this.wallsVersion++;
+      this.emit('barricadeBuilt', { player: p.index, x: pv.x, z: pv.z });
+    } else if (pv.mode === 'upgrade' && pv.sidekick) {
       const t = pv.tower;
       this.towers = this.towers.filter((o) => o !== t);
+      // It keeps its number, so a mother dragon's babies still know her.
       this.sidekicks.push({
-        id: this.nextId++, type: t.type, owner: p.index, slot: this.sidekicksOf(p),
+        id: t.id, type: t.type, owner: p.index, slot: this.sidekicksOf(p),
         x: t.x, z: t.z, y: 2.2, aimYaw: t.aimYaw, cd: 0.6, fireAnim: 0, scared: 0, age: 0, speedNow: 0,
       });
       p.stats.sidekicks++;
@@ -693,7 +1121,7 @@ export class Game {
     this.emit('playerHurt', { player: p.index, x: p.x, z: p.z });
     if (p.hp <= 0) {
       p.hp = 0;
-      p.dizzy = PLAYER.dizzyTime;
+      p.dizzy = PLAYER.dizzyTime * (POWERS[p.animal].dizzy || 1);
       p.help = 0;
       p.stats.dizzies++;
       this.emit('dizzy', { player: p.index, x: p.x, z: p.z });
@@ -762,11 +1190,13 @@ export class Game {
       return;
     }
     if (nd < UNICORN.zapRange && u.zapCd <= 0) {
-      u.zapCd = UNICORN.zapCooldown;
+      const horn = this.has('horn');
+      const zapDamage = horn ? TRICKS.horn.damage : UNICORN.zapDamage;
+      u.zapCd = horn ? TRICKS.horn.cooldown : UNICORN.zapCooldown;
       u.zapAnim = 1;
       u.yaw = want;
       const targets = [near];
-      while (targets.length < UNICORN.zapDamage.length) {
+      while (targets.length < zapDamage.length) {
         const last = targets[targets.length - 1];
         let next = null, bd = UNICORN.zapChainRange;
         for (const o of this.orcs) {
@@ -778,7 +1208,7 @@ export class Game {
         targets.push(next);
       }
       const points = targets.map((o) => ({ x: o.x, z: o.z, y: o.def.scale * 1.0 }));
-      targets.forEach((o, i) => this.damageOrc(o, UNICORN.zapDamage[i], -1));
+      targets.forEach((o, i) => this.damageOrc(o, zapDamage[i], -1));
       this.emit('zap', { points });
     }
   }
@@ -821,8 +1251,16 @@ export class Game {
     else this.damageOrc(target, dmg, by);
   }
 
+  // Slow an orc down for a while. The chief shrugs off half of it.
+  chill(o, slow, time) {
+    const s = o.def.boss ? 0.5 + slow * 0.5 : slow;
+    o.slow = o.slowT > 0 ? Math.min(o.slow, s) : s;
+    o.slowT = Math.max(o.slowT, time);
+  }
+
   // One attack by a dragon at (x, z) whose mouth is `top` high. Towers and sidekicks share this.
-  dragonFire(type, L, x, z, top, best) {
+  // `src` is the tower or sidekick itself.
+  dragonFire(type, L, x, z, top, best, src) {
     const def = DRAGONS[type];
     if (type === 'ember') {
       this.shots.push({
@@ -832,28 +1270,37 @@ export class Game {
       this.emit('emberShot', { x, z });
     } else if (type === 'frost') {
       const range = def.range[L];
+      // Deep Freeze: every so often, a breath freezes orcs where they stand.
+      src.breaths = (src.breaths || 0) + 1;
+      const freeze = this.has('deepfreeze') && src.breaths % TRICKS.deepfreeze.every === 0;
       for (const o of this.orcs) {
         if (o.hp <= 0) continue;
         if (Math.hypot(o.x - x, o.z - z) > range + o.def.radius) continue;
-        o.slowT = def.slowTime;
-        o.slow = Math.min(o.slowT > 0 ? o.slow : 1, o.def.boss ? 0.5 + def.slow[L] * 0.5 : def.slow[L]);
+        this.chill(o, def.slow[L], def.slowTime);
+        if (freeze) {
+          o.frozen = o.def.boss ? TRICKS.deepfreeze.bossStun : TRICKS.deepfreeze.stun;
+          o.stun = Math.max(o.stun, o.frozen);
+        }
         this.damageOrc(o, def.damage[L], -1);
       }
-      this.emit('frostPulse', { x, z, range });
+      this.emit('frostPulse', { x, z, range, freeze });
     } else if (type === 'cyborg') {
       // A laser. It goes straight through everything in its way, out to the end of its range.
       const dx = best.x - x, dz = best.z - z;
       const d = Math.hypot(dx, dz) || 1;
       const ux = dx / d, uz = dz / d;
       const len = def.range[L] + 1;
+      const over = this.has('overcharge');
+      const width = def.width * (over ? TRICKS.overcharge.width : 1);
+      const damage = def.damage[L] * (over ? TRICKS.overcharge.damage : 1);
       const inBeam = (o) => {
         const along = (o.x - x) * ux + (o.z - z) * uz;
         if (along < 0 || along > len + o.def.radius) return false;
-        return Math.abs((o.x - x) * uz - (o.z - z) * ux) <= def.width + o.def.radius;
+        return Math.abs((o.x - x) * uz - (o.z - z) * ux) <= width + o.def.radius;
       };
-      for (const o of this.orcs) if (o.hp > 0 && inBeam(o)) this.damageOrc(o, def.damage[L], -1);
-      for (const f of this.forts) if (f.hp > 0 && f.open && inBeam(f)) this.damageFort(f, def.damage[L], -1);
-      this.emit('laser', { x, y: top, z, tx: x + ux * len, ty: Math.min(top, 1.1), tz: z + uz * len, level: L });
+      for (const o of this.orcs) if (o.hp > 0 && inBeam(o)) this.damageOrc(o, damage, -1);
+      for (const f of this.forts) if (f.hp > 0 && f.open && inBeam(f)) this.damageFort(f, damage, -1);
+      this.emit('laser', { x, y: top, z, tx: x + ux * len, ty: Math.min(top, 1.1), tz: z + uz * len, level: L, wide: over });
     } else {
       const fl = def.flight;
       this.shots.push({
@@ -877,11 +1324,95 @@ export class Game {
       const L = t.level;
       const best = this.dragonTarget(t.x, t.z, def, L);
       if (best) t.aimYaw = turnToward(t.aimYaw, yawTo(best.x - t.x, best.z - t.z), 6 * dt);
+      if (def.hatches) { this.tendBrood(t, L, 1.9); continue; }
       if (!best || t.scared > 0 || t.cd > 0) continue;
       t.cd = def.cooldown[L];
       t.fireAnim = 1;
-      this.dragonFire(t.type, L, t.x, t.z, 2.5 + L * 0.2, best);
+      this.dragonFire(t.type, L, t.x, t.z, 2.5 + L * 0.2, best, t);
     }
+  }
+
+  // ------------------------------------------------------- mother dragons
+
+  // A mother dragon, on her roost or flying as a sidekick, hatches a baby whenever she is short of one.
+  tendBrood(mom, L, y) {
+    const def = DRAGONS[mom.type];
+    const big = this.has('brood');
+    const want = def.brood[L] + (big ? TRICKS.brood.more : 0);
+    const every = def.cooldown[L] * (big ? TRICKS.brood.sooner : 1);
+    let mine = 0;
+    for (const b of this.babies) if (b.mom === mom.id) mine++;
+    if (mine >= want) { mom.cd = Math.max(mom.cd, every); return; } // the next egg takes its full time
+    if (mom.cd > 0 || mom.scared > 0) return;
+    mom.cd = every;
+    mom.fireAnim = 1;
+    const a = this.rng.range(0, TAU);
+    const hp = def.babyHp[L];
+    this.babies.push({
+      id: this.nextId++, mom: mom.id, x: mom.x + Math.sin(a) * 1.3, z: mom.z + Math.cos(a) * 1.3, y,
+      yaw: a + Math.PI, hp, maxHp: hp, damage: def.damage[L], range: def.range[L],
+      cd: 0.4, nipAnim: 0, flash: 0, walk: 0, speedNow: 0, age: 0, spot: a,
+    });
+    this.emit('hatch', { x: mom.x, z: mom.z });
+  }
+
+  // Babies run at the nearest orc that is not too far from their mother, and nip it.
+  updateBabies(dt) {
+    for (const b of this.babies) {
+      b.age += dt;
+      b.cd -= dt;
+      b.nipAnim = Math.max(0, b.nipAnim - dt * 4);
+      b.flash = Math.max(0, b.flash - dt);
+      b.y = Math.max(0, b.y - 6 * dt); // a new baby hops down from the nest
+      const mom = this.towers.find((t) => t.id === b.mom) || this.sidekicks.find((s) => s.id === b.mom);
+      const home = mom || b;
+      let prey = null, pd = Infinity;
+      for (const o of this.orcs) {
+        if (o.hp <= 0) continue;
+        if (Math.hypot(o.x - home.x, o.z - home.z) > b.range + o.def.radius) continue;
+        const d = Math.hypot(o.x - b.x, o.z - b.z);
+        if (d < pd && !this.fenceBetween(b.x, b.z, o.x, o.z)) { pd = d; prey = o; }
+      }
+      // With nothing to chase, a baby trots back to its own spot beside its mother.
+      let gx = home.x + Math.sin(b.spot) * 1.7, gz = home.z + Math.cos(b.spot) * 1.7, stop = 0.25;
+      if (prey) { gx = prey.x; gz = prey.z; stop = prey.def.radius + BABY.radius + BABY.reach * 0.6; }
+      const dx = gx - b.x, dz = gz - b.z;
+      const d = Math.hypot(dx, dz) || 1e-4;
+      if (d > stop) {
+        b.speedNow = Math.min(BABY.speed, (d - stop) * 6 + 0.5);
+        const step = Math.min(d - stop, b.speedNow * dt);
+        b.x += (dx / d) * step;
+        b.z += (dz / d) * step;
+        b.walk += step;
+        b.yaw = turnToward(b.yaw, yawTo(dx, dz), 12 * dt);
+      } else {
+        b.speedNow = 0;
+        if (prey) b.yaw = turnToward(b.yaw, yawTo(dx, dz), 12 * dt);
+      }
+      if (prey && d <= stop + 0.15 && b.cd <= 0) {
+        b.cd = BABY.nipEvery;
+        b.nipAnim = 1;
+        this.damageOrc(prey, b.damage, -1);
+        this.emit('nip', { x: prey.x, z: prey.z, y: prey.def.flies ? 1.6 : prey.def.scale * 0.5 });
+      }
+      const out = Math.hypot(b.x, b.z);
+      if (out > ARENA.radius - 0.5) { b.x *= (ARENA.radius - 0.5) / out; b.z *= (ARENA.radius - 0.5) / out; }
+    }
+    // An orc with a baby at its ankles takes a swing at it.
+    for (const b of this.babies) {
+      for (const o of this.orcs) {
+        if (o.hp <= 0 || o.stun > 0 || o.bonkCd > 0 || o.def.flies) continue;
+        if (Math.hypot(o.x - b.x, o.z - b.z) > o.def.radius + BABY.radius + BABY.reach) continue;
+        o.bonkCd = BABY.orcRest;
+        o.attackAnim = 1;
+        b.hp -= o.def.hit * this.diff.damage;
+        b.flash = 0.15;
+        if (b.hp <= 0) this.emit('babyDown', { x: b.x, z: b.z });
+        else this.emit('babyHurt', { x: b.x, z: b.z });
+        break;
+      }
+    }
+    if (this.babies.some((b) => b.hp <= 0)) this.babies = this.babies.filter((b) => b.hp > 0);
   }
 
   // ------------------------------------------------------------ sidekicks
@@ -913,6 +1444,11 @@ export class Game {
 
       // Attack what the player is aiming at, or else whatever is closest.
       const def = DRAGONS[s.type];
+      if (def.hatches) {
+        s.aimYaw = turnToward(s.aimYaw, p.yaw, 7 * dt);
+        this.tendBrood(s, L, s.y);
+        continue;
+      }
       let best = null;
       const aim = p.aimTarget;
       if (aim && aim.hp > 0) {
@@ -925,7 +1461,7 @@ export class Game {
       if (!best || s.scared > 0 || s.cd > 0) continue;
       s.cd = def.cooldown[L];
       s.fireAnim = 1;
-      this.dragonFire(s.type, L, s.x, s.z, s.y + 0.55, best);
+      this.dragonFire(s.type, L, s.x, s.z, s.y + 0.55, best, s);
     }
   }
 
@@ -940,7 +1476,13 @@ export class Game {
         const stepLen = s.speed * dt;
         if (d <= stepLen + 0.3) {
           s.done = true;
-          if (s.target && s.target.hp > 0) this.hit(s.target, s.damage, -1);
+          if (s.target && s.target.hp > 0) {
+            this.hit(s.target, s.damage, -1);
+            if (!s.target.fort && this.has('wildfire')) {
+              s.target.burn = TRICKS.wildfire.time;
+              s.target.burnDps = Math.max(s.target.burnDps, s.damage * TRICKS.wildfire.share);
+            }
+          }
           this.emit('emberHit', { x: s.tx, z: s.tz, y: s.ty });
         } else {
           s.x += (dx / d) * stepLen; s.z += (dz / d) * stepLen; s.y += (dy / d) * stepLen;
@@ -950,7 +1492,7 @@ export class Game {
         const f = Math.min(1, s.t / s.dur);
         s.x = s.sx + (s.tx - s.sx) * f;
         s.z = s.sz + (s.tz - s.sz) * f;
-        s.y = s.sy * (1 - f) + 0.2 * f + 4.5 * f * (1 - f);
+        s.y = s.sy * (1 - f) + 0.2 * f + (s.mini ? 1.6 : 4.5) * f * (1 - f);
         if (f >= 1) {
           s.done = true;
           for (const o of this.orcs) {
@@ -962,7 +1504,19 @@ export class Game {
             if (f.hp <= 0 || !f.open) continue;
             if (Math.hypot(f.x - s.tx, f.z - s.tz) < s.splash + f.def.radius) this.damageFort(f, s.damage, -1);
           }
-          this.emit('bombLand', { x: s.tx, z: s.tz, radius: s.splash });
+          this.emit('bombLand', { x: s.tx, z: s.tz, radius: s.splash, mini: !!s.mini });
+          if (this.has('cluster') && !s.mini) {
+            // Three little bombs hop out and land a moment later.
+            const C = TRICKS.cluster;
+            for (let i = 0; i < C.count; i++) {
+              const a = s.id + (i / C.count) * TAU;
+              this.shots.push({
+                id: this.nextId++, kind: 'bomb', mini: true, sx: s.tx, sz: s.tz, sy: 0.3,
+                tx: s.tx + Math.sin(a) * s.splash * C.spread, tz: s.tz + Math.cos(a) * s.splash * C.spread,
+                x: s.tx, z: s.tz, y: 0.3, t: 0, dur: C.flight, damage: s.damage * C.damage, splash: s.splash * C.splash, level: 0,
+              });
+            }
+          }
         }
       }
     }
@@ -971,23 +1525,39 @@ export class Game {
 
   // ----------------------------------------------------------------- orcs
 
-  damageOrc(o, dmg, by) {
+  // `quiet` is for slow harm like fire, which should not make the orc flash white the whole time.
+  damageOrc(o, dmg, by, quiet = false) {
     if (o.hp <= 0) return;
     o.hp -= dmg;
-    o.flash = 0.12;
+    if (!quiet) o.flash = 0.12;
     if (o.hp > 0) return;
     o.hp = 0;
     this.score += o.def.score;
     if (by >= 0 && this.players[by]) this.players[by].stats.kills++;
     if (o.def.beans > 0) {
-      this.beans.push({ id: this.nextId++, x: o.x, z: o.z, value: o.def.beans, age: 0, homing: false });
+      const value = o.def.beans + (this.has('magnet') ? TRICKS.magnet.beans : 0);
+      this.beans.push({ id: this.nextId++, x: o.x, z: o.z, value, age: 0, homing: false });
     }
-    this.emit('orcDied', { orcType: o.type, x: o.x, z: o.z, by, scale: o.def.scale });
+    this.emit('orcDied', { orcType: o.type, x: o.x, z: o.z, by, scale: o.def.scale, flies: !!o.def.flies });
+    if (o.def.rider) {
+      // The wolf runs off. Its rider lands in a heap, gets up, and fights on foot.
+      const r = this.spawnOrc({ type: o.def.rider, x: o.x, z: o.z });
+      r.hp = r.maxHp = Math.max(1, Math.round(r.maxHp * RIDER.hp));
+      r.stun = RIDER.stun;
+      r.yaw = o.yaw;
+      this.emit('dismount', { x: o.x, z: o.z });
+    }
     if (o.def.casts) {
       // A mage's spells end with the mage.
       let any = false;
       for (const f of this.fogs) if (f.owner === o.id && f.life - f.t > 1) { f.t = f.life - 1; any = true; }
       for (const t of this.towers) if (t.hexed > 0 && t.hexedBy === o.id) { t.hexed = 0; any = true; }
+      if (any) this.emit('dispel', { x: o.x, z: o.z });
+    }
+    if (o.def.summons) {
+      // And a necromancer's bats drop out of the air with him.
+      let any = false;
+      for (const b of this.orcs) if (b.master === o.id && b.hp > 0) { this.damageOrc(b, b.hp, by); any = true; }
       if (any) this.emit('dispel', { x: o.x, z: o.z });
     }
   }
@@ -1027,6 +1597,7 @@ export class Game {
       let wall = null, wd = Infinity;
       for (const w of this.walls) {
         if (o.pass && o.pass.wall === w) continue;
+        if (o.def.smashes && w.hp != null) continue; // a brute goes through, not around
         const d0 = wallDist(w, o.x, o.z);
         const near = segSeg(o.x, o.z, tx, tz, w.ax, w.az, w.bx, w.bz);
         // In the way: the path runs into the wall, and is not just leaving from beside it.
@@ -1072,8 +1643,24 @@ export class Game {
       o.bonkCd -= dt;
       o.attackAnim = Math.max(0, o.attackAnim - dt * 2.5);
       o.stun = Math.max(0, o.stun - dt);
+      o.frozen = Math.max(0, o.frozen - dt);
       o.slowT = Math.max(0, o.slowT - dt);
       if (o.slowT <= 0) o.slow = 1;
+      if (o.burn > 0) {
+        // On fire, thanks to an Ember Dragon.
+        o.burn -= dt;
+        this.damageOrc(o, o.burnDps * dt, -1, true);
+        if (o.hp <= 0) continue;
+        if (o.burn <= 0) o.burnDps = 0;
+      }
+
+      // Has this orc been held up at a wall? It counts as stuck when it wants to walk and cannot.
+      const moved = Math.hypot(o.x - o.px, o.z - o.pz);
+      o.px = o.x; o.pz = o.z;
+      const wall = o.touch && !o.touch.gone ? o.touch : null;
+      if (wall && o.wantSp > 0.5 && moved < o.wantSp * dt * 0.3) o.stuckT += dt;
+      else o.stuckT = Math.max(0, o.stuckT - dt * 2);
+      o.wantSp = 0;
 
       o.x += o.kx * dt; o.z += o.kz * dt;
       const kd = Math.exp(-4 * dt);
@@ -1081,12 +1668,32 @@ export class Game {
 
       // Where this orc is headed, and how close it wants to get. Most walk up to the unicorn and club it.
       let gx = 0, gz = 0, stop = UNICORN.radius + def.radius + 0.4;
-      let clubs = true, hold = false, face = null;
+      let clubs = true, hold = false, face = null, victim = null;
+      let pace = def.speed; // how fast it walks, before frost and the like
       const home = Math.hypot(o.x, o.z);
       const inside = home < ARENA.radius - 1;
       if (o.stun > 0) { o.draw = 0; o.casting = 0; }
 
-      if (def.sniff) {
+      // An orc in a squad keeps its place in the formation until the squad charges.
+      let slot = null;
+      const sq = o.squad;
+      if (sq) {
+        const i = sq.members.indexOf(o);
+        const [sx, sz] = i >= 0 ? this.slot(sq, i) : [o.x, o.z];
+        const far = Math.hypot(sx - o.x, sz - o.z);
+        if (i < 0 || (sq.state === 'march' && far > FORMATION.straggler)) o.squad = null; // left behind
+        else slot = { x: sx, z: sz, far };
+      }
+      // A fox's decoy fools any orc that fights with a club or with teeth.
+      const fooled = !def.boss && !def.shoots && !def.casts && !def.summons && !def.flies ? this.lure(o.x, o.z) : null;
+
+      if (fooled) {
+        gx = fooled.x; gz = fooled.z;
+        stop = def.radius + 0.75;
+        victim = fooled;
+        slot = null;
+        o.hunt = 0;
+      } else if (def.sniff) {
         // Wargs chase the nearest player they can smell. One that cannot catch its prey gives up for a while.
         o.tired = Math.max(0, o.tired - dt);
         let prey = null, pd = def.sniff;
@@ -1104,6 +1711,7 @@ export class Game {
           stop = def.radius + PLAYER.radius + 0.1;
           clubs = false;
           face = prey;
+          slot = null; // the hunt comes before the pack
         } else {
           o.hunt = 0;
         }
@@ -1136,42 +1744,87 @@ export class Game {
         } else {
           o.draw = 0;
         }
-      } else if (def.casts) {
+      } else if (def.casts || def.summons) {
+        // Mages cast spells on the way in. Necromancers stop well short and call up bats.
+        const S = def.summons ? NECRO : MAGE;
+        if (def.summons) { clubs = false; stop = NECRO.standoff; }
         o.castCd -= dt;
         if (o.casting > 0) {
           hold = true;
           o.casting -= dt;
-          o.attackAnim = Math.max(0, o.casting / MAGE.castTime); // the staff goes up and comes down
-          if (o.casting <= 0) { o.casting = 0; this.castSpell(o); }
-        } else if (o.castCd <= 0 && inside && o.stun <= 0 && home > stop) {
-          o.castCd = MAGE.castEvery;
-          o.casting = MAGE.castTime;
+          o.attackAnim = Math.max(0, o.casting / S.castTime); // the staff goes up and comes down
+          if (o.casting <= 0) {
+            o.casting = 0;
+            if (def.summons) this.summonBats(o);
+            else this.castSpell(o);
+          }
+        } else if (o.castCd <= 0 && inside && o.stun <= 0 && (def.summons ? this.batsOf(o) < NECRO.maxBats : home > stop)) {
+          o.castCd = S.castEvery;
+          o.casting = S.castTime;
           o.attackAnim = 1;
           hold = true;
-          this.emit('castStart', { x: o.x, z: o.z });
+          this.emit('castStart', { x: o.x, z: o.z, orcType: o.type });
         }
+      }
+      if (slot) {
+        gx = slot.x; gz = slot.z;
+        stop = 0.3;
+        clubs = false;
+        // Hurry to catch up, and then keep step with the squad.
+        const top = def.speed * (slot.far > 3 ? FORMATION.catchUp : def.speed < 1.9 ? FORMATION.hustle : 1.15);
+        pace = Math.min(top, sq.speedNow / this.diff.speed + (slot.far - stop) * 2);
+        if (!face) face = { x: o.x - Math.sin(sq.yaw), z: o.z - Math.cos(sq.yaw) };
       }
 
       const tx = gx - o.x, tz = gz - o.z;
       const dist = Math.hypot(tx, tz) || 1e-4;
       let tvx = 0, tvz = 0;
       o.attacking = false;
+      o.smashing = false;
       if (o.stun <= 0) {
         if (hold) {
           // Standing still to shoot or cast.
         } else if (dist > stop) {
-          const [wx, wz] = this.route(o, gx, gz);
-          const wd = Math.hypot(wx - o.x, wz - o.z) || 1e-4;
-          const [dx, dz] = this.steer(o, (wx - o.x) / wd, (wz - o.z) / wd);
-          const sp = def.speed * o.slow * this.diff.speed;
-          tvx = dx * sp; tvz = dz * sp;
+          let dx, dz;
+          if (def.flies) {
+            // Bats go straight there, over everything, with a flutter from side to side.
+            const weave = dist > 3 ? Math.sin(o.age * 5 + o.id) * 0.55 : 0;
+            const c = Math.cos(weave), s = Math.sin(weave);
+            dx = (tx * c - tz * s) / dist; dz = (tx * s + tz * c) / dist;
+          } else {
+            const [wx, wz] = this.route(o, gx, gz);
+            const wd = Math.hypot(wx - o.x, wz - o.z) || 1e-4;
+            [dx, dz] = this.steer(o, (wx - o.x) / wd, (wz - o.z) / wd);
+          }
+          const sp = pace * o.slow * this.diff.speed;
+          o.wantSp = sp;
+          // A brute smashes any wall in its way. So does any orc that has been stuck at one for a while.
+          if (wall && ((def.smashes && this.wallBlocks(wall, o, dx, dz)) || o.stuckT > WALL.stuck)) {
+            o.attacking = true;
+            o.smashing = true;
+            face = this.wallPoint(wall, o.x, o.z);
+            if (o.attackCd <= 0) {
+              o.attackCd = def.hitEvery;
+              o.attackAnim = 1;
+              this.damageWall(wall, def.hit, o);
+              if (o.hp <= 0) continue; // pricked by a spike
+            }
+          } else {
+            tvx = dx * sp; tvz = dz * sp;
+          }
         } else if (clubs) {
           o.attacking = true;
-          face = this.unicorn;
+          face = victim || this.unicorn;
           if (o.attackCd <= 0) {
             o.attackCd = def.hitEvery;
             o.attackAnim = 1;
-            this.hurtUnicorn(def.hit * this.diff.damage, o);
+            if (victim) {
+              victim.hp -= def.hit;
+              victim.flash = 0.15;
+              this.emit('decoyHurt', { x: victim.x, z: victim.z });
+            } else {
+              this.hurtUnicorn(def.hit * this.diff.damage, o);
+            }
           }
         }
         if (def.boss) {
@@ -1197,13 +1850,13 @@ export class Game {
       else if (face) o.yaw = turnToward(o.yaw, yawTo(face.x - o.x, face.z - o.z), 8 * dt);
     }
 
-    // Orcs shove each other apart. Big orcs barely budge.
+    // Orcs shove each other apart. Big orcs barely budge. Bats only bump into other bats.
     for (let i = 0; i < orcs.length; i++) {
       const a = orcs[i];
       if (a.hp <= 0) continue;
       for (let j = i + 1; j < orcs.length; j++) {
         const b = orcs[j];
-        if (b.hp <= 0) continue;
+        if (b.hp <= 0 || !a.def.flies !== !b.def.flies) continue;
         const dx = b.x - a.x, dz = b.z - a.z;
         const min = a.def.radius + b.def.radius;
         const d2 = dx * dx + dz * dz;
@@ -1221,18 +1874,22 @@ export class Game {
     for (const o of orcs) {
       if (o.hp <= 0) continue;
       const r = o.def.radius;
-      for (const ob of this.obstacles) pushOut(o, ob.x, ob.z, ob.r + r);
-      for (const w of this.walls) pushOutWall(o, w, w.r + r);
-      // Orcs go in and out through their own gate.
-      for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') pushOut(o, f.x, f.z, f.def.radius + r);
-      if (!o.def.boss) for (const t of this.towers) pushOut(o, t.x, t.z, TOWER.radius + r);
+      o.touch = null;
+      if (!o.def.flies) {
+        for (const ob of this.obstacles) pushOut(o, ob.x, ob.z, ob.r + r);
+        // Remember a wall that can be broken, in case this orc decides to break it.
+        for (const w of this.walls) if (pushOutWall(o, w, w.r + r) && w.hp != null) o.touch = w;
+        // Orcs go in and out through their own gate.
+        for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') pushOut(o, f.x, f.z, f.def.radius + r);
+        if (!o.def.boss) for (const t of this.towers) pushOut(o, t.x, t.z, TOWER.radius + r);
+      }
       pushOut(o, 0, 0, UNICORN.radius + r);
     }
 
     for (const p of this.players) {
       if (p.dizzy > 0 || p.invuln > 0) continue;
       for (const o of orcs) {
-        if (o.hp <= 0 || o.stun > 0 || o.bonkCd > 0) continue;
+        if (o.hp <= 0 || o.stun > 0 || o.bonkCd > 0 || !o.def.bonk) continue;
         if (p.y > (o.def.low ? PLAYER.jumpDodge : 1.15)) continue; // jumped clear
         if (Math.hypot(o.x - p.x, o.z - p.z) > o.def.radius + PLAYER.radius + 0.35) continue;
         o.bonkCd = 1.1;
@@ -1242,6 +1899,79 @@ export class Game {
         break;
       }
     }
+  }
+
+  // ---------------------------------------------------------------- walls
+
+  // The spot on a wall that is closest to (x, z).
+  wallPoint(w, x, z) {
+    const dx = w.bx - w.ax, dz = w.bz - w.az;
+    let t = ((x - w.ax) * dx + (z - w.az) * dz) / (dx * dx + dz * dz || 1e-9);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return { x: w.ax + dx * t, z: w.az + dz * t, t };
+  }
+
+  // True when the orc is up against this wall and wants to go through it.
+  wallBlocks(w, o, dx, dz) {
+    const c = this.wallPoint(w, o.x, o.z);
+    const nx = c.x - o.x, nz = c.z - o.z;
+    const d = Math.hypot(nx, nz) || 1e-4;
+    return d < w.r + o.def.radius + 0.3 && (dx * nx + dz * nz) / d > 0.3;
+  }
+
+  // An orc hits a wall or a barricade. When it has had enough, a barricade falls down, and a
+  // stone wall gets a hole in it where the orc stands.
+  damageWall(w, dmg, o) {
+    if (w.gone || w.hp == null) return;
+    w.hp -= dmg;
+    this.wallsVersion++;
+    const c = this.wallPoint(w, o.x, o.z);
+    this.emit('wallHurt', { kind: w.kind, x: c.x, z: c.z });
+    if (w.hp <= 0) this.breakWall(w, c.t, o.def.radius + WALL.hole);
+    if (w.spiked) this.damageOrc(o, BARRICADE.prick, -1);
+  }
+
+  // Knock a hole in a wall, `half` wide on each side of the spot `t` along it (from 0 to 1).
+  breakWall(w, t, half) {
+    w.gone = true;
+    w.hp = 0;
+    // The way is open. Orcs that were hitting this wall go back to walking.
+    for (const o of this.orcs) if (o.touch === w) { o.touch = null; o.stuckT = 0; }
+    const len = Math.hypot(w.bx - w.ax, w.bz - w.az) || 1;
+    const ux = (w.bx - w.ax) / len, uz = (w.bz - w.az) / len;
+    const pieces = [];
+    if (w.kind === 'wall') {
+      const at = t * len;
+      const piece = (from, to) => {
+        if (to - from < WALL.stub) return;
+        pieces.push({
+          ...w, gone: false, hp: w.maxHp, seed: w.seed + from,
+          ax: w.ax + ux * from, az: w.az + uz * from, bx: w.ax + ux * to, bz: w.az + uz * to,
+        });
+      };
+      piece(0, at - half);
+      piece(at + half, len);
+    }
+    this.walls = this.walls.filter((o) => o !== w).concat(pieces);
+    this.wallsVersion++;
+    this.emit('wallDown', { kind: w.kind, x: w.ax + ux * t * len, z: w.az + uz * t * len, yaw: Math.atan2(-uz, ux), left: pieces.length });
+  }
+
+  // ---------------------------------------------------------- necromancers
+
+  batsOf(o) {
+    let n = 0;
+    for (const b of this.orcs) if (b.master === o.id && b.hp > 0) n++;
+    return n;
+  }
+
+  summonBats(o) {
+    for (let i = 0; i < NECRO.bats; i++) {
+      const a = this.rng.range(0, TAU);
+      const bat = this.spawnOrc({ type: 'bat', x: o.x + Math.sin(a) * 0.9, z: o.z + Math.cos(a) * 0.9 });
+      bat.master = o.id;
+    }
+    this.emit('summon', { x: o.x, z: o.z });
   }
 
   // ------------------------------------------------------ arrows and spells
@@ -1355,6 +2085,7 @@ export class Game {
     }
     const left = this.forts.filter((o) => o.kind === f.kind && o.hp > 0).length;
     this.emit('fortDown', { kind: f.kind, x: f.x, z: f.z, radius: f.def.radius, left });
+    if (f.kind !== 'keep') this.pendingChoice++; // a prize for every part of the fort that falls
     if (f.kind === 'gate') {
       this.keep.open = true; // the way to the keep is clear
     } else if (f.kind === 'keep') {
@@ -1432,7 +2163,8 @@ export class Game {
       }
       if (hit) {
         f.done = true;
-        this.hit(hit, PUFF.damage, f.owner);
+        this.hit(hit, PUFF.damage * (this.has('heavy') ? TRICKS.heavy.damage : 1), f.owner);
+        if (!hit.fort && hit.hp > 0 && this.has('sticky')) this.chill(hit, TRICKS.sticky.slow, TRICKS.sticky.time);
         this.emit('puffHit', { player: f.owner, x: f.x, z: f.z, y: f.y });
         continue;
       }
@@ -1471,7 +2203,8 @@ export class Game {
         this.emit('bean', { player: best.index, value: b.value });
         continue;
       }
-      if (b.homing || bd < PLAYER.magnet) {
+      const reach = PLAYER.magnet * (POWERS[best.animal].magnet || 1) * (this.has('magnet') ? TRICKS.magnet.reach : 1);
+      if (b.homing || bd < reach) {
         const sp = (b.homing ? 26 : 11) * dt;
         b.x += ((best.x - b.x) / bd) * Math.min(sp, bd);
         b.z += ((best.z - b.z) / bd) * Math.min(sp, bd);

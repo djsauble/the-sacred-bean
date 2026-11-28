@@ -4,6 +4,7 @@ import { Game, yawTo } from './sim/game.js';
 import { botInput, makeBot } from './sim/bots.js';
 import {
   ANIMALS, ANIMAL_NAMES, ARENA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
+  POWERS, UPGRADES, UPGRADE_ORDER,
 } from './sim/config.js';
 import { STORY, ending, chapters } from './story.js';
 import { Renderer, layoutViews } from './gfx/renderer.js';
@@ -234,6 +235,15 @@ function drawSeats() {
     } else {
       const k = deviceInfo(seat.device);
       state.textContent = seat.ready ? `${k.name}. Ready!` : `${k.name}. ${VIEW_NAMES[seat.view]}.`;
+      // What this animal can do, in a line, so that picking one is more than picking a color.
+      const P = POWERS[seat.animal];
+      const power = document.createElement('div');
+      power.className = 'power';
+      power.title = P.text;
+      const name = document.createElement('b');
+      name.textContent = P.name;
+      power.append(name, ` ${P.short} ${P.trait}`);
+      li.append(power);
       if (!seat.ready) {
         const hints = document.createElement('div');
         hints.className = 'hints';
@@ -372,6 +382,7 @@ function startGame(players) {
     place: app.place,
     mode: app.quest,
     seed: Number(params.get('seed')) || (Date.now() % 2147483647),
+    upgrades: startUpgrades(),
   });
   for (const p of players) if (p.bot) p.mem = makeBot();
   renderer.setGame(app.game, players.map((p) => ({ animal: p.animal, color: p.color })));
@@ -385,6 +396,13 @@ function startGame(players) {
   // People get the story first. Bots do not read.
   if (players.some((p) => !p.bot) || params.get('brief') === '1') showBrief();
   else beginPlay();
+}
+
+// A testing aid: ?upgrades=all starts with every upgrade, and ?upgrades=frost,barricade with those.
+function startUpgrades() {
+  const want = params.get('upgrades');
+  if (!want) return [];
+  return want === 'all' ? UPGRADE_ORDER : want.split(',').filter((id) => UPGRADES[id]);
 }
 
 const GOALS = {
@@ -413,6 +431,7 @@ function showBrief() {
     hint(li, k.build, 'build');
     hint(li, k.swap, 'swap dragon');
     hint(li, k.jump, 'jump');
+    hint(li, k.power, POWERS[p.animal].name.toLowerCase());
     keys.appendChild(li);
   }
   $('brief-prompt').textContent = 'Press your throw button to begin.';
@@ -486,6 +505,7 @@ function updatePlaying(dt) {
   if (!game.over && pausePressed) {
     app.paused = !app.paused;
     $('pause').hidden = !app.paused;
+    $('pause-upgrades').textContent = game.upgrades.length ? `Your upgrades so far: ${game.upgrades.map((id) => UPGRADES[id].name).join(', ')}.` : '';
   }
   if (app.paused) {
     if (quitPressed) enterLobby();

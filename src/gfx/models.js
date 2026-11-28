@@ -148,7 +148,11 @@ const ORC_LOOKS = {
   brute: { skin: 0x3f8a46, dark: 0x2c6a36, cloth: 0x5a5f6e, pants: 0x3a3442, hat: 'helmet', club: 0x5e4630 },
   chief: { skin: 0x3b8f7f, dark: 0x286b60, cloth: 0xb3262e, pants: 0x30283c, hat: 'crown', club: 0x4a3a30 },
   archer: { skin: 0x8fbf4a, dark: 0x6a983a, cloth: 0x3f6a4a, pants: 0x4a3f34, hat: 'hood', club: 0x8a6034, weapon: 'bow' },
-  mage: { skin: 0x7fb5a0, dark: 0x5a8f7c, cloth: 0x5a2d82, pants: 0x3a2452, hat: 'wizard', club: 0x6a4a34, weapon: 'staff' },
+  mage: { skin: 0x7fb5a0, dark: 0x5a8f7c, cloth: 0x5a2d82, pants: 0x3a2452, hat: 'wizard', club: 0x6a4a34, weapon: 'staff', trim: 0xc77dff },
+  // A necromancer: pale, in a black robe, with a skull on its staff.
+  necro: { skin: 0xb9c7ae, dark: 0x8a9a84, cloth: 0x26202e, pants: 0x1c1822, hat: 'cowl', club: 0x9a8f86, weapon: 'staff', trim: 0x8dff4a, skull: true },
+  // The orc on a warg's back. It is built like a grunt, with a spiked cap, and sits down.
+  rider: { skin: 0x86b83e, dark: 0x5f8f2c, cloth: 0x5c3f2a, pants: 0x3a302f, hat: 'cap', club: 0x8a6034, rides: true },
 };
 
 export function buildOrc(gl, type) {
@@ -171,11 +175,14 @@ export function buildOrc(gl, type) {
     b.tube(0x6a4a2a, [0.18, 0.75, 0.36], 0.7, 0.1, 0.11, [0, 0, -0.35], 7);
     for (let i = 0; i < 3; i++) b.tube(0xd6402f, [0.36 + i * 0.05, 1.38, 0.33 + (i % 2) * 0.06], 0.16, 0.035, 0.01, [0, 0, -0.35], 4);
   }
-  if (type === 'mage') { // a long robe with a glowing trim
+  if (L.trim) { // a long robe with a glowing trim
     b.tube(L.cloth, [0, 0.12, 0], 0.75, 0.56, 0.4, [0, 0, 0], 10);
     b.glow = 0.5;
-    b.tube(0xc77dff, [0, 0.1, 0], 0.07, 0.58, 0.57, [0, 0, 0], 10);
+    b.tube(L.trim, [0, 0.1, 0], 0.07, 0.58, 0.57, [0, 0, 0], 10);
     b.glow = 0;
+  }
+  if (L.skull) { // a string of little bones across the chest
+    for (let i = 0; i < 4; i++) b.ball(0xe9e2cf, [-0.24 + i * 0.16, 1.02 - Math.abs(i - 1.5) * 0.05, -0.34], [0.05, 0.08, 0.04], [0, 0, 0], 6, 4);
   }
 
   b.bone = 1; // head
@@ -209,6 +216,14 @@ export function buildOrc(gl, type) {
     b.ball(0xffd24a, [0, 1.98, -0.26], 0.06);
     b.glow = 0;
     b.fluff(0xe9e2cf, [0, 1.3, -0.3], [0.16, 0.2, 0.08], 6, 0.09, 2); // a wispy beard
+  } else if (L.hat === 'cowl') {
+    // A deep black hood, with a pair of bat ears.
+    b.ball(L.cloth, [0, 1.7, 0.08], [0.43, 0.34, 0.42]);
+    b.tube(L.cloth, [0, 1.84, 0.14], 0.42, 0.24, 0, [1.1, 0, 0], 7);
+    both((s) => b.tube(L.cloth, [s * 0.26, 1.9, 0.02], 0.3, 0.1, 0, [0, 0, -s * 0.35], 5));
+  } else if (L.hat === 'cap') {
+    b.ball(0x5c3f2a, [0, 1.78, 0], [0.37, 0.16, 0.35]);
+    b.tube(0xe9e2cf, [0, 1.88, 0], 0.2, 0.06, 0, [0, 0, 0], 5);
   } else if (L.hat === 'crown') {
     b.tube(0xffd24a, [0, 1.8, -0.02], 0.14, 0.3, 0.33, [0, 0, 0], 10);
     for (let i = 0; i < 5; i++) {
@@ -233,11 +248,19 @@ export function buildOrc(gl, type) {
   b.bone = 3; // right arm and weapon
   b.tube(L.skin, [0.52, 1.2, 0], 0.6, 0.13, 0.11, [Math.PI, 0, 0], 8);
   b.ball(L.skin, [0.52, 0.56, 0], 0.15);
-  if (L.weapon === 'staff') {
+  if (L.weapon === 'staff' && L.skull) {
+    // A crooked staff with a skull on top. Its eyes glow.
+    b.tube(L.club, [0.52, 0.02, -0.12], 2.0, 0.05, 0.04, [0, 0, 0], 6);
+    b.ball(0xe9e2cf, [0.52, 2.2, -0.12], [0.17, 0.16, 0.17]);
+    b.ball(0xe9e2cf, [0.52, 2.06, -0.17], [0.11, 0.08, 0.1]);
+    b.glow = 1;
+    both((s) => b.ball(L.trim, [0.52 + s * 0.07, 2.21, -0.27], 0.045, [0, 0, 0], 6, 4));
+    b.glow = 0;
+  } else if (L.weapon === 'staff') {
     b.tube(L.club, [0.52, 0.02, -0.12], 2.0, 0.05, 0.04, [0, 0, 0], 6);
     b.tube(L.club, [0.52, 1.95, -0.12], 0.2, 0.04, 0.12, [0, 0, 0], 6);
     b.glow = 1;
-    b.ball(0xc77dff, [0.52, 2.27, -0.12], 0.16);
+    b.ball(L.trim, [0.52, 2.27, -0.12], 0.16);
     b.glow = 0;
   } else if (!L.weapon) {
     b.tube(L.club, [0.52, 0.5, 0.06], 1.0, 0.06, 0.17, [-1.2, 0, 0], 8);
@@ -283,8 +306,49 @@ export function buildOrc(gl, type) {
         bone(out, off + 32, base, -0.52, 1.2, 0, sw * 0.7, 0, 0, 0, bob, 0);
         bone(out, off + 48, base, 0.52, 1.2, 0, -sw * 0.35 + hit * 1.7 - 0.2, 0, 0, 0, bob, 0);
       }
+      if (L.rides) {
+        // Sitting astride: knees up and out, to grip the wolf.
+        bone(out, off + 64, base, -0.2, 0.62, 0, 1.25, 0, 0.5);
+        bone(out, off + 80, base, 0.2, 0.62, 0, 1.25, 0, -0.5);
+        return;
+      }
       bone(out, off + 64, base, -0.2, 0.62, 0, -sw * 0.65, 0, 0);
       bone(out, off + 80, base, 0.2, 0.62, 0, sw * 0.65, 0, 0);
+    },
+  };
+}
+
+// A bat. It is built around its own middle, and the renderer holds it up in the air.
+// Bones: body, left wing, right wing.
+export function buildBat(gl) {
+  const FUR = 0x3a2c4a, WING = 0x57406e, EAR = 0x2a2036;
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.ball(FUR, [0, 0, 0], [0.17, 0.19, 0.2]);
+  b.fluff(FUR, [0, 0, 0.02], [0.16, 0.17, 0.18], 7, 0.07, 4);
+  both((s) => {
+    b.tube(EAR, [s * 0.09, 0.12, -0.06], 0.2, 0.06, 0, [0, 0, -s * 0.3], 5);
+    b.glow = 1;
+    b.ball(0xff5a3a, [s * 0.07, 0.04, -0.18], 0.035, [0, 0, 0], 6, 4);
+    b.glow = 0;
+    b.tube(0xfff6dc, [s * 0.04, -0.07, -0.17], 0.07, 0.018, 0, [Math.PI, 0, 0], 4);
+  });
+  both((s) => {
+    b.bone = s < 0 ? 1 : 2;
+    b.ball(WING, [s * 0.42, 0.02, 0.02], [0.3, 0.025, 0.2], [0, 0, 0], 8, 5);
+    b.ball(WING, [s * 0.78, 0.02, 0.06], [0.2, 0.02, 0.14], [0, s * 0.3, 0], 8, 5);
+    b.tube(EAR, [s * 0.12, 0.03, -0.08], 0.8, 0.03, 0.01, [0, 0, -s * Math.PI / 2], 4);
+  });
+  return {
+    mesh: b.build(gl),
+    bones: 3,
+    pose(out, off, base, s) {
+      const flap = Math.sin(s.t * 19 + s.phase) * 0.75;
+      const bob = Math.sin(s.t * 19 + s.phase + 1.6) * 0.06;
+      const wob = s.stun ? Math.sin(s.t * 14) * 0.5 : 0;
+      bone(out, off, base, 0, 0, 0, -0.25, 0, wob, 0, bob, 0);
+      bone(out, off + 16, base, -0.12, 0, 0, 0, 0, flap, 0, bob, 0);
+      bone(out, off + 32, base, 0.12, 0, 0, 0, 0, -flap, 0, bob, 0);
     },
   };
 }
@@ -427,8 +491,11 @@ const DRAGON_LOOKS = {
   frost: { body: 0x62c8ff, belly: 0xe9fbff, wing: 0x3a8fe0, mane: 0xffffff },
   boom: { body: 0xa070ff, belly: 0xffd3f4, wing: 0x7040d0, mane: 0xffe6fb },
   cyborg: { body: 0x35c9a8, belly: 0xd5fff2, wing: 0x56627a, mane: 0xf2fffb, cyborg: true },
+  mother: { body: 0xf2b632, belly: 0xfff3c9, wing: 0xe07f2a, mane: 0xffffff, mother: true },
 };
-export const DRAGON_COLORS = { ember: 0xff6a3d, frost: 0x62c8ff, boom: 0xa070ff, cyborg: 0x2ee6c0 };
+export const DRAGON_COLORS = { ember: 0xff6a3d, frost: 0x62c8ff, boom: 0xa070ff, cyborg: 0x2ee6c0, mother: 0xf2b632 };
+const BABY_LOOK = { body: 0xffd766, belly: 0xfff8dc, wing: 0xf09a3e, mane: 0xffffff };
+const EGG = 0xfff3dc;
 const STEEL = 0x6b7686, IRON = 0x2a3038, NEON = 0x2ee6c0, LASER = 0xff3b5c;
 
 const scratch = new Float32Array(16);
@@ -444,6 +511,10 @@ function addDragon(b, L, first) {
   for (const [x, y, z, r] of tail) b.ball(L.body, [x, y, z], r);
   b.fluff(L.mane, [0.7, 1.9, 0.5], [0.08, 0.08, 0.08], 5, 0.07, 6);
   for (let i = 0; i < 3; i++) b.tube(L.wing, [0, 2.48 - i * 0.16, 0.3 + i * 0.1], 0.18, 0.07, 0, [0.9 + i * 0.25, 0, 0], 5);
+  if (L.mother) { // a pink ribbon at her neck
+    b.ball(0xff8fc8, [0, 2.44, -0.14], [0.27, 0.07, 0.27]);
+    both((s) => b.ball(0xff8fc8, [s * 0.14, 2.4, -0.42], [0.12, 0.08, 0.05], [0, 0, s * 0.5]));
+  }
 
   b.bone = first + 1; // head
   b.ball(L.body, [0, 2.55, -0.2], [0.22, 0.3, 0.22]);
@@ -527,6 +598,14 @@ export function buildTower(gl, type) {
   b.ball(L.body, [0, 0.95, 0.7], [0.1, 0.32, 0.03]); // a little banner in the dragon's color
   b.ball(L.body, [0.62, 0.95, -0.3], [0.03, 0.32, 0.1], [0, -0.45, 0]);
   b.ball(L.body, [-0.62, 0.95, -0.3], [0.03, 0.32, 0.1], [0, 0.45, 0]);
+  if (L.mother) {
+    // A mother dragon's roost is a nest, with eggs waiting their turn.
+    b.fluff(0xb08a4a, [0, 1.8, 0], [0.74, 0.06, 0.74], 14, 0.13, 3);
+    [[0.52, -0.22, 0.2], [-0.5, -0.3, -0.25], [0.3, 0.52, 0.1], [-0.38, 0.5, -0.15]].forEach(([x, z, tilt], i) => {
+      b.ball(EGG, [x, 1.97, z], [0.12, 0.16, 0.12], [0, 0, tilt], 8, 6);
+      b.ball(i % 2 ? 0xff8fc8 : 0xf2b632, [x + 0.03, 2.03, z - 0.09], 0.035, [0, 0, 0], 6, 4);
+    });
+  }
 
   addDragon(b, L, 1);
 
@@ -587,7 +666,46 @@ export function buildSidekick(gl, type) {
   };
 }
 
+// A baby dragon, hatched by a mother dragon. It runs along the ground and nips at ankles.
+export function buildBaby(gl) {
+  const b = new MeshBuilder();
+  addDragon(b, BABY_LOOK, 0);
+  return {
+    mesh: b.build(gl),
+    bones: 4,
+    pose(out, off, base, s) {
+      const size = 0.36;
+      const hop = Math.abs(Math.sin(s.walk * 5)) * 0.16 * Math.min(1, s.speed / 2);
+      copy(scratch, 0, base);
+      translate(scratch, 0, 0, hop, 0);
+      rotX(scratch, 0, -Math.min(0.3, s.speed * 0.05));
+      scale(scratch, 0, size, size, size);
+      translate(scratch, 0, 0, -1.78, 0);
+      const nip = Math.sin(s.nip * Math.PI);
+      bone(out, off, scratch, 0, 1.9, 0, 0, 0, 0);
+      // The head is big for the body, as it is on any baby, and it lunges to nip.
+      bone(out, off + 16, scratch, 0, 2.45, -0.15, Math.sin(s.t * 3 + s.phase) * 0.08 - nip * 0.5, 0, 0, 0, 0, -nip * 0.35, 1.25);
+      const flap = 0.3 + Math.sin(s.t * 16 + s.phase) * 0.55;
+      bone(out, off + 32, scratch, -0.3, 2.36, 0.14, 0, 0, flap, 0, 0, 0, 0.8);
+      bone(out, off + 48, scratch, 0.3, 2.36, 0.14, 0, 0, -flap, 0, 0, 0, 0.8);
+    },
+  };
+}
+
 // ------------------------------------------------------------ small things
+
+// The kitten's ball of yarn.
+export function buildYarn(gl) {
+  const b = new MeshBuilder();
+  b.glow = 0.3;
+  b.ball(0xff8fc8, [0, 0, 0], 0.5, [0, 0, 0], 12, 8);
+  // Windings, each a flat hoop at its own angle.
+  [[0, 0, 0], [0.9, 0.4, 0], [-0.7, 1.2, 0.3], [0.3, 2.2, 1.2]].forEach((rot, i) => {
+    b.ball(i % 2 ? 0xffc9e6 : 0xe0609f, [0, 0, 0], [0.57, 0.1, 0.57], rot, 12, 5);
+  });
+  b.tube(0xffc9e6, [0.2, 0.3, 0.3], 0.5, 0.03, 0.02, [0.9, 0.5, 0.4], 4); // the loose end
+  return { mesh: b.build(gl), bones: 1 };
+}
 
 export function buildArrow(gl) {
   const b = new MeshBuilder();
@@ -977,6 +1095,24 @@ export function buildWallEnd(gl) {
   b.bone = 2;
   b.ball(0x7b7885, [0, 0.4, 0], [0.68, 0.56, 0.68], [0, 0, 0], 9, 6);
   b.ball(0x858290, [0.1, 0.78, -0.05], [0.4, 0.26, 0.42], [0, 0.5, 0], 8, 5);
+  return b.build(gl);
+}
+
+// A piece of a barricade: rails on crossed stakes. With the upgrade, it bristles with spikes.
+export function buildBarricade(gl, spiked) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.box(0x8d6a45, [0, 0.42, 0], [1.03, 0.17, 0.16]);
+  b.box(0x7a5638, [0, 0.8, 0], [1.03, 0.17, 0.16]);
+  // Crossed stakes hold it up.
+  b.tube(0x5c3f2a, [0.02, 0, 0.42], 1.22, 0.075, 0.06, [-0.62, 0, 0], 6);
+  b.tube(0x6a4a2e, [-0.02, 0, -0.42], 1.22, 0.075, 0.06, [0.62, 0, 0], 6);
+  both((s) => b.tube(0x5c3f2a, [s * 0.44, 0, 0], 1.02, 0.07, 0.06, [0, 0, 0], 6));
+  if (spiked) {
+    for (let i = 0; i < 3; i++) {
+      both((s) => b.tube(0xe9e2cf, [-0.32 + i * 0.32, 0.62, s * 0.06], 0.62, 0.07, 0, [s * 1.2, 0, 0], 5));
+    }
+  }
   return b.build(gl);
 }
 

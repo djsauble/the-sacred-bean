@@ -2,14 +2,14 @@
 // the left side of the keyboard, the right side of the keyboard, or a gamepad.
 
 const KEYS = {
-  kb1: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', strafeL: 'KeyQ', strafeR: 'KeyE', fire: 'Space', build: 'KeyF', swap: 'KeyR', jump: 'KeyC' },
-  kb2: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', strafeL: 'Comma', strafeR: 'Period', fire: 'Enter', build: 'ShiftRight', swap: 'Slash', jump: 'KeyM' },
+  kb1: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', strafeL: 'KeyQ', strafeR: 'KeyE', fire: 'Space', build: 'KeyF', swap: 'KeyR', jump: 'KeyC', power: 'KeyX' },
+  kb2: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', strafeL: 'Comma', strafeR: 'Period', fire: 'Enter', build: 'ShiftRight', swap: 'Slash', jump: 'KeyM', power: 'KeyN' },
 };
 
 export const DEVICE_INFO = {
-  kb1: { name: 'Left keys', move: 'W A S D', turn: 'A D', strafe: 'Q E', fire: 'Space', build: 'F', swap: 'R', jump: 'C', view: 'C' },
-  kb2: { name: 'Right keys', move: 'Arrows', turn: '← →', strafe: ', .', fire: 'Enter', build: 'Right Shift', swap: '/', jump: 'M', view: 'M' },
-  pad: { name: 'Gamepad', move: 'Left stick', turn: 'Stick', strafe: 'Left stick', fire: 'A', build: 'X', swap: 'Y', jump: 'B', view: 'LT' }, // B leaves a seat, so LT picks the view
+  kb1: { name: 'Left keys', move: 'W A S D', turn: 'A D', strafe: 'Q E', fire: 'Space', build: 'F', swap: 'R', jump: 'C', power: 'X', view: 'C' },
+  kb2: { name: 'Right keys', move: 'Arrows', turn: '← →', strafe: ', .', fire: 'Enter', build: 'Right Shift', swap: '/', jump: 'M', power: 'N', view: 'M' },
+  pad: { name: 'Gamepad', move: 'Left stick', turn: 'Stick', strafe: 'Left stick', fire: 'A', build: 'X', swap: 'Y', jump: 'B', power: 'LB', view: 'LT' }, // B leaves a seat, so LT picks the view
 };
 
 export function deviceInfo(id) {
@@ -46,7 +46,7 @@ export class Input {
   }
 
   read(id) {
-    const out = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, pause: false, back: false };
+    const out = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, power: false, pause: false, back: false };
     if (id.startsWith('pad')) {
       const pad = (navigator.getGamepads ? navigator.getGamepads() : [])[Number(id.slice(3))];
       if (!pad) return out;
@@ -56,7 +56,8 @@ export class Input {
       out.turn = dead(pad.axes[2] || 0) + (b(15) ? 1 : 0) - (b(14) ? 1 : 0);
       out.fire = b(0) || b(7);
       out.build = b(2) || b(5);
-      out.swap = b(3) || b(4);
+      out.swap = b(3);
+      out.power = b(4); // LB
       out.jump = b(1) || b(6); // B also means "back" in the menus
       out.pause = b(9);
       out.back = b(1);
@@ -71,6 +72,7 @@ export class Input {
     out.build = d(k.build);
     out.swap = d(k.swap);
     out.jump = d(k.jump);
+    out.power = d(k.power);
     return out;
   }
 

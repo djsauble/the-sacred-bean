@@ -86,6 +86,8 @@ kbd {
 .seat .chip { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.35em; border: 2px solid var(--paper); vertical-align: baseline; }
 .seat .state { font-size: 0.9rem; }
 .seat .view { font-size: 0.9rem; font-weight: 700; }
+.seat .power { font-size: 0.8rem; margin-top: 0.15rem; border-top: 1px solid rgba(250, 249, 246, 0.35); padding-top: 0.15rem; }
+.seat .power b { color: var(--lime); }
 .seat .hints { font-size: 0.8rem; margin-top: 0.2rem; }
 .seat .hints kbd { font-size: 0.8em; min-width: 1.3em; padding: 0 0.25em; border-width: 1px; }
 .seat.ready .state { color: var(--lime); font-weight: 700; }
@@ -208,6 +210,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .pv .tag .chip { width: 0.8em; height: 0.8em; border: 2px solid var(--paper); display: inline-block; }
 .pv .pick { position: absolute; right: 0.5rem; bottom: 0.5rem; text-align: right; font-size: 0.92rem; }
 .pv .pick b { color: var(--lime); }
+/* The animal's power sits just above the name tag. It lights up when it is ready. */
+.pv .power { position: absolute; left: 0.5rem; bottom: 2.3rem; font-size: 0.92rem; }
+.pv .power b { color: var(--lime); }
+.pv .power.ready { border-color: var(--lime); }
+.pv .power .wait { color: var(--warn); font-weight: 700; }
 .pv .pick.poor b.cost { color: var(--warn); }
 .pv .radar { position: absolute; right: 0.6rem; top: 0.6rem; display: flex; flex-direction: column; align-items: center; }
 .pv .radar canvas { display: block; border-radius: 50%; border: 3px solid var(--lime); background: rgba(52, 50, 49, 0.9); box-shadow: 0 0 0 2px var(--ink); }
@@ -224,6 +231,21 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .pv .dizzy .panel { font-size: 1.2rem; padding: 0.6rem 1.2rem; }
 .pv .dizzy .big { font-size: 1.8rem; font-weight: 700; color: var(--warn); }
 .pv .spectator { position: absolute; left: 0.5rem; top: 0.5rem; }
+/* The upgrade cards. They sit over every view while the team votes. */
+.choose { position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; background: rgba(52, 50, 49, 0.55); }
+.choose-sheet { width: min(980px, 94vw); text-align: center; }
+.choose .big { font-size: 2.2rem; font-weight: 700; color: var(--lime); line-height: 1.1; }
+.choose .sub { font-weight: 700; margin-bottom: 0.7rem; }
+.choose .cards { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.8rem; text-align: left; }
+.ucard { background: var(--ink); border: 3px solid var(--paper); padding: 0.6rem 0.9rem 0.5rem; display: flex; flex-direction: column; min-height: 11.5rem; }
+.ucard.picked { border-color: var(--lime); }
+.ucard .kind { font-size: 0.85rem; font-weight: 700; }
+.ucard .name { font-size: 1.5rem; font-weight: 700; color: var(--lime); line-height: 1.15; margin: 0.1rem 0 0.3rem; }
+.ucard .leads { font-size: 0.85rem; font-style: italic; margin-top: 0.35rem; }
+.ucard .voters { margin-top: auto; padding-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.3rem 0.7rem; min-height: 1.9rem; font-size: 0.9rem; }
+.voter { white-space: nowrap; }
+.voter i { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.3em; border: 2px solid var(--paper); vertical-align: -0.05em; }
+.voter.locked { font-weight: 700; color: var(--lime); }
 [hidden] { display: none !important; }
 
 @media (max-width: 900px) {

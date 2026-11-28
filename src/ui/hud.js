@@ -1,6 +1,6 @@
 // The on-screen display: one shared strip at the top, and a small panel set for each player.
 
-import { DRAGONS, DRAGON_ORDER, PLAYER, ANIMAL_NAMES, ARENA, SIDEKICK } from '../sim/config.js';
+import { DRAGONS, BARRICADE, UPGRADES, UPGRADE_ORDER, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, buildName } from '../sim/config.js';
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
 import { STORY, WAVE_HINTS, PARTY_HINTS } from '../story.js';
@@ -13,7 +13,13 @@ const FAIL_TEXT = {
   edge: 'Too close to the trees.',
   full: 'There is no room for another dragon.',
   max: 'This dragon is fully grown.',
+  many: 'That is as many barricades as you can have.',
 };
+
+// What kind of upgrade a card is, written across its top.
+const KIND_NAMES = { dragon: 'New dragon', trick: 'Dragon trick', build: 'Something to build', team: 'For your team', unicorn: 'For the unicorn' };
+const BARRICADE_COLOR = '#b08a4a';
+const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : hexCss(DRAGON_COLORS[type]));
 
 const RADAR_PX = 340; // the radar is drawn at this size, then scaled to fit each view
 
@@ -33,7 +39,9 @@ function setHtml(e, html) {
   if (e._text !== html) { e._text = html; e.innerHTML = html; }
 }
 
-const hexCss = (n) => `#${n.toString(16).padStart(6, '0')}`;
+function hexCss(n) {
+  return `#${n.toString(16).padStart(6, '0')}`;
+}
 
 export class Hud {
   constructor(root) {
@@ -63,6 +71,7 @@ export class Hud {
       const hp = el('div', 'bar hp', tag);
       const hpFill = el('i', '', hp);
       const pick = el('div', 'pick panel', box);
+      const power = el('div', 'power panel', box);
       const prompt = el('div', 'prompt panel', box);
       prompt.hidden = true;
       const dizzy = el('div', 'dizzy', box);
@@ -71,7 +80,7 @@ export class Hud {
       const dizzyText = el('div', '', dizzyPanel);
       dizzy.hidden = true;
       this.views.push({
-        box, hurt, cross, radar, radarBox, ctx: radar.getContext('2d'), hp, hpFill, pick, prompt, dizzy, dizzyBig, dizzyText,
+        box, hurt, cross, radar, radarBox, ctx: radar.getContext('2d'), hp, hpFill, pick, power, prompt, dizzy, dizzyBig, dizzyText,
         keys: deviceInfo(seat.device || 'kb1'), flashText: '', flashTimer: 0, flashBad: false, index: i,
       });
     });
@@ -111,6 +120,35 @@ export class Hud {
     this.announceTale = el('div', 'tale', this.announceBox);
     this.announceBox.hidden = true;
     this.warned = 1;
+
+    // The upgrade cards. They cover every view while the team votes.
+    this.chooseBox = el('div', 'choose', this.root);
+    const sheet = el('div', 'choose-sheet', this.chooseBox);
+    el('div', 'big', sheet, 'Pick an upgrade');
+    this.chooseHelp = el('div', 'sub', sheet);
+    this.chooseCards = el('div', 'cards', sheet);
+    this.chooseBox.hidden = true;
+  }
+
+  // Draws the upgrade cards, with each player's marker on the card they have picked.
+  drawChoice(game) {
+    const c = game.choice;
+    this.chooseBox.hidden = !c;
+    if (!c) return;
+    const left = Math.max(0, Math.ceil(c.timer));
+    const one = game.players.length < 2;
+    set(this.chooseHelp, `Turn left or right to choose. Throw to ${one ? 'pick' : 'vote'}. ${left} seconds left.`);
+    const cards = c.options.map((id, i) => {
+      const up = UPGRADES[id];
+      const leads = UPGRADE_ORDER.filter((other) => (UPGRADES[other].needs || []).includes(id)).map((other) => UPGRADES[other].name);
+      const voters = game.players.map((p, k) => (c.picks[k] !== i ? '' : (
+        `<span class="voter${c.locked[k] ? ' locked' : ''}"><i style="background:${this.seats[k]?.color || '#faf9f6'}"></i>${ANIMAL_NAMES[p.animal]}${c.locked[k] ? ' ✓' : ''}</span>`
+      ))).join('');
+      return `<div class="ucard${voters ? ' picked' : ''}"><div class="kind">${KIND_NAMES[up.kind]}</div><div class="name">${up.name}</div>`
+        + `<div class="text">${up.text}</div>${leads.length ? `<div class="leads">Leads to: ${leads.join(', ')}</div>` : ''}`
+        + `<div class="voters">${voters}</div></div>`;
+    }).join('');
+    setHtml(this.chooseCards, cards);
   }
 
   // rects: one per player, plus an optional extra for the spectator view.
@@ -168,6 +206,12 @@ export class Hud {
       else if (e.type === 'lastStand') this.announce(`${tale.chief} storms out`, 'The keep is cracking, and he has come to stop you.', 3.6);
       else if (e.type === 'waveClear' && e.wave < game.waveCount - 1) this.announce('Wave cleared', `The team earns ${e.bonus} beans.`, 2.6);
       else if (e.type === 'buildFail') this.flash(e.player, FAIL_TEXT[e.reason] || 'Not here.', true);
+      else if (e.type === 'upgrade') this.announce(UPGRADES[e.id].name, UPGRADES[e.id].text, 4.5);
+      else if (e.type === 'barricadeBuilt') this.flash(e.player, 'Barricade built!');
+      else if (e.type === 'wallDown' && e.kind === 'wall') this.flashAll('The orcs smashed a hole in a wall.', true);
+      else if (e.type === 'wallDown') this.flashAll('The orcs smashed a barricade.', true);
+      else if (e.type === 'summon') this.flashAll('A Necromancer called up bats. Fluff it, and its bats drop too.', true);
+      else if (e.type === 'powerFail') this.flash(e.player, `${POWERS[game.players[e.player].animal].name} is not ready yet.`, true);
       else if (e.type === 'towerBuilt') this.flash(e.player, `${DRAGONS[e.dragon].name} hatched!`);
       else if (e.type === 'towerUpgraded') this.flash(e.player, `${DRAGONS[e.dragon].name} grew!`);
       else if (e.type === 'sidekick') this.flash(e.player, `${DRAGONS[e.dragon].name} is your sidekick now!`);
@@ -192,6 +236,7 @@ export class Hud {
   }
 
   update(game, dt) {
+    this.drawChoice(game);
     this.warnUnicorn(game);
     if (this.announceTimer > 0) {
       this.announceTimer -= dt;
@@ -229,7 +274,7 @@ export class Hud {
     this.views.forEach((v, i) => {
       const p = game.players[i];
       if (!p || v.box.hidden) return;
-      const hf = p.hp / PLAYER.maxHp;
+      const hf = p.hp / p.maxHp;
       v.hpFill.style.width = `${(hf * 100).toFixed(0)}%`;
       v.hp.classList.toggle('low', hf < 0.35);
       v.cross.classList.toggle('lock', p.aimLock);
@@ -253,12 +298,21 @@ export class Hud {
       } else if (pv && pv.mode === 'max') {
         pick = `This ${DRAGONS[pv.type].name} is fully grown.`;
       } else {
-        const type = DRAGON_ORDER[p.dragon];
-        const d = DRAGONS[type];
-        pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${hexCss(DRAGON_COLORS[type])}">${d.name}</span> · <b class="cost">${d.cost[0]}</b> beans · <kbd>${k.swap}</kbd> swap · <kbd>${k.jump}</kbd> jump<br><span class="small">${d.blurb}</span>`;
+        const type = p.pick;
+        const d = type === 'barricade' ? BARRICADE : DRAGONS[type];
+        const cost = type === 'barricade' ? BARRICADE.cost : d.cost[0];
+        // With one thing to build, there is nothing to swap to.
+        const swap = game.buildList().length > 1 ? ` · <kbd>${k.swap}</kbd> swap` : '';
+        pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${buildColor(type)}">${buildName(type)}</span> · <b class="cost">${cost}</b> beans${swap} · <kbd>${k.jump}</kbd> jump<br><span class="small">${d.blurb}</span>`;
       }
       setHtml(v.pick, pick);
       v.pick.classList.toggle('poor', !!pv && pv.reason === 'beans');
+
+      // This animal's power, and how long until it is back.
+      const P = POWERS[p.animal];
+      const wait = Math.ceil(p.powerCd);
+      setHtml(v.power, `<kbd>${k.power}</kbd> ${P.name} · ${wait > 0 ? `<span class="wait">${wait}</span>` : '<b>ready</b>'}`);
+      v.power.classList.toggle('ready', wait <= 0);
 
       let text = '', bad = false;
       if (v.flashTimer > 0) {
@@ -271,7 +325,7 @@ export class Hud {
         const f = p.aimTarget;
         text = `${f.def.name} · ${Math.ceil((f.hp / f.maxHp) * 100)}%`;
       } else if (p.buildHeld && pv) {
-        if (pv.ok) text = pv.sidekick ? `Let go to make it your sidekick for ${pv.cost} beans.` : pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
+        if (pv.ok) text = pv.sidekick ? `Let go to make it your sidekick for ${pv.cost} beans.` : pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : pv.type === 'barricade' ? `Let go to build it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
         else { text = FAIL_TEXT[pv.reason]; bad = true; }
       }
       v.prompt.hidden = !text || p.dizzy > 0;
@@ -332,11 +386,11 @@ export class Hud {
         c.fill();
       }
     }
-    // Walls, as lines. The fort's fence is drawn in the orcs' red.
+    // Walls, as lines. The fort's fence is drawn in the orcs' red, and barricades in the color of wood.
     c.lineCap = 'round';
     for (const w of game.walls) {
       const [x0, y0] = at(w.ax, w.az, Infinity), [x1, y1] = at(w.bx, w.bz, Infinity);
-      c.strokeStyle = w.kind === 'fence' ? 'rgba(255,107,94,0.8)' : 'rgba(250,249,246,0.6)';
+      c.strokeStyle = w.kind === 'fence' ? 'rgba(255,107,94,0.8)' : w.kind === 'barricade' ? BARRICADE_COLOR : 'rgba(250,249,246,0.6)';
       c.lineWidth = Math.max(3 * u, w.r * 2 * k);
       c.beginPath();
       c.moveTo(x0, y0);
@@ -386,6 +440,11 @@ export class Hud {
         c.closePath();
         c.fill();
         c.stroke();
+      } else if (o.def.flies) {
+        dot(o.x, o.z, 2.2, '#c77dff');
+      } else if (o.def.summons) {
+        // Necromancers are purple like mages, with a green ring, the color of their magic.
+        dot(o.x, o.z, r + 1, '#c77dff', '#8dff4a');
       } else if (o.def.casts) {
         dot(o.x, o.z, r + 1, '#c77dff', '#faf9f6');
       } else if (o.def.shoots) {
@@ -405,6 +464,8 @@ export class Hud {
       c.fill();
     }
     for (const a of game.arrows) dot(a.x, a.z, 1.8, '#faf9f6');
+    for (const b of game.babies) dot(b.x, b.z, 2.4, hexCss(DRAGON_COLORS.mother));
+    for (const dc of game.decoys) dot(dc.x, dc.z, 5, 'rgba(255,154,61,0.5)', '#ff9a3d');
     dot(0, 0, 8, '#ff8fc8', '#faf9f6');
     for (const sk of game.sidekicks) {
       const [x, y] = at(sk.x, sk.z);

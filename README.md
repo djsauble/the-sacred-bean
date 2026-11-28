@@ -2,11 +2,11 @@
 
 The unicorn ate the orcs' sacred bean. The orcs want it back. They are not polite about it.
 
-This is a split-screen, first-person game for one to four players on one computer. You are fluffy animals. Your job is to protect a pink unicorn, in a haunted woodland full of rainbows or in one of three other places. You throw fluff, grab beans, hatch dragon towers, and lead dragon sidekicks.
+This is a split-screen, first-person game for one to four players on one computer. You are fluffy animals, each with a power of its own. Your job is to protect a pink unicorn, in a haunted woodland full of rainbows or in one of three other places. You throw fluff, grab beans, hatch dragon towers, lead dragon sidekicks, and pick upgrades as you go.
 
 There are two games to play:
 
-- **Guard the Unicorn.** Outlast eight waves of orcs and the bean is gone for good.
+- **Guard the Unicorn.** Outlast ten waves of orcs and the bean is gone for good.
 - **Storm the Fortress.** The orcs have a spare bean in a fort. Knock down the keep to get it, while war parties march out to get the unicorn.
 
 It runs in a browser. There is no framework, no build step, and nothing to install but Node.
@@ -28,9 +28,21 @@ Each player joins with their own throw button. Up to four can play: two share th
 | Throw fluff   | Space     | Enter       | A or RT      |
 | Jump          | C         | M           | B or LT      |
 | Build or grow | F         | Right Shift | X or RB      |
-| Swap dragon   | R         | /           | Y or LB      |
+| Swap what you build | R   | /           | Y            |
+| Use your power | X        | N           | LB           |
 
-Esc pauses. On the title screen, turn left or right to pick your animal, and press 1, 2, or 3 to set how angry the orcs are. The controls and the options are folded away under "Controls and options".
+Esc pauses, and the pause card lists the upgrades you have. On the title screen, turn left or right to pick your animal, and press 1, 2, or 3 to set how angry the orcs are. Each seat shows what its animal can do. The controls and the options are folded away under "Controls and options".
+
+### The animals
+
+Every animal has a power, on its own button, and one thing it is always good at. A power takes a few seconds to come back after you use it.
+
+| Animal   | Power     | What it does                                                             | Always                              |
+| -------- | --------- | ------------------------------------------------------------------------ | ----------------------------------- |
+| Bunny    | Thump     | Leaps high and lands with a thump. Every orc close by is stunned.        | Jumps higher than anyone.           |
+| Kitten   | Yarn Ball | Rolls a ball of yarn. Every orc in its way gets tangled up.              | Shakes off being dizzy twice as fast. |
+| Bear Cub | Big Swipe | A mighty swipe that sends the orcs in front flying.                      | Has half again as much health.      |
+| Fox Kit  | Decoy     | Leaves a fake fox behind. Orcs close by go for it and not the unicorn.   | Sniffs out beans from twice as far. |
 
 Before the game starts you also choose:
 
@@ -57,24 +69,31 @@ Both choices are remembered for next time.
 
 - **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose.
 - **Orcs** come in waves from the tree line. A red glow shows where. Grunts are plain, Sneaks are fast, Brutes are tough, and Chief Grumblegut leads the last wave.
-  - Wargs hunt the nearest player instead of the unicorn. Jump as one lunges and its teeth miss. A warg that cannot catch you gives up after a while.
+  - **Squads.** Orcs do not run straight at the unicorn. They gather at the edge of the clearing, form up in a wedge, a line, or a column, and march in together. Brutes take the front and spell casters the back. The first squad comes straight in. The next ones swing left and right, so the unicorn is hit from three sides. Sneaks go in single file and come around the back. Close to the unicorn, a squad breaks ranks and charges.
+  - Warg Riders are orcs on wolves. They hunt the nearest player instead of the unicorn. Jump as one lunges and its teeth miss. A warg that cannot catch you gives up after a while. When the wolf has had enough fluff it runs off, and its rider falls off and fights on foot.
+  - Necromancers stop well short of the unicorn and call up bats. Bats fly over walls and barricades, straight to the unicorn. Fluff the Necromancer and all of its bats drop with it.
+  - Brutes and the chief do not walk around a wall. They smash a hole in it, and the orcs behind them pour through. Any orc that is shut out for long enough will start smashing too.
   - Archers stop at a distance and shoot, at you if you are close and at the unicorn if not. Sidestep or jump over an arrow, or stand behind a stone.
   - Mages cast two spells in turn. Fog hides the orcs inside it from your eyes, your aim help, and your radar. A hex puts one dragon tower to sleep. Both spells end when the mage does.
 - **The radar** in the corner of your view shows the orcs as red dots. It turns as you turn, so up is always the way you face. Wargs are orange arrowheads, mages are purple, and fog is a grey patch.
 - **Beans** drop from orcs. Walk near to grab them. The whole team shares one pile.
-- **Dragons** cost beans. Hold the build button to see where the tower will go, then let go to hatch it. Aim at a tower you already have to grow its dragon. Each dragon grows twice.
+- **Upgrades.** You start with one kind of dragon. After every wave the game stops and the team picks one upgrade from three. Turn left or right to move your marker, and throw to vote. The most votes wins, and a tie is settled by a coin toss. Upgrades make a tree: you need the Boom Dragon before you can have the Cyborg Dragon or Cluster Bombs, and so on. Each card says what it leads to. There are new dragons, new tricks for the dragons you have, barricades, and things for your fluff, your powers, and the unicorn. You will not get them all in one game.
+- **Dragons** cost beans. Hold the build button to see where the tower will go, then let go to hatch it. Aim at a tower you already have to grow its dragon. Each dragon grows twice. You start with the Ember Dragon and unlock the rest.
   - Ember Dragon: spits fire at one orc.
   - Frost Dragon: chills and slows every orc nearby.
   - Boom Dragon: lobs a bomb that blasts a crowd.
   - Cyborg Dragon: half machine. Its laser goes through every orc in a line, so put it where the orcs queue up. A Mage cannot put it to sleep, and the chief's roar does not scare it.
+  - Mother Dragon: does not fight. She hatches baby dragons, and they run out and nip the orcs. An orc can bonk a baby, and then she hatches another.
 - **Sidekicks.** Grow a dragon the second time and it leaves its roost to fly beside you. It fights as hard as a fully grown tower, and it goes for whatever you aim at. You can lead three. After that, fully grown dragons stay on their roosts.
-- **Walls.** Every clearing has a few long, low walls. Orcs cannot climb them. They walk around the ends, which bends their path and bunches them up. You can jump over a wall, or stand on top of one, and your fluff flies over it. Look at where the walls are before you choose where to hatch a dragon.
+- **Walls.** Every clearing has a few long, low walls. Orcs cannot climb them. Most walk around the ends, which bends their path and bunches them up. Brutes smash through. You can jump over a wall, or stand on top of one, and your fluff flies over it. Look at where the walls are before you choose where to hatch a dragon.
+- **Barricades** are an upgrade. Once you have it, swap to the barricade and build one like a dragon, for 10 beans. It lies across the way you are facing. Orcs walk around it or stop to smash it. Spiked Barricades are tougher and prick any orc that hits them.
 - **Jumping** gets you over walls, arrows, warg bites, and anything low: stumps, stones, tombstones, and bones. You can stand on those too. A warg cannot bite you while you stand on a wall.
 - **Dizzy.** An orc's club makes you dizzy for a few seconds. A friend who stands close gets you up sooner.
 - **Hurry.** Between waves, everyone can hold their throw button to bring the orcs on early.
 
 ### Storm the Fortress
 
+- **Upgrades** come from the fort. Every watchtower you knock down, and the gate, lets the team pick one.
 - **The fort** stands at the far end of the clearing. It shows as red squares on your radar. The keep has a green bean glowing in a cage on top. Around it is a fence of logs that nothing gets over or through.
 - **Watchtowers** stand in front. The archer on each one shoots at any player who comes close. Sidestep the arrows, or knock the tower down.
 - **The gate** is the only way in. Throw fluff at it until it falls. Then you can reach the keep.
@@ -84,7 +103,7 @@ Both choices are remembered for next time.
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, and the fort. The look of each place lives in `src/gfx/places.js`. The words of the story, and the lines on the ending card, live in `src/story.js`.
+Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, upgrades, and the animals' powers. The look of each place lives in `src/gfx/places.js`. The words of the story, and the lines on the ending card, live in `src/story.js`.
 
 ```sh
 npm test                # checks the rules of the game
@@ -98,6 +117,7 @@ Two links help when testing by eye:
 - `/?demo=2&t=120&view=orbit` skips ahead two minutes and watches from above.
 - Add `&mode=storm` for Storm the Fortress, `&place=forest`, `wasteland`, `tundra`, or `volcano` to pick the place, `&view=behind` for the view from behind, and `&steady=1` for the steady camera.
 - Add `&brief=1` to see the story card first.
+- Add `&upgrades=all` to start with every upgrade, or name some: `&upgrades=boom,cyborg,barricade`.
 
 ## Where things live
 

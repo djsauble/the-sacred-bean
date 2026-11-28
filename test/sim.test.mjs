@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { Game, wrapAngle, yawTo, wallDist, gateSpot } from '../src/sim/game.js';
 import { runBots, botInput, makeBot } from '../src/sim/bots.js';
 import {
-  ARENA, ARROW, DRAGONS, DRAGON_ORDER, FORT, MAGE, ORCS, PLACES, PLACE_ORDER, PLAYER, SIDEKICK, TOWER, UNICORN, WALL, WAVES,
+  ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, FORMATION, FORT, MAGE, NECRO, ORCS, PLACES, PLACE_ORDER,
+  PLAYER, POWERS, PUFF, RIDER, SIDEKICK, START_DRAGONS, TOWER, TRICKS, UNICORN, UPGRADES, UPGRADE_ORDER, WALL, WAVES,
   DIFFICULTY,
 } from '../src/sim/config.js';
 
@@ -385,20 +386,26 @@ test('every place has its own things in the clearing, and an unknown place is th
   assert.deepEqual(a.obstacles.map((o) => [o.x, o.z]), b.obstacles.map((o) => [o.x, o.z]));
 });
 
-test('swap cycles through every kind of dragon', () => {
-  const game = new Game({ players: [{}], seed: 1 });
+test('swap cycles through every kind of dragon the team has unlocked', () => {
+  // A new game has one kind of dragon, so swap has nothing to change to.
+  const plain = new Game({ players: [{}], seed: 1 });
+  assert.deepEqual(plain.buildList(), START_DRAGONS);
+  plain.step(DT, [{ ...idle, swap: true }]);
+  assert.equal(plain.players[0].pick, START_DRAGONS[0]);
+
+  const game = new Game({ players: [{}], seed: 1, upgrades: ['frost', 'boom', 'cyborg', 'mother'] });
   const p = game.players[0];
-  const seen = new Set([p.dragon]);
+  const seen = new Set([p.pick]);
   for (let i = 0; i < DRAGON_ORDER.length - 1; i++) {
     game.step(DT, [{ ...idle, swap: true }]);
     game.step(DT, [idle]);
-    seen.add(p.dragon);
+    seen.add(p.pick);
   }
   assert.equal(seen.size, DRAGON_ORDER.length);
-  assert.ok(DRAGON_ORDER.includes('cyborg'));
+  assert.ok(DRAGON_ORDER.includes('cyborg') && DRAGON_ORDER.includes('mother'));
   game.step(DT, [{ ...idle, swap: true }]);
   game.step(DT, [{ ...idle, swap: true }]); // holding the button does not keep cycling
-  assert.equal(p.dragon, [...seen][0]);
+  assert.equal(p.pick, [...seen][0]);
 });
 
 test('fluff hits an orc straight ahead, and a kill drops beans', () => {
@@ -556,7 +563,9 @@ test('every wave lists orcs that exist, and the last wave has the chief', () => 
   assert.ok(WAVES.at(-1).groups.some((g) => g.type === 'chief'));
   // The new kinds each turn up somewhere.
   const all = new Set(WAVES.flatMap((w) => w.groups.map((g) => g.type)));
-  for (const type of ['warg', 'archer', 'mage']) assert.ok(all.has(type), type);
+  for (const type of ['warg', 'archer', 'mage', 'necro']) assert.ok(all.has(type), type);
+  assert.equal(WAVES.length, 10);
+  assert.equal(new Game().waveCount, 10);
 });
 
 test('holding fire hurries the next wave, but only if everyone does', () => {
@@ -597,7 +606,7 @@ test('bots never leave the clearing or stand inside something solid', () => {
     if (i % 30) continue;
     for (const p of game.players) {
       assert.ok(Math.hypot(p.x, p.z) <= ARENA.radius, 'inside the clearing');
-      for (const o of game.obstacles) assert.ok(Math.hypot(p.x - o.x, p.z - o.z) >= o.r + PLAYER.radius - 0.05);
+      for (const o of game.obstacles) assert.ok(p.y >= o.h - 0.05 || Math.hypot(p.x - o.x, p.z - o.z) >= o.r + PLAYER.radius - 0.05, 'not inside a stone');
       for (const t of game.towers) assert.ok(Math.hypot(p.x - t.x, p.z - t.z) >= TOWER.radius + PLAYER.radius - 0.05);
       for (const w of game.walls) assert.ok(p.y >= w.h - 0.05 || wallDist(w, p.x, p.z) >= w.r + PLAYER.radius - 0.05, 'not inside a wall');
     }
@@ -694,7 +703,7 @@ test('an orc has to walk around a wall', () => {
   assert.ok(walled.time > open.time + 1, 'but it took longer');
 });
 
-test('orcs of every size get around the walls of a real clearing', () => {
+test('orcs of every size get past the walls of a real clearing', () => {
   for (const seed of [3, 7, 12]) {
     const game = new Game({ players: [{}], seed });
     game.startWave(0);
@@ -807,6 +816,8 @@ test('fluff knocks down a watchtower, which drops beans', () => {
   run(game, 40, [{ ...idle, fire: true }]);
   assert.equal(watch.hp, 0);
   assert.ok(types(game).includes('fortDown'));
+  assert.ok(game.choice, 'a fallen watchtower is worth an upgrade');
+  game.resolveChoice();
   assert.ok(p.stats.smashed >= watch.maxHp);
   assert.ok(game.bank > DIFFICULTY.normal.startBeans || game.beans.length > 0, 'beans fell out');
   // What is left of it is no longer in the way.
@@ -865,6 +876,9 @@ test('the gate falls, the keep opens, the chief comes out, and knocking down the
   assert.equal(game.dragonTarget(gate.x, gate.z + 6, DRAGONS.ember, 0), gate, 'with no orcs about, a dragon turns on the fort');
   game.damageFort(gate, gate.maxHp, 0);
   assert.equal(keep.open, true);
+  game.step(DT, [idle]);
+  assert.ok(game.choice, 'the gate is worth an upgrade too');
+  game.resolveChoice();
   p.x = gate.x; p.z = gate.z + 5; p.yaw = yawTo(0, -1);
   run(game, 2.5, [{ ...idle, move: 1 }]);
   assert.ok(p.z < gate.z, 'walked in through the gap');
@@ -877,6 +891,8 @@ test('the gate falls, the keep opens, the chief comes out, and knocking down the
   game.damageFort(keep, keep.maxHp, 0);
   assert.equal(game.phase, 'won');
   assert.ok(game.score > FORT.keep.score);
+  game.step(DT, [idle]);
+  assert.equal(game.choice, null, 'there is nothing to pick once the keep is down');
 });
 
 test('bots can storm a gentle fortress', () => {
@@ -891,4 +907,737 @@ test('if nobody guards the unicorn during a raid, the orcs take the bean back', 
   const game = new Game({ players: [{}], seed: 3, mode: 'storm' });
   run(game, 600, [idle]);
   assert.equal(game.phase, 'lost');
+});
+
+// ----------------------------------------------------------------- upgrades
+
+// A quiet game for trying one thing: no walls, no stones, a wave under way with no orcs in it,
+// and a unicorn that keeps its horn to itself. One orc is due a very long time from now, so that
+// the wave does not end while the test is busy.
+const quietGame = (opts = {}) => {
+  const game = openGame({ players: [{}], seed: 1, ...opts });
+  game.startWave(0);
+  game.spawnQueue = [{ t: 1e9, type: 'grunt', angle: 0 }];
+  game.unicorn.zapCd = 1e9;
+  game.unicorn.ramCd = 1e9;
+  return game;
+};
+// An orc put down at (x, z). It stands still unless `stun` says otherwise.
+const orcAt = (game, type, x, z, stun = 99) => {
+  const orc = game.spawnOrc({ type, x, z });
+  orc.stun = stun;
+  return orc;
+};
+// A stone wall that can be smashed, like the ones every clearing has.
+const stoneWall = (x0, x1, z) => ({ ...lowWall(x0, x1, z), hp: WALL.hp, maxHp: WALL.hp });
+
+test('a new game has one kind of dragon, and upgrades unlock the rest', () => {
+  const game = new Game({ players: [{}, {}], seed: 1 });
+  assert.deepEqual(game.buildList(), ['ember']);
+  for (const p of game.players) assert.equal(p.pick, 'ember');
+  game.applyUpgrade('frost');
+  game.applyUpgrade('barricade');
+  assert.deepEqual(game.buildList(), ['ember', 'frost', 'barricade']);
+  game.applyUpgrade('frost');
+  game.applyUpgrade('nonsense');
+  assert.deepEqual(game.upgrades, ['frost', 'barricade'], 'an upgrade counts once, and only if it exists');
+});
+
+test('the upgrades make a tree: some are on offer only after others, and all can be had in the end', () => {
+  for (const id of UPGRADE_ORDER) {
+    for (const need of UPGRADES[id].needs || []) assert.ok(UPGRADES[need] && need !== id, `${id} needs ${need}`);
+    assert.ok(UPGRADES[id].name && UPGRADES[id].text);
+  }
+  for (const type of DRAGON_ORDER) assert.ok(START_DRAGONS.includes(type) || UPGRADES[type].kind === 'dragon', `${type} can be unlocked`);
+  const game = new Game({ players: [{}], seed: 8 });
+  assert.ok(!game.openUpgrades().includes('cyborg'), 'the cyborg needs the boom dragon first');
+  assert.ok(!game.openUpgrades().includes('spikes'));
+  let picks = 0;
+  while (game.offerChoice()) {
+    const { options } = game.choice;
+    assert.ok(options.length <= CHOICE.offers && new Set(options).size === options.length);
+    for (const id of options) assert.ok((UPGRADES[id].needs || []).every((n) => game.has(n)), `${id} was offered too soon`);
+    // While a new dragon can be had, one is on the table.
+    if (game.openUpgrades().some((id) => UPGRADES[id].kind === 'dragon')) assert.ok(options.some((id) => UPGRADES[id].kind === 'dragon'));
+    game.resolveChoice();
+    picks++;
+  }
+  assert.equal(picks, UPGRADE_ORDER.length);
+  assert.equal(game.choice, null);
+  assert.deepEqual(game.buildList(), [...DRAGON_ORDER, 'barricade']);
+});
+
+test('after a wave the team votes on an upgrade, and the game waits for them', () => {
+  const game = openGame({ players: [{}, {}, {}], seed: 2 });
+  game.startWave(0);
+  game.spawnQueue.length = 0;
+  game.step(DT, []);
+  assert.equal(game.phase, 'intermission');
+  const c = game.choice;
+  assert.ok(c, 'clearing the wave put upgrades to the vote');
+  assert.equal(c.options.length, CHOICE.offers);
+  assert.ok(types(game).includes('choice'));
+
+  // Nothing moves while the vote is on.
+  const time = game.time, timer = game.phaseTimer;
+  run(game, 1, [{ ...idle, move: 1 }, idle, idle]);
+  assert.equal(game.time, time);
+  assert.equal(game.phaseTimer, timer);
+  assert.ok(game.choice);
+
+  // Turning moves a player's marker one card at a time. Holding the turn does not keep it moving.
+  assert.deepEqual(c.picks, [1, 1, 1]);
+  run(game, 0.2, [{ ...idle, turn: 1 }, { ...idle, turn: 1 }, { ...idle, turn: -1 }]);
+  assert.deepEqual(c.picks, [2, 2, 0]);
+  run(game, 0.1, [idle, idle, idle]);
+  run(game, 0.1, [{ ...idle, turn: 1 }, idle, idle]);
+  assert.equal(c.picks[0], 0, 'the marker wraps around');
+  run(game, 0.1, [idle, idle, idle]);
+  run(game, 0.1, [{ ...idle, turn: -1 }, idle, idle]);
+  assert.deepEqual(c.picks, [2, 2, 0]);
+
+  // Throwing locks a vote in. When everyone has voted, the upgrade with the most votes wins.
+  const want = c.options[2];
+  game.step(DT, [{ ...idle, fire: true }, idle, idle]);
+  assert.deepEqual(c.locked, [true, false, false]);
+  run(game, 0.2, [{ ...idle, turn: 1 }, idle, idle]);
+  assert.equal(c.picks[0], 2, 'a locked vote stays put');
+  game.events.length = 0;
+  game.step(DT, [idle, { ...idle, fire: true }, { ...idle, fire: true }]);
+  assert.equal(game.choice, null);
+  assert.deepEqual(game.upgrades, [want]);
+  assert.ok(game.events.some((e) => e.type === 'upgrade' && e.id === want));
+  game.step(DT, [idle, idle, idle]);
+  assert.ok(game.time > time, 'and the game goes on');
+  assert.equal(game.choice, null, 'one pick for each wave');
+});
+
+test('a held throw button does not vote by accident, and a team that dithers gets a pick anyway', () => {
+  const game = openGame({ players: [{}], seed: 2 });
+  game.offerChoice();
+  run(game, CHOICE.grace + 1, [{ ...idle, fire: true }]);
+  assert.ok(game.choice, 'still held from the fight: no vote');
+  assert.equal(game.choice.locked[0], false);
+  run(game, CHOICE.time, [{ ...idle, fire: true }]);
+  assert.equal(game.choice, null);
+  assert.equal(game.upgrades.length, 1);
+  // Letting go and pressing again is a vote, and a lone player's vote settles it at once.
+  game.offerChoice();
+  run(game, CHOICE.grace + 0.1, [idle]);
+  game.step(DT, [{ ...idle, fire: true }]);
+  assert.equal(game.choice, null);
+  assert.equal(game.upgrades.length, 2);
+});
+
+test('fluff upgrades: heavy fluff hits harder and sticky fluff slows', () => {
+  const hurt = (upgrades) => {
+    const game = quietGame({ upgrades });
+    const p = game.players[0];
+    const orc = orcAt(game, 'brute', p.x - Math.sin(p.yaw) * 8, p.z - Math.cos(p.yaw) * 8);
+    game.step(DT, [{ ...idle, fire: true }]);
+    run(game, 0.5, [idle]);
+    return { lost: orc.maxHp - orc.hp, slow: orc.slow };
+  };
+  const plain = hurt([]), heavy = hurt(['heavy', 'sticky']);
+  assert.equal(plain.lost, PUFF.damage);
+  assert.equal(plain.slow, 1);
+  assert.equal(heavy.lost, PUFF.damage * TRICKS.heavy.damage);
+  assert.equal(heavy.slow, TRICKS.sticky.slow);
+});
+
+test('dragon upgrades: wildfire burns, deep freeze freezes, cluster bombs scatter, and overcharge widens the beam', () => {
+  // Wildfire: an orc hit by an ember dragon keeps losing health after the fireball lands.
+  const fire = quietGame({ upgrades: ['wildfire'] });
+  fire.towers.push(tower('ember', 0, 12, { cd: 0 }));
+  const lit = orcAt(fire, 'brute', 0, 17);
+  run(fire, 0.6, [idle]);
+  fire.towers[0].cd = 1e9;
+  const after = lit.hp;
+  assert.ok(lit.burn > 0, 'it is alight');
+  run(fire, 1, [idle]);
+  assert.ok(lit.hp < after, 'and still burning');
+  run(fire, TRICKS.wildfire.time, [idle]);
+  const out = lit.hp;
+  run(fire, 1, [idle]);
+  assert.equal(lit.hp, out, 'the fire goes out in the end');
+
+  // Deep freeze: every fourth breath stops orcs in their tracks.
+  const ice = quietGame({ upgrades: ['frost', 'deepfreeze'] });
+  ice.towers.push(tower('frost', 0, 12, { cd: 0 }));
+  const cold = orcAt(ice, 'brute', 0, 15, 0);
+  let froze = 0;
+  for (let i = 0; i < 60 * 6; i++) {
+    ice.step(DT, [idle]);
+    froze += ice.events.filter((e) => e.type === 'frostPulse' && e.freeze).length;
+    ice.events.length = 0;
+  }
+  assert.ok(froze >= 1, 'a freezing breath came');
+  const plainIce = quietGame({ upgrades: ['frost'] });
+  plainIce.towers.push(tower('frost', 0, 12, { cd: 0 }));
+  orcAt(plainIce, 'brute', 0, 15, 0);
+  run(plainIce, 6, [idle]);
+  assert.ok(!plainIce.events.some((e) => e.type === 'frostPulse' && e.freeze), 'not without the upgrade');
+  assert.ok(cold.hp < cold.maxHp);
+
+  // Cluster bombs: three little bombs follow the big one.
+  const boom = quietGame({ upgrades: ['boom', 'cluster'] });
+  boom.towers.push(tower('boom', 0, 12, { cd: 0 }));
+  orcAt(boom, 'brute', 0, 20);
+  run(boom, 2.2, [idle]);
+  const lands = boom.events.filter((e) => e.type === 'bombLand');
+  assert.equal(lands.filter((e) => !e.mini).length, 1);
+  assert.equal(lands.filter((e) => e.mini).length, TRICKS.cluster.count);
+
+  // Overcharge: the laser reaches an orc standing a little to the side, and hits harder.
+  const beam = (upgrades) => {
+    const game = quietGame({ upgrades });
+    game.towers.push(tower('cyborg', 0, 12, { cd: 0 }));
+    const mark = orcAt(game, 'brute', 0, 18);
+    const side = orcAt(game, 'grunt', DRAGONS.cyborg.width + ORCS.grunt.radius + 0.4, 22);
+    run(game, 0.5, [idle]);
+    return { mark: mark.maxHp - mark.hp, side: side.maxHp - side.hp };
+  };
+  const thin = beam(['boom', 'cyborg']), wide = beam(['boom', 'cyborg', 'overcharge']);
+  assert.equal(thin.side, 0);
+  assert.ok(wide.side > 0);
+  assert.equal(wide.mark, thin.mark * TRICKS.overcharge.damage);
+});
+
+test('unicorn and team upgrades: storm horn, thick hide, bean magnet, and second wind', () => {
+  // Storm horn: the lightning jumps to five orcs.
+  const game = quietGame({ upgrades: ['horn'] });
+  for (let i = 0; i < 6; i++) orcAt(game, 'brute', 9 + i * 2, 0);
+  game.unicorn.zapCd = 0;
+  game.step(DT, [idle]);
+  assert.equal(game.events.find((e) => e.type === 'zap').points.length, TRICKS.horn.damage.length);
+  assert.equal(game.unicorn.zapCd, TRICKS.horn.cooldown);
+
+  // Thick hide: more health, and some of it back at once.
+  const hide = new Game({ players: [{}], seed: 1 });
+  hide.unicorn.hp = 20;
+  hide.applyUpgrade('hide');
+  assert.equal(hide.unicorn.maxHp, UNICORN.maxHp * TRICKS.hide.hp);
+  assert.equal(hide.unicorn.hp, 20 + TRICKS.hide.heal);
+
+  // Bean magnet: every pile has one more bean, and beans come from farther off.
+  const rich = quietGame({ upgrades: ['magnet'] });
+  const orc = orcAt(rich, 'grunt', 0, 20);
+  rich.damageOrc(orc, 999, 0);
+  assert.equal(rich.beans[0].value, ORCS.grunt.beans + TRICKS.magnet.beans);
+  const p = rich.players[0];
+  p.x = 0; p.z = 20 + PLAYER.magnet * 1.6;
+  const bank = rich.bank;
+  run(rich, 2, [idle]);
+  assert.equal(rich.bank, bank + ORCS.grunt.beans + TRICKS.magnet.beans, 'pulled in from out of the usual reach');
+
+  // Second wind: powers come back sooner.
+  const slow = quietGame({ players: [{ animal: 'bear' }] }), fast = quietGame({ players: [{ animal: 'bear' }], upgrades: ['wind'] });
+  slow.step(DT, [{ ...idle, power: true }]);
+  fast.step(DT, [{ ...idle, power: true }]);
+  assert.equal(slow.players[0].powerCd, POWERS.bear.cooldown);
+  assert.equal(fast.players[0].powerCd, POWERS.bear.cooldown * TRICKS.wind.cooldown);
+});
+
+// ------------------------------------------------------------ mother dragons
+
+test('a mother dragon hatches babies, up to her brood, and they nip the orcs', () => {
+  const game = quietGame({ upgrades: ['mother'] });
+  const mom = tower('mother', 0, 12, { cd: 0 });
+  game.towers.push(mom);
+  const M = DRAGONS.mother;
+  game.step(DT, [idle]);
+  assert.equal(game.babies.length, 1, 'the first egg hatches at once');
+  assert.ok(types(game).includes('hatch'));
+  run(game, M.cooldown[0] * M.brood[0] + 2, [idle]);
+  assert.equal(game.babies.length, M.brood[0], 'she keeps only so many');
+  // With no orc about, they stay by the roost.
+  for (const b of game.babies) assert.ok(Math.hypot(b.x - mom.x, b.z - mom.z) < 3);
+
+  const orc = orcAt(game, 'brute', 0, 20);
+  orc.hp = orc.maxHp = 1e6;
+  run(game, 3, [idle]);
+  assert.ok(orc.hp < orc.maxHp, 'the babies ran out and nipped it');
+  for (const b of game.babies) assert.ok(Math.hypot(b.x - orc.x, b.z - orc.z) < 2.2);
+  // An orc beyond her reach is left alone.
+  orc.x = 0; orc.z = 12 + M.range[0] + 6; orc.hp = orc.maxHp;
+  run(game, 4, [idle]);
+  const hp = orc.hp;
+  run(game, 2, [idle]);
+  assert.equal(orc.hp, hp);
+
+  // Big Brood means more babies.
+  game.applyUpgrade('brood');
+  run(game, M.cooldown[0] * 3, [idle]);
+  assert.equal(game.babies.length, M.brood[0] + TRICKS.brood.more);
+});
+
+test('an orc can bonk a baby dragon, and the mother hatches another', () => {
+  const game = quietGame({ upgrades: ['mother'] });
+  const mom = tower('mother', 0, 12, { cd: 0 });
+  game.towers.push(mom);
+  game.step(DT, [idle]);
+  mom.cd = 1e9; // no more eggs for now
+  const baby = game.babies[0];
+  const orc = orcAt(game, 'brute', 0, 16, 0);
+  orc.hp = orc.maxHp = 1e6;
+  game.events.length = 0;
+  run(game, 6, [idle]);
+  assert.ok(baby.hp <= 0, 'the brute got it');
+  assert.equal(game.babies.length, 0);
+  assert.ok(types(game).includes('babyDown'));
+  mom.cd = 0;
+  orc.stun = 99;
+  run(game, DRAGONS.mother.cooldown[0] + 1, [idle]);
+  assert.ok(game.babies.length >= 1, 'a new one hatched');
+});
+
+test('a mother dragon can be a sidekick, and her babies go with her', () => {
+  const game = openGame({ players: [{}], seed: 1, upgrades: ['mother'] });
+  game.phaseTimer = 1e9;
+  game.bank = 5000;
+  const p = game.players[0];
+  p.pick = 'mother';
+  grow(game);
+  assert.equal(game.towers[0].type, 'mother');
+  run(game, 1, [idle]);
+  assert.equal(game.babies.length, 1);
+  grow(game);
+  assert.ok(grow(game).includes('sidekick'));
+  const mom = game.sidekicks[0];
+  assert.equal(game.babies[0].mom, mom.id, 'the baby still knows its mother');
+  p.yaw += 2;
+  run(game, 7, [{ ...idle, move: 1 }]);
+  assert.ok(game.babies.length >= 2, 'she kept hatching on the wing');
+  for (const b of game.babies) assert.ok(Math.hypot(b.x - mom.x, b.z - mom.z) < 5, 'and the babies kept up');
+});
+
+// ---------------------------------------------------- necromancers and riders
+
+test('a necromancer stops well short of the unicorn and calls up bats', () => {
+  const game = quietGame();
+  game.unicorn.hp = game.unicorn.maxHp = 1e6;
+  game.players[0].x = -30; game.players[0].z = 0;
+  const necro = orcAt(game, 'necro', 0, 30, 0);
+  game.walls.push(lowWall(-12, 12, 8)); // a long wall between the necromancer and the unicorn
+  let summoned = false;
+  for (let i = 0; i < 60 * 40; i++) {
+    game.step(DT, [idle]);
+    if (types(game).includes('summon')) summoned = true;
+    game.events.length = 0;
+    assert.ok(game.orcs.filter((o) => o.type === 'bat').length <= NECRO.maxBats, 'never more than a few bats at once');
+  }
+  assert.ok(summoned);
+  assert.ok(Math.hypot(necro.x, necro.z) > NECRO.standoff - 1, 'it hangs back');
+  const bats = game.orcs.filter((o) => o.type === 'bat');
+  assert.equal(bats.length, NECRO.maxBats);
+  assert.ok(bats.every((b) => b.master === necro.id));
+  assert.ok(game.unicorn.hp < game.unicorn.maxHp, 'the bats flew over the wall and bit the unicorn');
+  assert.ok(bats.some((b) => Math.hypot(b.x, b.z) < 3));
+
+  // Bats do not bother players, and they drop with their necromancer.
+  const p = game.players[0];
+  p.x = bats[0].x; p.z = bats[0].z;
+  run(game, 1, [idle]);
+  assert.equal(p.hp, p.maxHp);
+  game.events.length = 0;
+  game.damageOrc(necro, 1e9, 0);
+  game.step(DT, [idle]);
+  assert.equal(game.orcs.length, 0, 'no necromancer, no bats');
+  assert.equal(game.phase, 'wave');
+  assert.ok(types(game).includes('dispel'));
+  assert.equal(game.beans.length, 1, 'only the necromancer drops beans');
+});
+
+test('a warg is an orc on a wolf: when the wolf has had enough, the rider fights on foot', () => {
+  const game = quietGame();
+  assert.equal(ORCS.warg.rider, 'grunt');
+  const warg = orcAt(game, 'warg', 0, 25);
+  game.players[0].dizzy = 1e9;
+  game.events.length = 0;
+  game.damageOrc(warg, 999, 0);
+  assert.ok(types(game).includes('dismount'));
+  game.step(DT, [idle]);
+  assert.equal(game.orcs.length, 1);
+  const rider = game.orcs[0];
+  assert.equal(rider.type, 'grunt');
+  assert.ok(rider.stun > 0, 'he lands in a heap');
+  assert.ok(rider.maxHp < ORCS.grunt.hp && rider.maxHp === Math.max(1, Math.round(ORCS.grunt.hp * RIDER.hp)));
+  run(game, 30, [idle]);
+  assert.ok(game.unicorn.hp < game.unicorn.maxHp, 'he gets up and walks to the unicorn');
+});
+
+// ------------------------------------------------------ walls and barricades
+
+test('a brute smashes a hole in a wall, and the orcs behind it pour through', () => {
+  const game = quietGame();
+  game.unicorn.hp = game.unicorn.maxHp = 1e6;
+  game.players[0].x = -30; game.players[0].z = 0;
+  game.walls.push(stoneWall(-9, 9, 20));
+  const brute = orcAt(game, 'brute', 0, 26, 0);
+  let wide = 0, hurt = false, down = null;
+  for (let i = 0; i < 60 * 30 && !down; i++) {
+    game.step(DT, [idle]);
+    wide = Math.max(wide, Math.abs(brute.x));
+    hurt = hurt || types(game).includes('wallHurt');
+    down = game.events.find((e) => e.type === 'wallDown') || null;
+    game.events.length = 0;
+  }
+  assert.ok(hurt && down, 'the wall came down');
+  assert.ok(wide < 2, 'the brute did not go around');
+  // The wall is now two walls, with a gap the brute fits through.
+  const pieces = game.walls.filter((w) => w.kind === 'wall');
+  assert.equal(pieces.length, 2);
+  assert.equal(down.left, 2);
+  for (const w of pieces) assert.ok(wallDist(w, down.x, down.z) >= ORCS.brute.radius + WALL.radius, 'room to pass');
+  assert.ok(game.wallsVersion > 0, 'and the renderer has been told');
+  // A grunt behind the brute takes the gap, and does not walk out to the end.
+  const grunt = orcAt(game, 'grunt', 0.5, 27, 0);
+  let gruntWide = 0;
+  for (let i = 0; i < 60 * 25; i++) {
+    game.step(DT, [idle]);
+    gruntWide = Math.max(gruntWide, Math.abs(grunt.x));
+  }
+  assert.ok(Math.hypot(brute.x, brute.z) < 5, 'the brute reached the unicorn');
+  assert.ok(Math.hypot(grunt.x, grunt.z) < 5, 'so did the grunt');
+  assert.ok(gruntWide < 4, 'through the hole');
+});
+
+test('a grunt walks around a wall, but orcs that are shut out smash their way in', () => {
+  // A wall that can be broken is still a wall to a grunt: it goes around.
+  const open = quietGame();
+  open.players[0].x = -30; open.players[0].z = 0;
+  open.walls.push(stoneWall(-5, 5, 20));
+  const walker = orcAt(open, 'grunt', 0.5, 30, 0);
+  run(open, 25, [idle]);
+  assert.ok(Math.hypot(walker.x, walker.z) < 5);
+  assert.equal(open.walls[0].hp, WALL.hp, 'not a scratch on the wall');
+
+  // Shut in a pen with no way out, it gives up looking and starts hitting.
+  const pen = quietGame();
+  pen.unicorn.hp = pen.unicorn.maxHp = 1e6;
+  pen.players[0].x = -30; pen.players[0].z = 0;
+  const wallOf = (ax, az, bx, bz) => ({ kind: 'barricade', r: BARRICADE.radius, h: BARRICADE.height, hp: BARRICADE.hp, maxHp: BARRICADE.hp, seed: 0, ax, az, bx, bz });
+  pen.walls.push(wallOf(-2.5, 17.5, 2.5, 17.5), wallOf(-2.5, 22.5, 2.5, 22.5), wallOf(-2.5, 17.5, -2.5, 22.5), wallOf(2.5, 17.5, 2.5, 22.5));
+  const shut = orcAt(pen, 'grunt', 0, 20, 0);
+  pen.events.length = 0;
+  run(pen, 40, [idle]);
+  assert.ok(types(pen).includes('wallDown'), 'it broke out');
+  assert.equal(pen.walls.length, 3, 'a broken barricade is gone altogether');
+  assert.ok(Math.hypot(shut.x, shut.z) < 5, 'and went on to the unicorn');
+});
+
+test('with the upgrade, a player builds barricades for beans', () => {
+  const game = openGame({ players: [{}], seed: 1 });
+  game.phaseTimer = 1e9;
+  game.bank = 200;
+  const p = game.players[0];
+  p.x = 0; p.z = 12; p.yaw = yawTo(0, 1);
+  // Not without the upgrade.
+  game.step(DT, [{ ...idle, swap: true }]);
+  assert.equal(p.pick, 'ember');
+  game.applyUpgrade('barricade');
+  game.step(DT, [idle]);
+  game.step(DT, [{ ...idle, swap: true }]);
+  assert.equal(p.pick, 'barricade');
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.type, 'barricade');
+  assert.equal(p.preview.ok, true);
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  assert.ok(types(game).includes('barricadeBuilt'));
+  assert.equal(game.bank, 200 - BARRICADE.cost);
+  const b = game.walls[0];
+  assert.equal(b.kind, 'barricade');
+  assert.equal(b.hp, BARRICADE.hp);
+  // It lies across the way the player faces, a little in front.
+  assert.ok(Math.abs(b.az - b.bz) < 1e-6 && Math.abs(Math.abs(b.ax - b.bx) - BARRICADE.length) < 1e-6);
+  assert.ok(Math.abs(b.az - (12 + TOWER.reach)) < 1e-6);
+  // The player cannot walk through it, but can jump it. An orc has to go around.
+  run(game, 1.5, [{ ...idle, move: 1 }]);
+  assert.ok(p.z < b.az - BARRICADE.radius);
+  // No building one on top of another, or next to the unicorn.
+  p.x = 0; p.z = 12.5;
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.reason, 'blocked');
+  p.x = 0; p.z = 3; p.yaw = yawTo(0, -1);
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.reason, 'unicorn');
+  // And only so many.
+  for (let i = 1; i < BARRICADE.max; i++) {
+    const a = (i / BARRICADE.max) * Math.PI * 2;
+    p.x = Math.sin(a) * 20; p.z = Math.cos(a) * 20; p.yaw = yawTo(p.x, p.z);
+    grow(game);
+  }
+  assert.equal(game.walls.length, BARRICADE.max);
+  p.x = 0; p.z = -24; p.yaw = yawTo(0, -1);
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.reason, 'many');
+});
+
+test('a brute breaks a barricade, and spikes make it pay', () => {
+  const smash = (upgrades) => {
+    const game = quietGame({ upgrades });
+    game.unicorn.hp = game.unicorn.maxHp = 1e6;
+    game.bank = 100;
+    const p = game.players[0];
+    p.x = 0; p.z = 16; p.yaw = yawTo(0, 1);
+    p.pick = 'barricade';
+    grow(game);
+    assert.equal(game.walls.length, 1);
+    p.x = -30; p.z = 0;
+    p.dizzy = 1e9;
+    const brute = orcAt(game, 'brute', 0, 26, 0);
+    let time = 0;
+    while (game.walls.length && time < 60) { game.step(DT, [idle]); time += DT; }
+    return { time, hurt: brute.maxHp - brute.hp, down: !game.walls.length };
+  };
+  const plain = smash(['barricade']), spiked = smash(['barricade', 'spikes']);
+  assert.ok(plain.down && spiked.down);
+  assert.equal(plain.hurt, 0);
+  assert.ok(spiked.hurt >= BARRICADE.prick, 'the spikes pricked it');
+  assert.ok(spiked.time > plain.time, 'and held it up for longer');
+  // Barricades that are already up get their spikes when the upgrade is picked.
+  const game = quietGame({ upgrades: ['barricade'] });
+  game.bank = 100;
+  game.players[0].pick = 'barricade';
+  game.players[0].x = 0; game.players[0].z = 16; game.players[0].yaw = yawTo(0, 1);
+  grow(game);
+  game.applyUpgrade('spikes');
+  assert.equal(game.walls[0].hp, BARRICADE.spikedHp);
+  assert.equal(game.walls[0].spiked, true);
+});
+
+// ---------------------------------------------------------------- formations
+
+test('orcs form up in squads at the edge of the clearing and march in together', () => {
+  const game = openGame({ players: [{}], seed: 4 });
+  game.unicorn.zapCd = 1e9;
+  game.unicorn.ramCd = 1e9;
+  game.unicorn.hp = game.unicorn.maxHp = 1e6;
+  game.players[0].dizzy = 1e9;
+  game.startWave(0);
+  const total = game.spawnQueue.length;
+  let marched = null, charged = null, apart = 0, mustered = 0;
+  for (let i = 0; i < 60 * 60 && !charged; i++) {
+    game.step(DT, [idle]);
+    for (const e of game.events) {
+      if (e.type === 'march' && !marched) {
+        marched = e;
+        // Before they set off, they are all standing together at the edge.
+        const sq = game.squads.find((s) => s.state === 'march');
+        mustered = sq.members.length;
+        for (const o of sq.members) assert.ok(Math.hypot(o.x, o.z) > FORMATION.rally - 6, 'formed up at the edge');
+      }
+      if (e.type === 'charge') charged = e;
+    }
+    game.events.length = 0;
+    const sq = game.squads.find((s) => s.state === 'march');
+    if (sq && sq.members.length > 1 && Math.hypot(sq.x, sq.z) < 26) {
+      // On the march, nobody is far from the middle of the squad.
+      for (const o of sq.members) apart = Math.max(apart, Math.hypot(o.x - sq.x, o.z - sq.z));
+    }
+  }
+  assert.ok(marched && charged, 'a squad marched, then charged');
+  assert.ok(mustered >= 3, 'several orcs set off together');
+  assert.ok(apart > 0 && apart < 7, 'and kept together on the way');
+  assert.ok(Math.abs(Math.hypot(charged.x, charged.z) - FORMATION.charge) < 1, 'they broke ranks close to the unicorn');
+  // Once they charge, they fight like any orc.
+  run(game, 12, [idle]);
+  assert.ok(game.unicorn.hp < game.unicorn.maxHp);
+  assert.ok(total >= mustered);
+});
+
+test('later squads swing around to hit the unicorn from the side, and sneaks come from behind', () => {
+  const game = openGame({ players: [{}], seed: 4 });
+  game.unicorn.zapCd = 1e9;
+  game.unicorn.ramCd = 1e9;
+  game.unicorn.hp = game.unicorn.maxHp = 1e6;
+  game.players[0].dizzy = 1e9;
+  game.startWave(1); // grunts and sneaks, all from one side
+  const gate = game.gates[0];
+  const from = { x: Math.sin(gate), z: Math.cos(gate) };
+  const sides = new Set(), charges = [];
+  let seen = 0;
+  for (let i = 0; i < 60 * 90; i++) {
+    game.step(DT, [idle]);
+    for (const e of game.events) {
+      if (e.type === 'march') { sides.add(`${e.kind}:${e.side}`); seen++; }
+      if (e.type === 'charge') charges.push({ kind: e.kind, along: (e.x * from.x + e.z * from.z) / Math.hypot(e.x, e.z) });
+    }
+    game.events.length = 0;
+  }
+  assert.ok(seen >= 3);
+  assert.ok(sides.has('foot:0'), 'one squad came straight in');
+  assert.ok(sides.has('foot:-1') || sides.has('foot:1'), 'another went around');
+  assert.ok([...sides].some((s) => s.startsWith('sneak:')), 'the sneaks made a squad of their own');
+  // The straight squad arrives from the gate side. The sneaks arrive from somewhere else altogether.
+  assert.ok(charges.some((c) => c.kind === 'foot' && c.along > 0.9));
+  assert.ok(charges.some((c) => c.kind === 'sneak' && c.along < 0.3), 'sneaks came in from the side or the back');
+});
+
+test('in a squad, brutes take the front and spell casters the back', () => {
+  const game = openGame({ players: [{}], seed: 4 });
+  game.startWave(3);
+  game.spawnQueue.length = 0;
+  const spawn = (type) => game.spawnOrc({ type, angle: game.gates[0], gate: 0 });
+  const mage = spawn('mage'), grunt = spawn('grunt'), brute = spawn('brute'), archer = spawn('archer');
+  const sq = mage.squad;
+  assert.ok(sq && [grunt, brute, archer].every((o) => o.squad === sq), 'they are all one squad');
+  assert.deepEqual(sq.members, [brute, grunt, archer, mage]);
+  // The chief and the bats belong to no squad.
+  assert.equal(spawn('chief').squad, null);
+  assert.equal(game.spawnOrc({ type: 'grunt', x: 0, z: 20 }).squad, null, 'nor does an orc that just turns up');
+  // Sneaks and wargs keep to their own kind.
+  assert.notEqual(spawn('runner').squad, sq);
+  assert.equal(spawn('warg').squad.kind, 'pack');
+});
+
+// ------------------------------------------------------------- animal powers
+
+test('every animal has a power and something it is good at', () => {
+  for (const animal of Object.keys(POWERS)) {
+    const P = POWERS[animal];
+    assert.ok(P.name && P.text && P.trait && P.cooldown > 0, animal);
+  }
+  const hp = (animal) => new Game({ players: [{ animal }] }).players[0].maxHp;
+  assert.equal(hp('bear'), PLAYER.maxHp * POWERS.bear.hp);
+  assert.equal(hp('bunny'), PLAYER.maxHp);
+
+  // The bunny jumps higher than the rest.
+  const peak = (animal) => {
+    const game = openGame({ players: [{ animal }], seed: 1 });
+    game.phaseTimer = 1e9;
+    let top = 0;
+    game.step(DT, [{ ...idle, jump: true }]);
+    for (let i = 0; i < 90; i++) { game.step(DT, [idle]); top = Math.max(top, game.players[0].y); }
+    return top;
+  };
+  assert.ok(peak('bunny') > peak('fox') * 1.3);
+
+  // The kitten is dizzy for half as long.
+  const dizzy = (animal) => {
+    const game = new Game({ players: [{ animal }] });
+    const p = game.players[0];
+    game.hurtPlayer(p, 999, { x: p.x + 1, z: p.z });
+    return p.dizzy;
+  };
+  assert.equal(dizzy('kitten'), PLAYER.dizzyTime * POWERS.kitten.dizzy);
+  assert.equal(dizzy('bear'), PLAYER.dizzyTime);
+
+  // The fox pulls beans in from farther off.
+  const grab = (animal) => {
+    const game = quietGame({ players: [{ animal }] });
+    const p = game.players[0];
+    p.x = 0; p.z = 20;
+    game.beans.push({ id: 1, x: 0, z: 20 + PLAYER.magnet * 1.5, value: 3, age: 0, homing: false });
+    run(game, 2, [idle]);
+    return game.beans.length;
+  };
+  assert.equal(grab('fox'), 0);
+  assert.equal(grab('bear'), 1);
+});
+
+test('a power has to recharge, and a dizzy animal cannot use it', () => {
+  const game = quietGame({ players: [{ animal: 'bear' }] });
+  const p = game.players[0];
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.ok(types(game).includes('power'));
+  assert.equal(p.stats.powers, 1);
+  game.step(DT, [idle]);
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.ok(types(game).includes('powerFail'));
+  assert.equal(p.stats.powers, 1);
+  run(game, POWERS.bear.cooldown, [idle]);
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.equal(p.stats.powers, 2);
+  p.powerCd = 0;
+  p.dizzy = 5;
+  game.step(DT, [idle]);
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.equal(p.stats.powers, 2);
+});
+
+test("the bunny's thump stuns the orcs around where it lands", () => {
+  const game = quietGame({ players: [{ animal: 'bunny' }] });
+  const p = game.players[0];
+  p.x = 0; p.z = 20;
+  const near = orcAt(game, 'grunt', 2.5, 21, 0), far = orcAt(game, 'grunt', 0, 20 + POWERS.bunny.radius + 4, 0);
+  near.hp = near.maxHp = 100; far.hp = far.maxHp = 100;
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.ok(p.vy > PLAYER.jumpSpeed, 'a great leap');
+  assert.equal(near.stun, 0, 'nothing happens until it lands');
+  game.events.length = 0;
+  let top = 0;
+  for (let i = 0; i < 120 && !types(game).includes('thump'); i++) { game.step(DT, [idle]); top = Math.max(top, p.y); }
+  assert.ok(types(game).includes('thump'));
+  assert.ok(top > 2);
+  assert.ok(near.stun > 0 && near.hp < near.maxHp);
+  assert.equal(far.stun, 0);
+  assert.equal(far.hp, far.maxHp);
+});
+
+test("the kitten's yarn ball tangles every orc in a line", () => {
+  const game = quietGame({ players: [{ animal: 'kitten' }] });
+  const p = game.players[0];
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, 1);
+  const line = [14, 18, 22].map((z) => orcAt(game, 'grunt', 0, z, 0));
+  const aside = orcAt(game, 'grunt', 5, 18, 0);
+  for (const o of [...line, aside]) o.hp = o.maxHp = 100;
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.equal(game.yarns.length, 1);
+  run(game, 1, [idle]);
+  for (const o of line) assert.ok(o.stun > 0 && o.hp === 100 - POWERS.kitten.damage, 'tangled, once');
+  assert.equal(aside.stun, 0);
+  run(game, POWERS.kitten.life, [idle]);
+  assert.equal(game.yarns.length, 0, 'the ball rolls away');
+});
+
+test("the bear's swipe sends the orcs in front flying", () => {
+  const game = quietGame({ players: [{ animal: 'bear' }] });
+  const p = game.players[0];
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, 1);
+  const front = orcAt(game, 'grunt', 0.5, 13, 0), behind = orcAt(game, 'grunt', 0, 7, 0);
+  front.hp = front.maxHp = 100; behind.hp = behind.maxHp = 100;
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.equal(front.hp, 100 - POWERS.bear.damage);
+  assert.equal(behind.hp, 100, 'the one behind is out of the way');
+  run(game, 0.4, [idle]);
+  assert.ok(front.z > 14, 'knocked back');
+});
+
+test("the fox's decoy draws orcs off the unicorn until it is found out", () => {
+  const game = quietGame({ players: [{ animal: 'fox' }] });
+  const p = game.players[0];
+  p.x = 8; p.z = 14;
+  const grunt = orcAt(game, 'grunt', 0, 18, 0);
+  const archer = orcAt(game, 'archer', 2, 20, 0);
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.equal(game.decoys.length, 1);
+  const decoy = game.decoys[0];
+  p.x = -30; p.z = 0; // the real fox slips away
+  p.dizzy = 1e9;
+  run(game, 4, [idle]);
+  assert.ok(Math.hypot(grunt.x - decoy.x, grunt.z - decoy.z) < 2, 'the grunt went for the fake fox');
+  assert.ok(decoy.hp < POWERS.fox.hp, 'and clubbed it');
+  assert.equal(game.unicorn.hp, game.unicorn.maxHp);
+  assert.ok(Math.hypot(archer.x - decoy.x, archer.z - decoy.z) > 4, 'the archer was not fooled');
+  game.events.length = 0;
+  run(game, POWERS.fox.life, [idle]);
+  assert.equal(game.decoys.length, 0, 'it does not last');
+  assert.ok(types(game).includes('decoyGone'));
+  run(game, 15, [idle]);
+  assert.ok(game.unicorn.hp < game.unicorn.maxHp, 'then the grunt remembers the unicorn');
+});
+
+test('bots vote, and a whole game of ten waves can be won with what they pick', () => {
+  const game = runBots(new Game({ players: [{ animal: 'bunny' }, { animal: 'kitten' }, { animal: 'bear' }, { animal: 'fox' }], difficulty: 'easy', seed: 17 }));
+  assert.equal(game.phase, 'won');
+  assert.equal(game.wave, 9);
+  assert.equal(game.upgrades.length, 9, 'one upgrade after each wave but the last');
+  assert.ok(game.buildList().length > 1, 'they unlocked more dragons');
+  for (const p of game.players) assert.ok(p.stats.powers > 0, `the ${p.animal} used its power`);
+  const storm = runBots(new Game({ players: [{}, {}], difficulty: 'easy', seed: 11, mode: 'storm' }));
+  assert.equal(storm.phase, 'won');
+  assert.ok(storm.upgrades.length >= 1 && storm.upgrades.length <= FORT.watch.spots.length + 1, 'one upgrade for each part of the fort they knocked down');
 });
