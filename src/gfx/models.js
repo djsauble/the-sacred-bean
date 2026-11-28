@@ -1,0 +1,574 @@
+// Every model in the game, built from balls, tubes, and boxes.
+// All characters face -z. Each build function returns { mesh, bones, pose }.
+// pose(out, offset, base, state) writes the bone matrices for one frame.
+
+import { MeshBuilder } from './shapes.js';
+import { bone, ident, translate, rotY, rotZ, rotX, scale, copy } from './math.js';
+import { makeRng } from '../sim/rng.js';
+
+const TAU = Math.PI * 2;
+const INK = 0x1c1420;
+const WHITE = 0xffffff;
+export const RAINBOW = [0xff4d5e, 0xff9a3d, 0xffe14d, 0x4dd964, 0x4db8ff, 0xa070ff];
+
+// Adds something on both sides of the body. fn gets +1 or -1.
+const both = (fn) => { fn(-1); fn(1); };
+
+// ------------------------------------------------------------ fluffy animals
+
+const FUR = {
+  bunny: { fur: 0xf6f1ea, light: 0xffffff, inner: 0xffb3c7, nose: 0xff8fab },
+  kitten: { fur: 0xb9b4c4, light: 0xf1eef6, inner: 0xffc2d1, nose: 0xff8fab },
+  bear: { fur: 0xc98f5a, light: 0xf0d2a8, inner: 0xe8b98a, nose: 0x4a2f22 },
+  fox: { fur: 0xf08a3c, light: 0xfff3e2, inner: 0x4a2f22, nose: 0x2a1c18 },
+};
+
+export function buildAnimal(gl, kind, scarf) {
+  const F = FUR[kind];
+  const b = new MeshBuilder();
+
+  b.bone = 0; // body
+  b.ball(F.fur, [0, 0.45, 0], [0.33, 0.35, 0.31]);
+  b.fluff(F.fur, [0, 0.45, 0.02], [0.33, 0.33, 0.31], 16, 0.12, 1);
+  b.ball(F.light, [0, 0.42, -0.2], [0.21, 0.24, 0.16]);
+  b.ball(scarf, [0, 0.76, 0], [0.27, 0.09, 0.26]);
+  b.ball(scarf, [0.15, 0.62, -0.23], [0.07, 0.15, 0.05], [0, 0, 0.3]);
+
+  b.bone = 1; // head
+  b.ball(F.fur, [0, 1.02, 0], 0.31);
+  b.fluff(F.fur, [0, 1.0, 0.06], [0.3, 0.28, 0.28], 9, 0.11, 2);
+  both((s) => {
+    b.ball(F.light, [s * 0.19, 0.93, -0.14], 0.14);
+    b.ball(INK, [s * 0.12, 1.06, -0.265], 0.068);
+    b.glow = 1;
+    b.ball(WHITE, [s * 0.1, 1.085, -0.32], 0.024, [0, 0, 0], 6, 4);
+    b.glow = 0;
+    b.ball(0xff9db5, [s * 0.21, 0.97, -0.235], [0.05, 0.035, 0.03]);
+  });
+  b.ball(F.nose, [0, 0.985, -0.315], [0.04, 0.03, 0.03]);
+  if (kind === 'bunny') {
+    both((s) => {
+      b.ball(F.fur, [s * 0.13, 1.5, 0.02], [0.075, 0.27, 0.05], [-0.1, 0, -s * 0.14]);
+      b.ball(F.inner, [s * 0.13, 1.5, -0.015], [0.04, 0.2, 0.03], [-0.1, 0, -s * 0.14]);
+    });
+  } else if (kind === 'kitten') {
+    both((s) => {
+      b.tube(F.fur, [s * 0.19, 1.2, 0], 0.26, 0.13, 0, [0, 0, -s * 0.25]);
+      b.tube(F.inner, [s * 0.19, 1.22, -0.04], 0.18, 0.08, 0, [0, 0, -s * 0.25]);
+    });
+    both((s) => b.tube(WHITE, [s * 0.2, 0.96, -0.2], 0.22, 0.008, 0.004, [0, 0, -s * 1.5], 4));
+  } else if (kind === 'bear') {
+    both((s) => {
+      b.ball(F.fur, [s * 0.24, 1.28, 0], 0.115);
+      b.ball(F.inner, [s * 0.24, 1.28, -0.05], 0.07);
+    });
+    b.ball(F.light, [0, 0.96, -0.24], [0.12, 0.09, 0.1]);
+  } else {
+    both((s) => {
+      b.tube(F.fur, [s * 0.2, 1.18, 0], 0.36, 0.14, 0, [0, 0, -s * 0.3]);
+      b.tube(F.inner, [s * 0.235, 1.33, 0], 0.2, 0.075, 0, [0, 0, -s * 0.3]);
+    });
+    b.ball(F.light, [0, 0.95, -0.22], [0.14, 0.1, 0.12]);
+  }
+
+  both((s) => { // arms, then feet
+    b.bone = s < 0 ? 2 : 3;
+    b.ball(F.fur, [s * 0.36, 0.5, -0.04], [0.1, 0.16, 0.1]);
+    b.bone = s < 0 ? 4 : 5;
+    b.ball(F.light, [s * 0.16, 0.09, -0.06], [0.12, 0.09, 0.17]);
+  });
+
+  b.bone = 6; // tail
+  if (kind === 'bunny') {
+    b.ball(F.light, [0, 0.38, 0.33], 0.13);
+    b.fluff(F.light, [0, 0.38, 0.33], [0.12, 0.12, 0.12], 6, 0.06, 3);
+  } else if (kind === 'kitten') {
+    b.tube(F.fur, [0, 0.3, 0.28], 0.5, 0.05, 0.045, [0.9, 0, 0]);
+    b.ball(F.light, [0, 0.62, 0.68], 0.07);
+  } else if (kind === 'bear') {
+    b.ball(F.fur, [0, 0.36, 0.31], 0.09);
+  } else {
+    b.ball(F.fur, [0, 0.42, 0.45], [0.15, 0.15, 0.26], [-0.5, 0, 0]);
+    b.ball(F.light, [0, 0.56, 0.66], [0.11, 0.11, 0.14], [-0.5, 0, 0]);
+  }
+
+  return {
+    mesh: b.build(gl),
+    bones: 7,
+    pose(out, off, base, s) {
+      const run = Math.min(1, s.speed / 3);
+      const sw = Math.sin(s.walk * 5) * run;
+      const hop = Math.abs(Math.sin(s.walk * 5)) * 0.07 * run + Math.sin(s.t * 2.2) * 0.008;
+      const wob = s.dizzy ? Math.sin(s.t * 5) * 0.22 : 0;
+      const droop = s.dizzy ? 0.35 : 0;
+      bone(out, off, base, 0, 0.2, 0, droop * 0.4, 0, wob, 0, hop, 0);
+      bone(out, off + 16, base, 0, 0.75, 0, droop + sw * 0.03, s.dizzy ? Math.sin(s.t * 3) * 0.4 : 0, wob * 1.6, 0, hop, 0);
+      bone(out, off + 32, base, -0.34, 0.62, 0, sw * 0.9, 0, 0, 0, hop, 0);
+      bone(out, off + 48, base, 0.34, 0.62, 0, -sw * 0.9 + s.throwing * 2.4, 0, 0, 0, hop, 0);
+      bone(out, off + 64, base, -0.16, 0.2, 0, -sw * 0.8, 0, 0);
+      bone(out, off + 80, base, 0.16, 0.2, 0, sw * 0.8, 0, 0);
+      bone(out, off + 96, base, 0, 0.4, 0.3, 0, Math.sin(s.t * 6) * 0.25, 0, 0, hop, 0);
+    },
+  };
+}
+
+// First-person paws, seen at the bottom of each player's own view.
+export function buildPaws(gl, kind, scarf) {
+  const F = FUR[kind];
+  const b = new MeshBuilder();
+  both((s) => {
+    b.bone = s < 0 ? 0 : 1;
+    b.ball(F.fur, [s * 0.3, -0.3, -0.62], [0.085, 0.085, 0.17]);
+    b.fluff(F.fur, [s * 0.3, -0.3, -0.56], [0.08, 0.08, 0.15], 8, 0.04, s);
+    b.ball(F.light, [s * 0.3, -0.29, -0.78], 0.07);
+    b.ball(F.inner, [s * 0.3, -0.315, -0.8], [0.035, 0.025, 0.03]);
+    b.ball(scarf, [s * 0.3, -0.3, -0.45], [0.095, 0.095, 0.04]);
+  });
+  return {
+    mesh: b.build(gl),
+    bones: 2,
+    pose(out, off, base, s) {
+      const run = Math.min(1, s.speed / 3);
+      const bobX = Math.sin(s.walk * 5) * 0.012 * run;
+      const bobY = Math.abs(Math.cos(s.walk * 5)) * 0.018 * run;
+      const droop = s.dizzy ? -0.2 : 0;
+      bone(out, off, base, -0.3, -0.3, -0.4, 0, 0, 0, bobX, bobY + droop, 0);
+      const th = s.throwing;
+      bone(out, off + 16, base, 0.3, -0.3, -0.4, th * 0.5, th * 0.25, 0, bobX - th * 0.06, bobY + droop + th * 0.1, -th * 0.16);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------- orcs
+
+const ORC_LOOKS = {
+  grunt: { skin: 0x74b83e, dark: 0x4f8f2c, cloth: 0x8a5a34, pants: 0x4a3a52, hat: 'none', club: 0x8a6034 },
+  runner: { skin: 0xb5cf3f, dark: 0x8aa82c, cloth: 0x7a3d5c, pants: 0x35304a, hat: 'bandana', club: 0x8a6034 },
+  brute: { skin: 0x3f8a46, dark: 0x2c6a36, cloth: 0x5a5f6e, pants: 0x3a3442, hat: 'helmet', club: 0x5e4630 },
+  chief: { skin: 0x3b8f7f, dark: 0x286b60, cloth: 0xb3262e, pants: 0x30283c, hat: 'crown', club: 0x4a3a30 },
+};
+
+export function buildOrc(gl, type) {
+  const L = ORC_LOOKS[type];
+  const b = new MeshBuilder();
+
+  b.bone = 0; // torso
+  b.ball(L.cloth, [0, 0.92, 0], [0.44, 0.42, 0.34]);
+  b.ball(L.skin, [0, 1.18, 0], [0.47, 0.27, 0.33]);
+  b.ball(0x35251a, [0, 0.72, 0], [0.45, 0.07, 0.355]);
+  b.ball(0xffd24a, [0, 0.72, -0.345], [0.07, 0.07, 0.03]);
+  if (type === 'brute' || type === 'chief') {
+    both((s) => b.ball(0x8d8a96, [s * 0.5, 1.3, 0], [0.2, 0.15, 0.22]));
+    both((s) => b.tube(0xe9e2cf, [s * 0.52, 1.4, 0], 0.2, 0.05, 0, [0, 0, -s * 0.6], 6));
+  }
+  if (type === 'chief') {
+    b.ball(L.cloth, [0, 0.95, 0.3], [0.5, 0.62, 0.1], [0.12, 0, 0]);
+  }
+
+  b.bone = 1; // head
+  b.ball(L.skin, [0, 1.58, -0.04], [0.36, 0.33, 0.34]);
+  b.ball(L.dark, [0, 1.44, -0.12], [0.33, 0.2, 0.3]);
+  b.ball(L.dark, [0, 1.56, -0.38], [0.075, 0.065, 0.06]);
+  b.box(0x2a1014, [0, 1.42, -0.405], [0.27, 0.045, 0.04]);
+  both((s) => {
+    b.tube(0xfff6dc, [s * 0.17, 1.44, -0.36], 0.2, 0.055, 0, [-0.15, 0, 0], 6);
+    b.tube(L.skin, [s * 0.32, 1.6, 0], 0.32, 0.1, 0, [0, 0, -s * 1.2], 6);
+    b.glow = 0.55;
+    b.ball(0xfff27a, [s * 0.14, 1.64, -0.3], 0.095);
+    b.glow = 0;
+    b.ball(0x1a1010, [s * 0.13, 1.63, -0.378], 0.045, [0, 0, 0], 8, 6);
+    b.box(0x2a1a12, [s * 0.15, 1.755, -0.335], [0.25, 0.065, 0.08], [0, 0, s * 0.5]);
+  });
+  if (L.hat === 'bandana') {
+    b.ball(0xd6402f, [0, 1.76, -0.02], [0.37, 0.14, 0.35]);
+    b.ball(0xd6402f, [0.1, 1.72, 0.36], [0.06, 0.05, 0.14], [0.5, 0, 0]);
+  } else if (L.hat === 'helmet') {
+    b.ball(0x8d8a96, [0, 1.76, 0], [0.38, 0.2, 0.36]);
+    b.tube(0xe9e2cf, [0, 1.9, 0], 0.22, 0.07, 0, [0, 0, 0], 6);
+  } else if (L.hat === 'crown') {
+    b.tube(0xffd24a, [0, 1.8, -0.02], 0.14, 0.3, 0.33, [0, 0, 0], 10);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU;
+      b.tube(0xffd24a, [Math.sin(a) * 0.3, 1.93, Math.cos(a) * 0.3 - 0.02], 0.16, 0.06, 0, [0, 0, 0], 5);
+    }
+    both((s) => b.tube(0xe9e2cf, [s * 0.36, 1.72, 0], 0.4, 0.09, 0, [-0.3, 0, -s * 0.9], 6));
+    b.glow = 0.6;
+    b.ball(0xff5a4d, [0, 1.87, -0.33], 0.05);
+    b.glow = 0;
+  }
+
+  b.bone = 2; // left arm
+  b.tube(L.skin, [-0.52, 1.2, 0], 0.6, 0.13, 0.11, [Math.PI, 0, 0], 8);
+  b.ball(L.skin, [-0.52, 0.56, 0], 0.15);
+  b.bone = 3; // right arm and club
+  b.tube(L.skin, [0.52, 1.2, 0], 0.6, 0.13, 0.11, [Math.PI, 0, 0], 8);
+  b.ball(L.skin, [0.52, 0.56, 0], 0.15);
+  b.tube(L.club, [0.52, 0.5, 0.06], 1.0, 0.06, 0.17, [-1.2, 0, 0], 8);
+  b.ball(L.club, [0.52, 0.5 + 0.36, 0.06 - 0.93], 0.19);
+  if (type === 'brute' || type === 'chief') {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU;
+      b.tube(0xe9e2cf, [0.52 + Math.cos(a) * 0.15, 0.86 + Math.sin(a) * 0.15, -0.87], 0.16, 0.05, 0, [-1.2 + Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2], 5);
+    }
+  }
+
+  both((s) => { // legs
+    b.bone = s < 0 ? 4 : 5;
+    b.tube(L.pants, [s * 0.2, 0.08, 0], 0.56, 0.15, 0.18, [0, 0, 0], 8);
+    b.ball(0x35251a, [s * 0.2, 0.09, -0.06], [0.17, 0.1, 0.25]);
+  });
+
+  return {
+    mesh: b.build(gl),
+    bones: 6,
+    pose(out, off, base, s) {
+      const sw = Math.sin(s.walk * 4.2);
+      const bob = Math.abs(Math.cos(s.walk * 4.2)) * 0.06;
+      const wob = s.stun ? Math.sin(s.t * 14) * 0.2 : 0;
+      const hit = Math.sin(s.attack * Math.PI);
+      bone(out, off, base, 0, 0.6, 0, -0.12 - hit * 0.15, 0, wob + sw * 0.05, 0, bob, 0);
+      bone(out, off + 16, base, 0, 1.3, 0, -0.06 - hit * 0.2 + Math.sin(s.walk * 8.4) * 0.03, wob, wob * 1.5, 0, bob, 0);
+      bone(out, off + 32, base, -0.52, 1.2, 0, sw * 0.7, 0, 0, 0, bob, 0);
+      bone(out, off + 48, base, 0.52, 1.2, 0, -sw * 0.35 + hit * 1.7 - 0.2, 0, 0, 0, bob, 0);
+      bone(out, off + 64, base, -0.2, 0.62, 0, -sw * 0.65, 0, 0);
+      bone(out, off + 80, base, 0.2, 0.62, 0, sw * 0.65, 0, 0);
+    },
+  };
+}
+
+// ------------------------------------------------------------------- unicorn
+
+export function buildUnicorn(gl) {
+  const PINK = 0xff8fc8, LIGHT = 0xffc9e6, GOLD = 0xffd24a, HOOF = 0xb06ad9;
+  const b = new MeshBuilder();
+
+  b.bone = 0; // body
+  b.ball(PINK, [0, 1.2, 0.1], [0.52, 0.5, 0.85]);
+  b.fluff(LIGHT, [0, 1.22, -0.52], [0.36, 0.34, 0.26], 9, 0.17, 4);
+  b.fluff(PINK, [0, 1.25, 0.2], [0.5, 0.46, 0.7], 14, 0.16, 5);
+  b.glow = 0.7; // the sacred bean, glowing in its belly
+  both((s) => b.ball(0x9dff5a, [s * 0.5, 1.08, 0.2], [0.07, 0.13, 0.19]));
+  b.glow = 0;
+
+  b.bone = 1; // neck and head
+  b.tube(PINK, [0, 1.3, -0.5], 0.85, 0.27, 0.2, [-0.6, 0, 0]);
+  b.ball(PINK, [0, 2.08, -1.12], [0.25, 0.25, 0.4], [-0.3, 0, 0]);
+  b.ball(LIGHT, [0, 1.97, -1.42], [0.17, 0.15, 0.16]);
+  both((s) => {
+    b.ball(0x8a3a6a, [s * 0.07, 1.98, -1.57], 0.025, [0, 0, 0], 6, 4);
+    b.ball(WHITE, [s * 0.2, 2.17, -1.2], 0.1);
+    b.ball(0x5a2a8a, [s * 0.235, 2.17, -1.255], 0.066);
+    b.glow = 1;
+    b.ball(WHITE, [s * 0.25, 2.2, -1.3], 0.022, [0, 0, 0], 6, 4);
+    b.glow = 0;
+    b.box(INK, [s * 0.245, 2.265, -1.2], [0.025, 0.03, 0.16], [0, 0, s * 0.2]);
+    b.tube(PINK, [s * 0.14, 2.26, -0.95], 0.26, 0.085, 0, [0, 0, -s * 0.3], 6);
+    b.ball(0xff9db5, [s * 0.2, 2.02, -1.34], [0.04, 0.04, 0.05]);
+  });
+  b.glow = 0.45;
+  b.tube(GOLD, [0, 2.28, -1.15], 0.66, 0.085, 0, [-0.45, 0, 0], 8);
+  b.glow = 0.2;
+  for (let i = 1; i <= 3; i++) {
+    const f = i * 0.2;
+    b.ball(0xe8a92a, [0, 2.28 + Math.cos(0.45) * 0.66 * f, -1.15 - Math.sin(0.45) * 0.66 * f], [0.09 * (1 - f * 0.8), 0.025, 0.09 * (1 - f * 0.8)], [-0.45, 0, 0], 8, 4);
+  }
+  b.glow = 0;
+  RAINBOW.forEach((c, i) => { // mane
+    const f = i / 5;
+    b.ball(c, [0, 2.38 - f * 0.85, -0.92 + f * 0.62], 0.21 - f * 0.03);
+    b.ball(c, [0.12, 2.3 - f * 0.85, -0.85 + f * 0.62], 0.13);
+  });
+  RAINBOW.forEach((c, i) => b.ball(c, [(i - 2.5) * 0.045, 2.34, -1.08 - (i % 2) * 0.05], 0.09)); // forelock
+
+  const legs = [[-0.28, -0.45], [0.28, -0.45], [-0.28, 0.65], [0.28, 0.65]];
+  legs.forEach(([x, z], i) => {
+    b.bone = 2 + i;
+    b.tube(PINK, [x, 0.12, z], 0.9, 0.125, 0.16, [0, 0, 0], 8);
+    b.tube(HOOF, [x, 0, z], 0.17, 0.165, 0.15, [0, 0, 0], 8);
+    b.fluff(LIGHT, [x, 0.22, z], [0.13, 0.05, 0.13], 5, 0.07, i);
+  });
+
+  b.bone = 6; // tail
+  const tail = [[1.4, 1.0], [1.32, 1.2], [1.14, 1.36], [0.92, 1.43], [0.7, 1.41], [0.5, 1.33]];
+  tail.forEach(([y, z], i) => b.ball(RAINBOW[i], [0, y, z], 0.21 - i * 0.015));
+
+  return {
+    mesh: b.build(gl),
+    bones: 7,
+    pose(out, off, base, s) {
+      const ram = s.ram;
+      const breathe = Math.sin(s.t * 2) * 0.025;
+      bone(out, off, base, 0, 1.2, 0, ram ? -0.14 : 0, 0, 0, 0, breathe, 0);
+      const headPitch = ram ? -0.75 : Math.sin(s.t * 1.3) * 0.05 + s.zap * 0.35;
+      bone(out, off + 16, base, 0, 1.4, -0.5, headPitch, ram ? 0 : Math.sin(s.t * 0.7) * 0.18, 0, 0, breathe, 0);
+      for (let i = 0; i < 4; i++) {
+        const gallop = ram ? Math.sin(s.t * 34 + (i % 2) * Math.PI + (i > 1 ? 1.2 : 0)) * 0.75 : 0;
+        const paw = !ram && i === 1 ? Math.max(0, Math.sin(s.t * 0.9)) * Math.max(0, Math.sin(s.t * 7)) * 0.5 : 0;
+        const x = i % 2 ? 0.28 : -0.28, z = i > 1 ? 0.65 : -0.45;
+        bone(out, off + 32 + i * 16, base, x, 1.0, z, gallop + paw, 0, 0);
+      }
+      bone(out, off + 96, base, 0, 1.35, 0.9, Math.sin(s.t * 1.7) * 0.1 - (ram ? 0.6 : 0), Math.sin(s.t * 2.3) * 0.4, 0, 0, breathe, 0);
+    },
+  };
+}
+
+// ------------------------------------------------------------- dragon towers
+
+const DRAGON_LOOKS = {
+  ember: { body: 0xff6a3d, belly: 0xffd98a, wing: 0xd9412a, mane: 0xffe9b0 },
+  frost: { body: 0x62c8ff, belly: 0xe9fbff, wing: 0x3a8fe0, mane: 0xffffff },
+  boom: { body: 0xa070ff, belly: 0xffd3f4, wing: 0x7040d0, mane: 0xffe6fb },
+};
+export const DRAGON_COLORS = { ember: 0xff6a3d, frost: 0x62c8ff, boom: 0xa070ff };
+
+const scratch = new Float32Array(16);
+
+export function buildTower(gl, type) {
+  const L = DRAGON_LOOKS[type];
+  const STONE = 0x9a96a6, STONE2 = 0x7f7b8c;
+  const b = new MeshBuilder();
+
+  b.bone = 0; // the roost
+  b.tube(STONE2, [0, 0, 0], 0.36, 1.02, 0.9, [0, 0, 0], 12);
+  b.tube(STONE, [0, 0.36, 0], 1.14, 0.8, 0.7, [0, 0, 0], 12);
+  b.tube(STONE2, [0, 1.5, 0], 0.22, 0.88, 0.88, [0, 0, 0], 12);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU;
+    b.box(STONE, [Math.sin(a) * 0.76, 1.82, Math.cos(a) * 0.76], [0.34, 0.24, 0.2], [0, a, 0]);
+  }
+  b.box(0x3a2c3a, [0, 0.72, -0.76], [0.36, 0.7, 0.1]);
+  b.ball(0x3a2c3a, [0, 1.07, -0.745], [0.18, 0.14, 0.05]);
+  b.ball(0x9a7a44, [0, 1.74, 0], [0.7, 0.13, 0.7]);
+  b.ball(L.body, [0, 0.95, 0.7], [0.1, 0.32, 0.03]); // a little banner in the dragon's color
+  b.ball(L.body, [0.62, 0.95, -0.3], [0.03, 0.32, 0.1], [0, -0.45, 0]);
+  b.ball(L.body, [-0.62, 0.95, -0.3], [0.03, 0.32, 0.1], [0, 0.45, 0]);
+
+  b.bone = 1; // dragon body
+  b.ball(L.body, [0, 2.15, 0.05], [0.4, 0.42, 0.48]);
+  b.ball(L.belly, [0, 2.08, -0.2], [0.3, 0.33, 0.3]);
+  both((s) => b.ball(L.body, [s * 0.22, 1.83, -0.3], [0.13, 0.09, 0.19]));
+  const tail = [[0, 1.98, 0.52, 0.2], [0.2, 1.9, 0.74, 0.16], [0.44, 1.87, 0.76, 0.13], [0.62, 1.87, 0.62, 0.1]];
+  for (const [x, y, z, r] of tail) b.ball(L.body, [x, y, z], r);
+  b.fluff(L.mane, [0.7, 1.9, 0.5], [0.08, 0.08, 0.08], 5, 0.07, 6);
+  for (let i = 0; i < 3; i++) b.tube(L.wing, [0, 2.48 - i * 0.16, 0.3 + i * 0.1], 0.18, 0.07, 0, [0.9 + i * 0.25, 0, 0], 5);
+
+  b.bone = 2; // dragon head
+  b.ball(L.body, [0, 2.55, -0.2], [0.22, 0.3, 0.22]);
+  b.ball(L.body, [0, 2.86, -0.35], [0.31, 0.28, 0.36]);
+  b.ball(L.body, [0, 2.79, -0.68], [0.21, 0.16, 0.2]);
+  b.fluff(L.mane, [0, 3.03, -0.12], [0.2, 0.13, 0.24], 7, 0.1, 7);
+  both((s) => {
+    b.ball(INK, [s * 0.08, 2.83, -0.865], 0.025, [0, 0, 0], 6, 4);
+    b.ball(WHITE, [s * 0.17, 2.96, -0.56], 0.105);
+    b.ball(INK, [s * 0.18, 2.96, -0.635], 0.058);
+    b.glow = 1;
+    b.ball(WHITE, [s * 0.2, 2.99, -0.685], 0.02, [0, 0, 0], 6, 4);
+    b.glow = 0;
+    b.tube(L.belly, [s * 0.16, 3.06, -0.2], 0.3, 0.07, 0, [0.55, 0, -s * 0.25], 6);
+    b.ball(0xff9db5, [s * 0.25, 2.82, -0.55], [0.05, 0.04, 0.05]);
+  });
+
+  both((s) => { // wings
+    b.bone = s < 0 ? 3 : 4;
+    b.ball(L.wing, [s * 0.72, 2.52, 0.18], [0.46, 0.3, 0.05], [0, 0, s * 0.35]);
+    b.tube(L.body, [s * 0.3, 2.36, 0.14], 0.85, 0.05, 0.025, [0, 0, -s * 1.15], 5);
+    b.ball(L.wing, [s * 1.02, 2.4, 0.2], [0.24, 0.2, 0.04], [0, 0, s * 0.7]);
+  });
+
+  return {
+    mesh: b.build(gl),
+    bones: 5,
+    pose(out, off, base, s) {
+      copy(out, off, base);
+      const size = 0.85 + s.level * 0.2;
+      copy(scratch, 0, base);
+      translate(scratch, 0, 0, 1.78, 0);
+      rotY(scratch, 0, s.aim);
+      scale(scratch, 0, size, size, size);
+      translate(scratch, 0, 0, -1.78, 0);
+      const fire = Math.sin(s.fire * Math.PI);
+      const bob = Math.sin(s.t * 2 + s.phase) * 0.03;
+      const shake = s.scared ? Math.sin(s.t * 30) * 0.3 : 0;
+      bone(out, off + 16, scratch, 0, 1.9, 0, fire * 0.12, 0, 0, 0, bob, 0);
+      bone(out, off + 32, scratch, 0, 2.45, -0.15, s.scared ? 0.45 : Math.sin(s.t * 1.5 + s.phase) * 0.06 - fire * 0.45, shake, 0, 0, bob, 0);
+      const flap = 0.15 + Math.sin(s.t * 3 + s.phase) * 0.14 + fire * 0.7 + (s.scared ? 0.5 : 0);
+      bone(out, off + 48, scratch, -0.3, 2.36, 0.14, 0, 0, flap, 0, bob, 0);
+      bone(out, off + 64, scratch, 0.3, 2.36, 0.14, 0, 0, -flap, 0, bob, 0);
+    },
+  };
+}
+
+// ------------------------------------------------------------ small things
+
+export function buildBean(gl) {
+  const b = new MeshBuilder();
+  b.glow = 0.55;
+  b.ball(0x8dff4a, [-0.05, 0, 0], [0.13, 0.11, 0.1], [0, 0, 0.5]);
+  b.ball(0x8dff4a, [0.05, 0, 0], [0.13, 0.11, 0.1], [0, 0, -0.5]);
+  b.glow = 1;
+  b.ball(0xe9ffd0, [-0.04, 0.06, -0.07], 0.03, [0, 0, 0], 6, 4);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+export function buildPuff(gl) {
+  const b = new MeshBuilder();
+  b.glow = 0.35;
+  b.ball(WHITE, [0, 0, 0], 0.16, [0, 0, 0], 8, 6);
+  b.fluff(WHITE, [0, 0, 0], [0.15, 0.15, 0.15], 9, 0.08, 8);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+export function buildFireball(gl) {
+  const b = new MeshBuilder();
+  b.glow = 1;
+  b.ball(0xffe9a0, [0, 0, 0], 0.16, [0, 0, 0], 8, 6);
+  b.glow = 0.8;
+  b.fluff(0xff8a3d, [0, 0, 0], [0.16, 0.16, 0.16], 7, 0.09, 9);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+export function buildBomb(gl) {
+  const b = new MeshBuilder();
+  b.ball(0x3a2f4a, [0, 0, 0], 0.26);
+  b.ball(0x6a5a7a, [-0.08, 0.1, -0.1], 0.07, [0, 0, 0], 6, 4);
+  b.tube(0xd9c9a0, [0, 0.22, 0], 0.14, 0.03, 0.03, [0.3, 0, 0.2], 5);
+  b.glow = 1;
+  b.ball(0xffd24a, [0.03, 0.38, 0.04], 0.06, [0, 0, 0], 6, 4);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// ------------------------------------------------------------------ woodland
+// In these meshes the "bone" slot holds a material: 0 bark, 1 leaves, 2 stone.
+
+const BARK = 0x4a3c3a, BARK2 = 0x3a302f;
+
+export function buildBareTree(gl, seed, leafy) {
+  const rng = makeRng(seed);
+  const b = new MeshBuilder();
+  const grow = (m, len, rad, depth) => {
+    b.bone = 0;
+    b.limb(depth > 2 ? BARK : BARK2, m, len, rad, rad * 0.66, depth > 2 ? 9 : 6);
+    const tip = new Float32Array(m);
+    translate(tip, 0, 0, len * 0.97, 0);
+    if (depth === 0 || (leafy && depth === 1)) {
+      if (leafy) {
+        b.bone = 1;
+        const r = rng.range(0.7, 1.25);
+        const c = rng() < 0.5 ? 0x2c4436 : 0x3a3f52;
+        const s = new Float32Array(tip);
+        scale(s, 0, r, r * 0.7, r);
+        b.sphereM(c, s, 8, 6);
+      }
+      if (depth === 0) return;
+    }
+    const kids = depth >= 3 ? 3 : 2;
+    for (let k = 0; k < kids; k++) {
+      const c = new Float32Array(tip);
+      rotY(c, 0, (k / kids) * TAU + rng.range(-0.6, 0.6));
+      rotZ(c, 0, rng.range(0.4, 0.95));
+      grow(c, len * rng.range(0.62, 0.8), rad * 0.62, depth - 1);
+    }
+  };
+  b.bone = 0;
+  b.tube(BARK, [0, -0.1, 0], 0.7, 0.72, 0.42, [0, 0, 0], 9);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU + rng.range(-0.3, 0.3);
+    b.tube(BARK2, [Math.sin(a) * 0.35, 0.25, Math.cos(a) * 0.35], 0.9, 0.16, 0.05, [1.9, a, 0], 5);
+  }
+  const root = ident(new Float32Array(16));
+  rotZ(root, 0, rng.range(-0.12, 0.12));
+  rotX(root, 0, rng.range(-0.12, 0.12));
+  grow(root, 3.4, 0.42, 4);
+  return b.build(gl);
+}
+
+export function buildPine(gl, seed) {
+  const rng = makeRng(seed);
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(BARK, [0, -0.1, 0], 2.6, 0.34, 0.2, [0, 0, 0], 8);
+  b.bone = 1;
+  const layers = 6;
+  for (let i = 0; i < layers; i++) {
+    const f = i / (layers - 1);
+    const r = 2.3 - f * 1.7;
+    const lean = [rng.range(-0.06, 0.06), rng.range(0, TAU), rng.range(-0.06, 0.06)];
+    b.tube(i % 2 ? 0x1f3d35 : 0x25463a, [0, 1.5 + i * 1.25, 0], 2.3 - f * 0.4, r, 0, lean, 11);
+  }
+  return b.build(gl);
+}
+
+export function buildTomb(gl, cross) {
+  const b = new MeshBuilder();
+  b.bone = 2;
+  const STONE = 0x9a97a6;
+  b.box(0x7c7a88, [0, 0.09, 0], [1.1, 0.18, 0.5]);
+  if (cross) {
+    b.box(STONE, [0, 0.8, 0], [0.26, 1.3, 0.2]);
+    b.box(STONE, [0, 1.02, 0], [0.82, 0.24, 0.2]);
+  } else {
+    b.box(STONE, [0, 0.62, 0], [0.86, 0.9, 0.22]);
+    b.ball(STONE, [0, 1.05, 0], [0.43, 0.32, 0.11], [0, 0, 0], 12, 6);
+  }
+  return b.build(gl);
+}
+
+export function buildRock(gl, seed) {
+  const rng = makeRng(seed);
+  const b = new MeshBuilder();
+  b.bone = 2;
+  b.ball(0x7b7885, [0, 0.45, 0], [1.1, 0.75, 0.95], [0.1, 0.4, 0.1], 7, 5);
+  b.ball(0x6d6a78, [0.6, 0.3, 0.4], [0.6, 0.45, 0.55], [0, rng.range(0, 3), 0.2], 6, 4);
+  b.ball(0x858290, [-0.5, 0.28, -0.45], [0.55, 0.4, 0.5], [0.2, rng.range(0, 3), 0], 6, 4);
+  return b.build(gl);
+}
+
+export function buildStump(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(BARK, [0, 0, 0], 0.75, 0.82, 0.66, [0, 0, 0], 11);
+  b.tube(0xb89a6a, [0, 0.75, 0], 0.03, 0.62, 0.6, [0, 0, 0], 11);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU + 0.3;
+    b.tube(BARK2, [Math.sin(a) * 0.5, 0.3, Math.cos(a) * 0.5], 0.8, 0.2, 0.05, [1.85, a, 0], 5);
+  }
+  return b.build(gl);
+}
+
+export function buildMushroom(gl) {
+  const b = new MeshBuilder();
+  b.bone = 2;
+  b.tube(0xe8e0d0, [0, 0, 0], 0.26, 0.05, 0.04, [0, 0, 0.1], 6);
+  b.glow = 0.85;
+  b.ball(WHITE, [-0.02, 0.28, 0], [0.17, 0.09, 0.17], [0, 0, 0.1], 8, 5);
+  b.tube(0xe8e0d0, [0.2, 0, 0.1], 0.16, 0.035, 0.03, [0, 0, -0.15], 6);
+  b.ball(WHITE, [0.225, 0.18, 0.1], [0.1, 0.06, 0.1], [0, 0, -0.15], 8, 5);
+  return b.build(gl);
+}
+
+export function buildTuft(gl) {
+  const b = new MeshBuilder();
+  b.bone = 1;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU;
+    b.tube(i % 2 ? 0x35602c : 0x2a4f2a, [Math.sin(a) * 0.08, 0, Math.cos(a) * 0.08], 0.38 + (i % 3) * 0.12, 0.045, 0, [0.35, a, 0], 4);
+  }
+  return b.build(gl);
+}
+
+export function buildPumpkin(gl) {
+  const b = new MeshBuilder();
+  b.bone = 2;
+  b.glow = 0.3;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU;
+    b.ball(i % 2 ? 0xe9822a : 0xd9701c, [Math.sin(a) * 0.12, 0.26, Math.cos(a) * 0.12], [0.26, 0.26, 0.26], [0, 0, 0], 8, 6);
+  }
+  b.glow = 0.95;
+  both((s) => b.tube(0xffe27a, [s * 0.11, 0.26, -0.33], 0.12, 0.06, 0, [0, 0, 0], 3));
+  b.box(0xffe27a, [0, 0.17, -0.345], [0.22, 0.04, 0.04]);
+  b.glow = 0;
+  b.bone = 0;
+  b.tube(0x4a5a2a, [0, 0.5, 0], 0.14, 0.04, 0.03, [0.2, 0, 0.2], 5);
+  return b.build(gl);
+}

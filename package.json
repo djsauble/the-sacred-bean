@@ -1,0 +1,12 @@
+{
+  "name": "the-sacred-bean",
+  "version": "0.1.0",
+  "description": "A split-screen, first-person co-op game. Fluffy animals and dragon towers guard a pink unicorn from angry orcs.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "balance": "node tools/balance.mjs"
+  }
+}

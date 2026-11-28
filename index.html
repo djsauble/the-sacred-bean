@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Sacred Bean</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23343231'/%3E%3Cellipse cx='16' cy='16' rx='11' ry='7' transform='rotate(-30 16 16)' fill='%2332CD32'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="view" aria-label="The game world"></canvas>
+
+  <div id="hud" hidden></div>
+
+  <main id="lobby">
+    <div class="sheet">
+      <header>
+        <h1>The Sacred Bean</h1>
+        <p class="lede">The unicorn ate the orcs' sacred bean. The orcs want it back. They are not polite about it.</p>
+        <p>Guard the unicorn. Hatch dragons. Outlast eight waves of irate orcs.</p>
+      </header>
+
+      <section aria-labelledby="seats-title">
+        <h2 id="seats-title">Who is playing?</h2>
+        <ol id="seats" class="seats"></ol>
+        <p id="lobby-status" class="status" role="status"></p>
+      </section>
+
+      <section class="columns">
+        <div>
+          <h2>How to play</h2>
+          <ul class="plain">
+            <li>Throw fluff at orcs.</li>
+            <li>Grab the beans they drop.</li>
+            <li>Spend beans on dragon towers.</li>
+            <li>Dizzy friend? Stand close to help.</li>
+          </ul>
+          <fieldset>
+            <legend>How angry are the orcs?</legend>
+            <div id="difficulty" class="choices"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Sound</legend>
+            <label><input type="checkbox" id="opt-music" checked> Techno</label>
+            <label><input type="checkbox" id="opt-sfx" checked> Effects</label>
+          </fieldset>
+        </div>
+        <div>
+          <h2>Controls</h2>
+          <table class="keys">
+            <thead>
+              <tr><th scope="col"></th><th scope="col">Left keys</th><th scope="col">Right keys</th><th scope="col">Gamepad</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Walk and turn</th><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Arrows</td><td>Sticks</td></tr>
+              <tr><th scope="row">Sidestep</th><td><kbd>Q</kbd><kbd>E</kbd></td><td><kbd>,</kbd><kbd>.</kbd></td><td>Left stick</td></tr>
+              <tr><th scope="row">Throw fluff</th><td><kbd>Space</kbd></td><td><kbd>Enter</kbd></td><td><kbd>A</kbd></td></tr>
+              <tr><th scope="row">Build or grow</th><td><kbd>F</kbd></td><td><kbd>Right Shift</kbd></td><td><kbd>X</kbd></td></tr>
+              <tr><th scope="row">Swap dragon</th><td><kbd>R</kbd></td><td><kbd>/</kbd></td><td><kbd>Y</kbd></td></tr>
+            </tbody>
+          </table>
+          <p class="small">Hold the build button to see where the dragon will go. Let go to hatch it. <kbd>Esc</kbd> pauses.</p>
+          <p id="best" class="small"></p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="pause" class="overlay" hidden>
+    <div class="card">
+      <h2>Paused</h2>
+      <p>Press <kbd>Esc</kbd> or <kbd>Start</kbd> to go on.</p>
+      <p>Press <kbd>Backspace</kbd> or <kbd>B</kbd> to give up and go back.</p>
+    </div>
+  </div>
+
+  <div id="over" class="overlay" hidden>
+    <div class="card">
+      <h2 id="over-title"></h2>
+      <p id="over-text" class="lede"></p>
+      <p id="over-score"></p>
+      <table id="over-stats" class="keys"></table>
+      <p id="over-prompt" class="status"></p>
+    </div>
+  </div>
+
+  <div id="fatal" class="overlay" hidden><div class="card"><h2>This game cannot start</h2><p id="fatal-text"></p></div></div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
