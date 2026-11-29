@@ -152,14 +152,14 @@ In each row, an upgrade leads to the one after it. You cannot be offered one unt
 - **The gate** is the only way in. It has a sign over it with a unicorn's horn crossed out. Throw fluff at it until it falls. Then you can walk into the yard, and reach the keep and the two towers that guard it.
 - **The keep** is what you came for. When it is half knocked down, the chief storms out. Knock it down all the way and you win.
 - **Engineers** look after the fort. One will mend a watchtower or the gate that has been hit, and only one works on each. One will put a fallen watchtower back up, where it stood. A tower can be put back up only once, it is flimsier the second time, and knocking it down again wins no second upgrade. An Engineer with nothing to mend lays bear traps in front of the gate.
-- **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, and after the tenth, every party is bigger than the one before. So do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.
+- **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, and after the tenth, every party is a little bigger than the one before. So do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.
 - **Dragons help, a little.** With no orc in reach, a dragon turns on the fort, and a sidekick will attack whatever part of the fort you aim at. But the logs are thick, and dragon fire does less than a third of its usual harm to them. Fluff is what knocks a fort down. Aim at a part to see how much of it is left.
 - **Super dragons stay with the unicorn.** In a raid a super dragon flies its circles around the unicorn, not around the fort. It used to circle the middle of the clearing, close enough to knock the whole fort down by itself while everybody watched.
 - **Grim orcs keep wargs.** On Grim, the first time each watchtower falls, the orcs let some wargs out, and they go for whoever is closest.
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, upgrades, the animals' powers, special fluff, super dragons, the orc leaders' powers, engineers, and what each place helps and hinders. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
+Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, special fluff, super dragons and riding them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
 
 ```sh
 npm test                # checks the rules of the game

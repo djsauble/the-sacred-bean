@@ -611,8 +611,9 @@ export const FORT = {
   // This is how many, for a wolf pack of the smallest size: DIFFICULTY says how many packs.
   dogs: { type: 'warg', count: 1, at: 0.6, every: 0.9 },
   // After the last party in the list, it comes again and again, with this many more orcs in it
-  // each time: 0.06 is six in a hundred. So a team that dawdles is in for it, dragons or no dragons.
-  grow: 0.06,
+  // each time: 0.03 is three in a hundred. So a team that dawdles is in for it in the end, dragons
+  // or no dragons. Twice this was tried, and the bots lost nearly every Grim raid.
+  grow: 0.03,
   toughest: 14, // the orcs stop getting tougher after this many parties. After that there are only more of them.
   // War parties, in the same form as waves. After the last one, it repeats, and the orcs keep getting tougher.
   parties: [

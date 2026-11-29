@@ -2250,7 +2250,7 @@ test('war parties keep growing after the last one in the list, and Grim orcs let
     game.sendParty(FORT.parties[FORT.parties.length - 1], index, 1 + FORT.grow * Math.max(0, index - (FORT.parties.length - 1)));
     return game.spawnQueue.length;
   };
-  assert.ok(size(FORT.parties.length + 10) > size(FORT.parties.length - 1) * 1.4);
+  assert.ok(size(FORT.parties.length + 10) > size(FORT.parties.length - 1) * 1.2);
   // The orcs stop getting tougher after a while. There are only more of them.
   game.wave = FORT.toughest + 20;
   const late = game.spawnOrc({ type: 'grunt', x: 0, z: 0 });
