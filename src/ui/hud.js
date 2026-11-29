@@ -341,6 +341,7 @@ export class Hud {
       else if (e.type === 'raidStart') this.announce('Storm the fortress', 'Knock down the keep. Do not leave the unicorn alone.', 4.2);
       else if (e.type === 'party' && e.wave < PARTY_HINTS.length) this.announce(`War party ${e.wave + 1}`, PARTY_HINTS[e.wave], 3);
       else if (e.type === 'fortDown' && e.built) this.flashAll(pickOne(QUIPS.builtDown));
+      else if (e.type === 'dogs') this.flashAll(pickOne(QUIPS.dogs), true);
       else if (e.type === 'fortDown' && e.kind === 'watch') this.announce('Watchtower down', e.left ? `${e.left} still standing.` : 'That was the last one.', 2.6);
       else if (e.type === 'fortDown' && e.kind === 'gate') this.announce('The gate is down', 'The way to the keep is open.', 3.2);
       else if (e.type === 'lastStand') this.announce(`${tale.chief} storms out`, 'The keep is cracking, and he has come to stop you.', 3.6);

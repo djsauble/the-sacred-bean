@@ -121,8 +121,10 @@ Both choices are remembered for next time.
 - **The gate** is the only way in. It has a sign over it with a unicorn's horn crossed out. Throw fluff at it until it falls. Then you can walk into the yard, and reach the keep and the two towers that guard it.
 - **The keep** is what you came for. When it is half knocked down, the chief storms out. Knock it down all the way and you win.
 - **Engineers** look after the fort. One will mend a watchtower or the gate that has been hit. One will put a fallen watchtower back up, where it stood. A tower can be put back up only once, it is flimsier the second time, and knocking it down again wins no second upgrade.
-- **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, so do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.
-- **Dragons help.** With no orc in reach, a dragon turns on the fort. A sidekick will attack whatever part of the fort you aim at. Aim at a part to see how much of it is left.
+- **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, and after the tenth, every party is bigger than the one before. So do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.
+- **Dragons help, a little.** With no orc in reach, a dragon turns on the fort, and a sidekick will attack whatever part of the fort you aim at. But the logs are thick, and dragon fire does less than a third of its usual harm to them. Fluff is what knocks a fort down. Aim at a part to see how much of it is left.
+- **Super dragons stay with the unicorn.** In a raid a super dragon flies its circles around the unicorn, not around the fort. It used to circle the middle of the clearing, close enough to knock the whole fort down by itself while everybody watched.
+- **Grim orcs keep wargs.** On Grim, the first time each watchtower falls, the orcs let some wargs out, and they go for whoever is closest.
 
 ## Tinker
 
@@ -133,6 +135,8 @@ npm test                # checks the rules of the game
 npm run balance         # bots play many games and report how they went
 npm run balance storm   # the same, for Storm the Fortress
 ```
+
+In a raid the bots are tried two ways: playing as usual, and in a rush, where everyone but the builder goes for the fort and stays there. Bots are slow at knocking a fort down, and they do not plan around super dragons the way people do, so their minutes are a rough guide and no more.
 
 Two links help when testing by eye:
 

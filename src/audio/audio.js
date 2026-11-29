@@ -590,7 +590,7 @@ export class GameAudio {
       if (map[e.type]) this.play(map[e.type]);
       else if (e.type === 'petFluff') this.play(fluff[e.kind]);
       else if (e.type === 'hiccup') this.play(['hic', 'hic2', 'hic3'][Math.min(2, e.n || 0)]);
-      else if (e.type === 'spawn' && e.orcType === 'warg') this.play('howl');
+      else if ((e.type === 'spawn' && e.orcType === 'warg') || e.type === 'dogs') this.play('howl');
       else if (e.type === 'power' && e.animal === 'kitten') this.play('yarn');
       else if (e.type === 'power' && e.animal === 'bunny') this.play('jump');
       else if (e.type === 'fortHurt' && now - (this.lastPlayed.get('fortHurt') || 0) > 0.16) this.play('fortHurt');

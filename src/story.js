@@ -204,6 +204,7 @@ export const QUIPS = {
     'Down it comes. The Engineer had not finished the paperwork.',
     'That tower took ages. It lasted no time at all.',
   ],
+  dogs: ['The orcs have let the wargs out.', 'Somebody opened the kennel. Jump!', 'Wargs! The orcs were saving those.'],
   dizzy: ['Dizzy!', 'Bonk!', 'Seeing stars!', 'Whoops!', 'Oof!', 'Wobbly!'],
 };
 
@@ -265,6 +266,8 @@ export const FACTS = [
   'Dragon fact: a Cyborg Dragon is half machine. Nobody knows which half is in charge.',
   'Dragon fact: the Ember Dragon used to be red. It was mistaken for an orc once, and went yellow with rage.',
   'Warg fact: a warg will chase anything fluffy. It is nothing personal.',
+  'Fort fact: the logs are too thick for dragon fire. The orcs tested this on a very small dragon, who was fine.',
+  'Fort fact: the washing on the keep has been out since spring. Nobody will admit whose pants those are.',
   'Bean fact: only the unicorn knows what a sacred bean tastes like, and it is not telling.',
   'Unicorn fact: it would do it again.',
   'Unicorn fact: the hiccups started right after the bean. The unicorn says this is a coincidence.',

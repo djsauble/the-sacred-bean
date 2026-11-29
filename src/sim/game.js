@@ -234,7 +234,7 @@ export class Game {
     this.walls = makeWalls(this.rng, this.storm, this.home);
     this.obstacles = makeObstacles(this.rng, PLACES[this.place].obstacles, this.walls, this.storm, this.home);
     // Storm the Fortress: the fort, its fence, and the war parties that come out of it.
-    this.fortHp = (0.55 + 0.45 * n) * this.diff.hp;
+    this.fortHp = (0.55 + 0.45 * n) * this.diff.hp * this.diff.raid.fort;
     this.forts = this.storm ? makeForts(this, this.fortHp) : [];
     if (this.storm) this.walls.push(...makeFence());
     this.partyTimer = 0;
@@ -465,8 +465,10 @@ export class Game {
         // War parties keep coming until the keep falls. A crowd at the gate holds the next one back.
         this.partyTimer -= dt;
         if (this.partyTimer <= 0 && this.orcs.length + this.spawnQueue.length < 26 * this.countScale) {
-          this.partyTimer = FORT.partyEvery;
-          this.sendParty(FORT.parties[Math.min(this.wave + 1, FORT.parties.length - 1)], this.wave + 1);
+          this.partyTimer = this.diff.raid.every;
+          // Past the end of the list, the last party comes again, with more orcs in it every time.
+          const last = FORT.parties.length - 1;
+          this.sendParty(FORT.parties[Math.min(this.wave + 1, last)], this.wave + 1, 1 + FORT.grow * Math.max(0, this.wave + 1 - last));
         }
       }
       while (this.spawnQueue.length && this.spawnQueue[0].t <= this.waveClock) {
@@ -484,12 +486,13 @@ export class Game {
   }
 
   // Queue up a war party at the fort's gate. `index` numbers the regular ones, which get tougher as they go.
-  sendParty(groups, index = -1) {
+  // `more` makes the party bigger: 1.5 is half as many orcs again.
+  sendParty(groups, index = -1, more = 1) {
     if (index >= 0) this.wave = index;
     const gate = gateSpot();
     for (const group of groups) {
       const boss = ORCS[group.type].boss;
-      const count = boss ? group.count : Math.max(1, Math.round(group.count * this.countScale));
+      const count = boss ? group.count : Math.max(1, Math.round(group.count * this.countScale * more));
       const every = boss ? group.every : group.every / Math.max(0.6, this.countScale);
       for (let i = 0; i < count; i++) {
         this.spawnQueue.push({
@@ -540,7 +543,7 @@ export class Game {
   // One that comes with a `gate` number joins a squad there. The rest make their own way.
   spawnOrc({ type, angle, x, z, gate }) {
     const def = ORCS[type];
-    const hpScale = this.diff.hp * this.fx.orcHp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : 1) : 1 + 0.1 * Math.max(0, this.wave));
+    const hpScale = this.diff.hp * this.fx.orcHp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : 1) : 1 + 0.1 * Math.max(0, this.storm ? Math.min(this.wave, FORT.toughest) : this.wave));
     if (x == null) {
       const rad = ARENA.spawnRadius + this.rng.range(0, 3);
       x = Math.sin(angle) * rad;
@@ -1619,7 +1622,7 @@ export class Game {
     const y = pets.reduce((a, s) => a + s.y, 0) / pets.length;
     const sup = {
       id: this.nextId++, owner: p.index, x, z, y, yaw: p.yaw, aimYaw: p.yaw, age: 0, fireAnim: 0, speedNow: 0,
-      ring: SUPER.rings[n % SUPER.rings.length], dir: n % 2 ? -1 : 1, angle: Math.atan2(x, z),
+      ring: SUPER.rings[n % SUPER.rings.length], dir: n % 2 ? -1 : 1, angle: Math.atan2(x - this.home.x, z - this.home.z),
       // A head keeps its sidekick's number, so a mother dragon's babies still know her.
       heads: pets.map((s, i) => ({
         id: s.id, type: s.type, x, z, cd: 0.8 + i * 0.5, breaths: s.breaths || 0, scared: 0, fireAnim: 0,
@@ -1632,15 +1635,16 @@ export class Game {
     return sup;
   }
 
-  // A super dragon flies round and round over the clearing, and each of its heads fights
-  // whatever comes into reach below.
+  // A super dragon flies round and round the unicorn, wherever the unicorn is, and each of its
+  // heads fights whatever comes into reach below.
   updateSupers(dt) {
     const L = SUPER.level;
+    const H = this.home;
     for (const s of this.supers) {
       s.age += dt;
       s.fireAnim = Math.max(0, s.fireAnim - dt * 3);
       s.angle += (s.dir * SUPER.speed * dt) / s.ring;
-      const tx = Math.sin(s.angle) * s.ring, tz = Math.cos(s.angle) * s.ring;
+      const tx = H.x + Math.sin(s.angle) * s.ring, tz = H.z + Math.cos(s.angle) * s.ring;
       const dx = tx - s.x, dz = tz - s.z;
       const d = Math.hypot(dx, dz);
       // It keeps up with its place on the circle, and hurries to it when it has just been made.
@@ -2470,8 +2474,11 @@ export class Game {
 
   // ------------------------------------------------------------- the fort
 
+  // `by` is the player who did it. Anything else that hurts the fort is a dragon, and dragon
+  // fire does not do much to thick logs.
   damageFort(f, dmg, by) {
     if (f.hp <= 0) return;
+    if (by < 0) dmg *= FORT.dragonHarm;
     if (by >= 0 && this.players[by]) this.players[by].stats.smashed += Math.min(dmg, f.hp);
     f.hp -= dmg;
     f.flash = 0.12;
@@ -2492,7 +2499,14 @@ export class Game {
     f.rising = false;
     // A prize for every part of the fort that falls: but only the first time it falls, and not
     // for a tower the engineers put up. Those are cleared away.
-    if (f.kind !== 'keep' && !f.built && !f.rebuilt) this.pendingChoice++;
+    const first = f.kind !== 'keep' && !f.built && !f.rebuilt;
+    if (first) this.pendingChoice++;
+    // And the first time a watchtower falls, the orcs let the wargs out.
+    const packs = this.diff.raid.dogs;
+    if (first && f.kind === 'watch' && this.storm && packs > 0) {
+      this.sendParty([{ ...FORT.dogs, count: FORT.dogs.count * packs }]);
+      this.emit('dogs', { x: f.x, z: f.z });
+    }
     if (f.built) this.forts = this.forts.filter((o) => o !== f);
     if (f.kind === 'gate') {
       for (const o of this.forts) o.open = true; // the way to the keep, and to the towers in the yard, is clear

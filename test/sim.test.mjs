@@ -2205,3 +2205,65 @@ test('every kind of orc that walks has something to say for itself', () => {
     for (const line of lines) assert.ok(line.length > 0 && line.length <= 40, `"${line}" fits in a bubble`);
   }
 });
+
+test('dragon fire only scorches the fort: fluff is what knocks it down', () => {
+  const game = stormGame();
+  const watch = game.forts.find((f) => f.kind === 'watch');
+  game.damageFort(watch, 10, -1); // a dragon
+  assert.ok(Math.abs(watch.maxHp - watch.hp - 10 * FORT.dragonHarm) < 1e-9);
+  const before = watch.hp;
+  game.damageFort(watch, 10, 0); // a player
+  assert.ok(Math.abs(before - watch.hp - 10) < 1e-9);
+  assert.ok(FORT.dragonHarm < 0.5);
+
+  // A super dragon cannot knock the fort down by itself while everybody stands and watches.
+  const lazy = new Game({ players: [{}, {}], difficulty: 'hard', seed: 3, mode: 'storm' });
+  const p = lazy.players[0];
+  ['ember', 'boom', 'cyborg'].forEach((type, i) => pet(lazy, type, i));
+  lazy.bank = SUPER.cost;
+  assert.ok(lazy.mergePets(p));
+  for (let i = 0; i < 60 * 240 && !lazy.over; i++) {
+    lazy.step(DT, [idle, idle]);
+    if (lazy.choice) lazy.resolveChoice();
+  }
+  assert.ok(lazy.keep.hp > lazy.keep.maxHp * 0.9, 'the keep has barely been touched');
+  assert.notEqual(lazy.phase, 'won');
+});
+
+test('in a raid a super dragon circles the unicorn, not the fort', () => {
+  const game = calm({ mode: 'storm' });
+  const p = game.players[0];
+  ['ember', 'frost', 'boom'].forEach((type, i) => pet(game, type, i));
+  const sup = game.mergePets(p);
+  run(game, 20, [idle]);
+  const H = FORT.home;
+  for (let i = 0; i < 60 * 20; i++) {
+    game.step(DT, [idle]);
+    assert.ok(Math.abs(Math.hypot(sup.x - H.x, sup.z - H.z) - sup.ring) < 1.5, 'on its circle around the unicorn');
+  }
+});
+
+test('war parties keep growing after the last one in the list, and Grim orcs let the wargs out', () => {
+  const game = stormGame();
+  const size = (index) => {
+    game.spawnQueue.length = 0;
+    game.sendParty(FORT.parties[FORT.parties.length - 1], index, 1 + FORT.grow * Math.max(0, index - (FORT.parties.length - 1)));
+    return game.spawnQueue.length;
+  };
+  assert.ok(size(FORT.parties.length + 10) > size(FORT.parties.length - 1) * 1.4);
+  // The orcs stop getting tougher after a while. There are only more of them.
+  game.wave = FORT.toughest + 20;
+  const late = game.spawnOrc({ type: 'grunt', x: 0, z: 0 });
+  game.wave = FORT.toughest;
+  assert.equal(late.maxHp, game.spawnOrc({ type: 'grunt', x: 0, z: 0 }).maxHp);
+
+  const grim = stormGame({ difficulty: 'hard' });
+  grim.spawnQueue.length = 0;
+  grim.damageFort(grim.forts.find((f) => f.kind === 'watch'), 1e9, 0);
+  assert.ok(types(grim).includes('dogs'));
+  assert.ok(grim.spawnQueue.length > 0 && grim.spawnQueue.every((q) => q.type === 'warg'));
+  const gentle = stormGame({ difficulty: 'easy' });
+  gentle.spawnQueue.length = 0;
+  gentle.damageFort(gentle.forts.find((f) => f.kind === 'watch'), 1e9, 0);
+  assert.equal(gentle.spawnQueue.length, 0, 'gentle orcs keep no wargs at home');
+});

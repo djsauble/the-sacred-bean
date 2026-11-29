@@ -491,10 +491,14 @@ export const MODES = {
 // watchtowers out in front, and two more inside to guard the keep. War parties come out of the
 // gate and go for the unicorn until the keep falls.
 export const FORT = {
-  keep: { name: 'Keep', x: 0, z: -25.5, radius: 4.6, hp: 450, scale: 4.8, score: 1000, beans: 0 },
-  gate: { name: 'Gate', radius: 2.7, hp: 200, scale: 2.4, score: 300, beans: 20 },
+  keep: { name: 'Keep', x: 0, z: -25.5, radius: 4.6, hp: 600, scale: 4.8, score: 1000, beans: 0 },
+  gate: { name: 'Gate', radius: 2.7, hp: 260, scale: 2.4, score: 300, beans: 20 },
+  // Fluff is what knocks a fort down. The logs are thick, and dragon fire only scorches them:
+  // anything a dragon does to the fort does this share of its usual harm. Without this, one
+  // super dragon knocks the whole fort down by itself while everybody watches.
+  dragonHarm: 0.3,
   watch: {
-    name: 'Watchtower', radius: 1.25, hp: 60, scale: 2.4, score: 150, beans: 12,
+    name: 'Watchtower', radius: 1.25, hp: 70, scale: 2.4, score: 150, beans: 12,
     spots: [[-10, -8.5], [10, -8.5], [-20, -15], [20, -15]], // out in front of the fence
     // Two more stand in the yard, either side of the way to the keep. Nothing can reach them
     // until the gate is down, and they shoot at nobody outside.
@@ -509,8 +513,14 @@ export const FORT = {
   // In a raid the unicorn stands well back from the fort, on the far side of the clearing's middle.
   home: { x: 0, z: 15 },
   keepOut: 15, // nothing else stands this close to the gate
-  firstParty: 6, // seconds after the horn
-  partyEvery: 36,
+  firstParty: 6, // seconds after the horn. How long between parties depends on how angry the orcs are: see DIFFICULTY.
+  // When a watchtower falls, the orcs let the wargs out, and they go for whoever knocked it down.
+  // This is how many, for a wolf pack of the smallest size: DIFFICULTY says how many packs.
+  dogs: { type: 'warg', count: 1, at: 0.6, every: 0.9 },
+  // After the last party in the list, it comes again and again, with this many more orcs in it
+  // each time: 0.06 is six in a hundred. So a team that dawdles is in for it, dragons or no dragons.
+  grow: 0.06,
+  toughest: 14, // the orcs stop getting tougher after this many parties. After that there are only more of them.
   // War parties, in the same form as waves. After the last one, it repeats, and the orcs keep getting tougher.
   parties: [
     [{ type: 'grunt', count: 4, at: 0, every: 1.6 }],
@@ -530,10 +540,12 @@ export const FORT = {
   lastStand: [{ type: 'chief', count: 1, at: 1.5, every: 1 }, { type: 'grunt', count: 5, at: 0, every: 0.8 }],
 };
 
+// `raid` is for Storm the Fortress: `fort` is how sturdy the fort is, on top of `hp`. `every` is
+// the seconds between war parties. `dogs` is how many wargs are let out when a watchtower falls.
 export const DIFFICULTY = {
-  easy: { label: 'Gentle', count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70 },
-  normal: { label: 'Normal', count: 1.0, hp: 1.0, damage: 1.0, speed: 1.0, startBeans: 40 },
-  hard: { label: 'Grim', count: 1.2, hp: 1.2, damage: 1.25, speed: 1.05, startBeans: 35 },
+  easy: { label: 'Gentle', count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70, raid: { fort: 0.8, every: 38, dogs: 0 } },
+  normal: { label: 'Normal', count: 1.0, hp: 1.0, damage: 1.0, speed: 1.0, startBeans: 40, raid: { fort: 0.9, every: 36, dogs: 0 } },
+  hard: { label: 'Grim', count: 1.2, hp: 1.2, damage: 1.25, speed: 1.05, startBeans: 35, raid: { fort: 1.0, every: 36, dogs: 1 } },
 };
 
 // Where the game is played. `obstacles` are the solid things in the clearing: `r` is how wide

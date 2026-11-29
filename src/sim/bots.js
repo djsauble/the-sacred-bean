@@ -32,8 +32,11 @@ const FORWARD = [{ x: -5.5, z: 1 }, { x: 5.5, z: 1 }, { x: 0, z: 5 }];
 const stormSpots = buildSpots(FORT.home);
 const SPOTS = { guard: buildSpots({ x: 0, z: 0 }), storm: [...stormSpots.slice(0, 3), ...FORWARD, ...stormSpots.slice(3)] };
 
-export function makeBot() {
-  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false, voteTick: 0 };
+// `rush` makes a bot play a raid the way a team in a hurry does: it goes for the fort and stays
+// there, and leaves the unicorn to the dragons and to whoever is building them, until the
+// unicorn is in real trouble.
+export function makeBot({ rush = false } = {}) {
+  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false, voteTick: 0, rush };
 }
 
 function spotFree(game, s) {
@@ -115,7 +118,7 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     inp.turn = Math.max(-1, Math.min(1, -e * 5));
     return Math.abs(e);
   };
-  const goTo = (x, z, stop = 0.3) => {
+  const walkTo = (x, z, stop = 0.3) => {
     const dx = x - p.x, dz = z - p.z;
     const d = Math.hypot(dx, dz);
     if (d < stop) return d;
@@ -123,6 +126,18 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     // Close in, turn first and then walk, or the bot circles the spot for ever.
     if (err < (d < 1.5 ? 0.25 : 0.7)) inp.move = Math.min(1, d / 1.5 + 0.35);
     return d;
+  };
+  // The fort's yard has one way in and out: the gap where the gate was. A bot on one side of the
+  // fence that wants to be on the other walks to the gap first, and then straight through it.
+  const gap = game.storm ? gateSpot() : null;
+  const inYard = (x, z) => !!gap && z < gap.z + 0.3 && Math.hypot(x - FORT.keep.x, z - FORT.keep.z) < FORT.fence.ring;
+  const goTo = (x, z, stop = 0.3) => {
+    const here = inYard(p.x, p.z);
+    if (!gap || here === inYard(x, z)) return walkTo(x, z, stop);
+    const near = { x: gap.x, z: gap.z + (here ? -2.5 : 2.5) }, far = { x: gap.x, z: gap.z + (here ? 2.5 : -2.5) };
+    const lined = Math.abs(p.x - gap.x) < 1.2 && Math.abs(p.z - gap.z) < 5;
+    walkTo(lined ? far.x : near.x, lined ? far.z : near.z, 0.2);
+    return Math.hypot(x - p.x, z - p.z);
   };
 
   // Shake loose if something is in the way.
@@ -226,10 +241,14 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   // The builder stays home to guard, unless there is nobody else to do it.
   // In either game, a watchtower the orcs' engineers have put up has to come down too.
   if ((game.storm || game.forts.length) && game.phase === 'wave' && (builder !== p || game.players.length < 2 || !foe)) {
-    const pressed = foe && (fd < 15 || Math.hypot(foe.x - p.x, foe.z - p.z) < 8 || game.orcs.some((o) => o.def.boss));
+    const nearMe = foe && Math.hypot(foe.x - p.x, foe.z - p.z) < 8;
+    const pressed = mem.rush
+      ? nearMe || (foe && fd < 15 && game.unicorn.hp < game.unicorn.maxHp * 0.4)
+      : foe && (fd < 15 || nearMe || game.orcs.some((o) => o.def.boss));
     // Out at the fort, an orc that is close by comes first: a war party forming up at the gate,
     // or an engineer at work. It is easier to stop them here than to chase them home.
-    let close = null, cd = 14;
+    // A bot in a hurry leaves the war parties to the dragons, and only fights what is on top of it.
+    let close = null, cd = mem.rush ? 6 : 14;
     if (!pressed) {
       for (const o of game.orcs) {
         if (o.def.flies) continue;
@@ -240,10 +259,12 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     if (close) { foe = close; fd = 0; }
     const target = pressed || close ? null : siegeTarget(game, p);
     if (target) {
-      // Shoot the keep, and the towers in the yard, from the gap where the gate was. From there
-      // there is a clear line to all of them.
+      // Shoot the keep, and the towers in the yard, from just inside the yard. Shoot the gate from
+      // off to one side, out of the way of the war parties that come marching out of it.
       const gate = gateSpot();
-      const from = target.kind === 'keep' || target.yard ? { x: gate.x, z: gate.z + 1.8 } : null;
+      let from = null;
+      if (target.kind === 'keep' || target.yard) from = { x: gate.x, z: gate.z - 4 };
+      else if (target.kind === 'gate') from = { x: gate.x + (index % 2 ? -8 : 8), z: gate.z + 9 };
       if (from && Math.hypot(from.x - p.x, from.z - p.z) > 1.2) {
         goTo(from.x, from.z, 0.6);
         return finish();
@@ -255,9 +276,16 @@ export function botInput(game, index, mem, dt = 1 / 60) {
       if (!from) {
         if (d > 12) inp.move = err < 0.6 ? 1 : 0;
         else if (d < target.def.radius + 5) inp.move = -1;
+        // Step from side to side while throwing, so the archers have something harder to hit.
+        else inp.strafe = Math.sin(game.time * 2.4 + index * 2) > 0 ? 1 : -1;
       }
       return finish();
     }
+  }
+  if (foe && inYard(p.x, p.z) !== inYard(foe.x, foe.z) && !hunted) {
+    // The fence is in the way. Go round by the gap.
+    goTo(foe.x, foe.z, 1);
+    return finish();
   }
   if (foe) {
     const dx = foe.x - p.x, dz = foe.z - p.z;
@@ -281,8 +309,9 @@ export function botInput(game, index, mem, dt = 1 / 60) {
 // Play a game with bots until it ends or time runs out. Returns the game.
 // `idle` is the share of the time each bot spends doing nothing, from 0 to 1.
 // It stands in for people who are still learning the game.
-export function runBots(game, { maxSeconds = 1500, dt = 1 / 60, onStep, idle = 0 } = {}) {
-  const mems = game.players.map(() => makeBot());
+// `rush` has every bot but the builder go for the fort and stay there: see makeBot.
+export function runBots(game, { maxSeconds = 1500, dt = 1 / 60, onStep, idle = 0, rush = false } = {}) {
+  const mems = game.players.map(() => makeBot({ rush }));
   const rng = makeRng(game.seed + 99);
   const nap = game.players.map(() => ({ until: 0, off: false }));
   const none = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, power: false };
