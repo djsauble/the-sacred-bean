@@ -1248,6 +1248,52 @@ export function buildBarricade(gl, spiked) {
   return b.build(gl);
 }
 
+// A piece of a log wall that the orcs' engineers put up: sharpened logs with the points painted
+// red, so nobody can say they were not warned.
+export function buildPalisade(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  for (let i = 0; i < 3; i++) {
+    const x = -0.34 + i * 0.34, h = 2.55 + (i % 2) * 0.25;
+    b.tube(i % 2 ? 0x7a5638 : 0x8d6a45, [x, -0.1, (i % 2) * 0.05], h, 0.17, 0.15, [0, 0, 0], 7);
+    b.tube(0xb3262e, [x, h - 0.1, (i % 2) * 0.05], 0.5, 0.15, 0, [0, 0, 0], 7);
+  }
+  both((s) => b.box(0x5c3f2a, [0, 1.7, s * 0.19], [1.02, 0.14, 0.07]));
+  b.box(0x5c3f2a, [0, 0.6, -0.19], [1.02, 0.14, 0.07]);
+  return b.build(gl);
+}
+
+// A bear trap: a plate, two jaws full of teeth, and a cupcake for bait. It is not a real cupcake.
+// Bones: the plate, and one for each jaw.
+export function buildTrap(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(IRON, [0, 0, 0], 0.06, 0.74, 0.74, [0, 0, 0], 12);
+  b.ball(STEEL, [0, 0.07, 0], [0.4, 0.04, 0.4], [0, 0, 0], 10, 4);
+  b.tube(0xc98f5a, [0, 0.09, 0], 0.16, 0.11, 0.15, [0, 0, 0], 8);
+  b.ball(0xff8fc8, [0, 0.29, 0], [0.17, 0.11, 0.17], [0, 0, 0], 8, 6);
+  b.glow = 0.5;
+  b.ball(0xff4d5e, [0, 0.41, 0], 0.05, [0, 0, 0], 6, 4);
+  b.glow = 0;
+  both((s) => {
+    b.bone = s < 0 ? 1 : 2;
+    b.box(STEEL, [0, 0.07, s * 0.62], [1.3, 0.07, 0.1]);
+    both((e) => b.box(STEEL, [e * 0.62, 0.06, s * 0.31], [0.07, 0.06, 0.62]));
+    for (let i = 0; i < 6; i++) b.tube(0xe9e2cf, [-0.5 + i * 0.2, 0.08, s * 0.62], 0.26, 0.055, 0, [0, 0, 0], 4);
+  });
+  return {
+    mesh: b.build(gl),
+    bones: 3,
+    // s.shut goes from 0, lying open, to 1, snapped shut.
+    pose(out, off, base, s) {
+      copy(out, off, base);
+      const a = (s.shut || 0) * 1.3;
+      bone(out, off + 16, base, 0, 0.05, 0, a, 0, 0);
+      bone(out, off + 32, base, 0, 0.05, 0, -a, 0, 0);
+    },
+  };
+}
+
 // A piece of the fort's fence: sharpened logs, far too tall to jump.
 export function buildFence(gl) {
   const b = new MeshBuilder();

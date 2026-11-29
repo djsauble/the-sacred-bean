@@ -118,7 +118,11 @@ export class Hud {
     else if (e.type === 'charge') this.say(near(null, 6), pickOne(B.charge));
     else if (e.type === 'nip' && maybe(0.12)) this.say(near(null, 1.5), pickOne(B.nip));
     else if (e.type === 'decoyHurt' && maybe(0.2)) this.say(near(null, 2.5), pickOne(B.decoy));
-    else if (e.type === 'wallDown') this.say(near((o) => o.smashing || o.def.smashes, 5), pickOne(B.smash));
+    else if (e.type === 'wallDown') {
+      this.say(near((o) => o.smashing || o.def.smashes, 5), pickOne(B.smash));
+      if (e.kind === 'palisade' && e.by === 'orcs') this.say(near((o) => o.def.builds, 60), pickOne(B.ownGoal), 4);
+    } else if (e.type === 'trapOrc') this.say(game.orcs.find((o) => o.id === e.orc), pickOne(B.trapped), 3);
+    else if (e.type === 'siteStart') this.say(near((o) => o.def.builds, 4), pickOne(B.site), 3);
     else if (e.type === 'puffHit' && maybe(0.04)) this.say(near(null, 1.5), pickOne(B.fluffed));
     else if (e.type === 'hiccup') this.say({ key: 'unicorn', x: game.unicorn.x, y: 3.5, z: game.unicorn.z }, B.hic[Math.min(2, e.n || 0)], 0.9);
     else if (e.type === 'hex') this.say({ key: `nap${Math.round(e.x)},${Math.round(e.z)}`, x: e.x, y: 3.9, z: e.z }, pickOne(B.sleep), 4);
@@ -349,6 +353,13 @@ export class Hud {
       else if (e.type === 'buildFail') this.flash(e.player, FAIL_TEXT[e.reason] || 'Not here.', true);
       else if (e.type === 'upgrade') this.announce(UPGRADES[e.id].name, UPGRADES[e.id].text, 4.5);
       else if (e.type === 'barricadeBuilt') this.flash(e.player, 'Barricade built!');
+      else if (e.type === 'siteStart') { if (this.first(`start${e.what}`)) this.flashAll(pickOne(e.what === 'trap' ? QUIPS.trapStart : QUIPS.wallStart), true); }
+      else if (e.type === 'trapSet') { if (this.first('trapSet')) this.flashAll(pickOne(QUIPS.trapSet), true); }
+      else if (e.type === 'trap') { if (this.views[e.player]) this.views[e.player].trapQuip = pickOne(QUIPS.trapped); }
+      else if (e.type === 'trapSprung') { if (e.player >= 0) this.flash(e.player, pickOne(e.proof ? QUIPS.trapBear : QUIPS.trapSprung)); }
+      else if (e.type === 'trapOrc') this.flashAll(pickOne(QUIPS.trapOrc));
+      else if (e.type === 'palisadeBuilt') this.flashAll(pickOne(QUIPS.wallBuilt), true);
+      else if (e.type === 'wallDown' && e.kind === 'palisade') this.flashAll(pickOne(e.by === 'orcs' ? QUIPS.wallOwnGoal : QUIPS.wallFluffed));
       else if (e.type === 'wallDown' && e.kind === 'wall') this.flashAll('The orcs smashed a hole in a wall.', true);
       else if (e.type === 'wallDown') this.flashAll('The orcs smashed a barricade.', true);
       else if (e.type === 'summon') this.flashAll('A Necromancer called up bats. Fluff it, and its bats drop too.', true);
@@ -476,7 +487,12 @@ export class Hud {
       v.power.classList.toggle('ready', wait <= 0);
 
       let text = '', bad = false;
-      if (v.flashTimer > 0) {
+      if (p.trapped > 0) {
+        // A bear trap has this player. Say so until it lets go.
+        text = `${v.trapQuip || 'Snap!'} It lets go in ${Math.ceil(p.trapped)}.`;
+        bad = true;
+        v.flashTimer = Math.max(0, v.flashTimer - dt);
+      } else if (v.flashTimer > 0) {
         v.flashTimer -= dt;
         text = v.flashText;
         bad = v.flashBad;
@@ -552,7 +568,7 @@ export class Hud {
     c.lineCap = 'round';
     for (const w of game.walls) {
       const [x0, y0] = at(w.ax, w.az, Infinity), [x1, y1] = at(w.bx, w.bz, Infinity);
-      c.strokeStyle = w.kind === 'fence' ? 'rgba(255,107,94,0.8)' : w.kind === 'barricade' ? BARRICADE_COLOR : 'rgba(250,249,246,0.6)';
+      c.strokeStyle = w.kind === 'fence' || w.kind === 'palisade' ? 'rgba(255,107,94,0.8)' : w.kind === 'barricade' ? BARRICADE_COLOR : 'rgba(250,249,246,0.6)';
       c.lineWidth = Math.max(3 * u, w.r * 2 * k);
       c.beginPath();
       c.moveTo(x0, y0);
@@ -582,6 +598,16 @@ export class Hud {
       c.fillRect(x - 5 * u, y - 5 * u, 10 * u, 10 * u);
       c.globalAlpha = 1;
       if (t.hexed > 0) { c.strokeStyle = '#c77dff'; c.lineWidth = 2 * u; c.strokeRect(x - 7 * u, y - 7 * u, 14 * u, 14 * u); }
+    }
+    // Bear traps: a small red cross. Tread carefully.
+    c.strokeStyle = '#ff6b5e';
+    c.lineWidth = 2 * u;
+    for (const tr of game.traps) {
+      const [x, y] = at(tr.x, tr.z);
+      c.beginPath();
+      c.moveTo(x - 4 * u, y - 4 * u); c.lineTo(x + 4 * u, y + 4 * u);
+      c.moveTo(x + 4 * u, y - 4 * u); c.lineTo(x - 4 * u, y + 4 * u);
+      c.stroke();
     }
     for (const b of game.beans) dot(b.x, b.z, 3, '#32cd32');
     for (const o of game.orcs) {

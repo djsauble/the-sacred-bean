@@ -1,7 +1,7 @@
 // Simple computer players. They are used by tests, the balance tool, and the
 // demo that plays behind the title screen. They press the same buttons a person would.
 
-import { TAU, ARENA, DRAGONS, FORT, TOWER, PUFF, PLAYER, SUPER } from './config.js';
+import { TAU, ARENA, DRAGONS, ENGINEER, FORT, POWERS, TOWER, PUFF, PLAYER, SUPER } from './config.js';
 import { wrapAngle, yawTo, wallDist, gateSpot } from './game.js';
 import { makeRng } from './rng.js';
 
@@ -111,6 +111,16 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     const dx = p.x - a.x, dz = p.z - a.z;
     const d = Math.hypot(dx, dz);
     if (d < 5.5 && d > 2.5 && dx * a.vx + dz * a.vz > 0.9 * d * Math.hypot(a.vx, a.vz)) inp.jump = true;
+  }
+
+  // And hop over a bear trap that is underfoot. Bears do not bother.
+  if (!POWERS[p.animal].trapProof) {
+    const sp = Math.hypot(p.vx, p.vz);
+    for (const t of game.traps) {
+      const dx = t.x - p.x, dz = t.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d < ENGINEER.trap.radius + 1.3 && sp > 1 && dx * p.vx + dz * p.vz > 0.5 * d * sp) inp.jump = true;
+    }
   }
 
   const face = (yaw) => {

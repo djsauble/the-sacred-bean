@@ -213,6 +213,8 @@ export class Game {
     this.wallsVersion = 0; // goes up whenever a wall or barricade changes, so the renderer can tell
     this.squads = [];
     this.squadSeq = { foot: 0, sneak: 0, pack: 0 };
+    this.traps = []; // bear traps the engineers have set
+    this.planSeq = 0; // which of the engineers' plans comes next
 
     // Where the unicorn stands: the middle of the clearing, or well back from the fort in a raid.
     this.home = this.storm ? { x: FORT.home.x, z: FORT.home.z } : { x: 0, z: 0 };
@@ -257,6 +259,7 @@ export class Game {
         pick: START_DRAGONS[0], // what the build button builds: a kind of dragon, or 'barricade'
         prevSwap: false, prevBuild: false, buildHeld: false, preview: null,
         powerCd: 0, prevPower: false, powerAnim: 0, thump: false,
+        trapped: 0, // seconds a bear trap will hold on for
         voteFire: false, voteTurn: 0,
         walk: 0, speedNow: 0,
         stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, supers: 0, smashed: 0, powers: 0 },
@@ -326,6 +329,7 @@ export class Game {
     this.updateOrcs(dt);
     this.updateBabies(dt);
     this.updateForts(dt);
+    this.updateTraps(dt);
     this.updatePuffs(dt);
     this.updateShots(dt);
     this.updateArrows(dt);
@@ -778,7 +782,15 @@ export class Game {
       p.aimLock = false; p.aimTarget = null; p.preview = null;
       p.buildHeld = false; p.prevBuild = false; p.prevSwap = false; p.prevJump = false; p.jumpBuf = 0;
       p.prevPower = false; p.thump = false;
+      p.trapped = 0;
       return;
+    }
+    // A bear trap holds an animal where it is. It can still turn, throw, and use its power.
+    const stuck = p.trapped > 0;
+    if (stuck) {
+      p.trapped = Math.max(0, p.trapped - dt);
+      p.kx = 0; p.kz = 0;
+      if (p.trapped <= 0) this.emit('trapFree', { player: p.index, x: p.x, z: p.z });
     }
 
     // Turning ramps up over a moment, so a quick tap makes a small, exact turn.
@@ -787,7 +799,7 @@ export class Game {
 
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
-    let mv = clamp1(inp.move), st = clamp1(inp.strafe);
+    let mv = stuck ? 0 : clamp1(inp.move), st = stuck ? 0 : clamp1(inp.strafe);
     const len = Math.hypot(mv, st);
     if (len > 1) { mv /= len; st /= len; }
     const fs = mv > 0 ? PLAYER.speed : PLAYER.backSpeed;
@@ -807,7 +819,7 @@ export class Game {
     // A press just before landing still counts, so hopping along feels right.
     if (inp.jump && !p.prevJump) p.jumpBuf = 0.14;
     p.prevJump = !!inp.jump;
-    if (p.jumpBuf > 0 && p.vy <= 0 && p.y <= this.groundAt(p) + 1e-6) {
+    if (p.jumpBuf > 0 && !stuck && p.vy <= 0 && p.y <= this.groundAt(p) + 1e-6) {
       p.vy = PLAYER.jumpSpeed * (POWERS[p.animal].jump || 1);
       p.jumpBuf = 0;
       this.emit('jump', { player: p.index, x: p.x, z: p.z });
@@ -894,8 +906,8 @@ export class Game {
     if (target) yaw = yawTo(target.x - p.x, target.z - p.z);
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     if (p.animal === 'bunny') {
-      // A great leap. The thump comes when the bunny lands.
-      if (p.y <= this.groundAt(p) + 1e-6) p.vy = P.leap;
+      // A great leap. The thump comes when the bunny lands. A bunny in a bear trap thumps where it stands.
+      if (p.y <= this.groundAt(p) + 1e-6 && p.trapped <= 0) p.vy = P.leap;
       p.thump = true;
     } else if (p.animal === 'kitten') {
       this.yarns.push({
@@ -918,13 +930,30 @@ export class Game {
         count++;
       }
       for (const f of this.forts) if (f.hp > 0 && f.open && inReach(f)) this.damageFort(f, P.damage, p.index);
+      // The swipe goes through a log wall too, and sets off any trap in its way.
+      for (const w of this.walls.slice()) if (w.kind === 'palisade' && wallDist(w, p.x, p.z) < P.reach) this.hitWall(w, P.damage, p.x, p.z);
+      this.springTraps(p.x + fx * P.reach * 0.5, p.z + fz * P.reach * 0.5, P.reach * 0.6, p.index);
       this.emit('swipe', { player: p.index, x: p.x + fx * 1.6, z: p.z + fz * 1.6, yaw, count });
     } else {
       // One decoy for each fox. A new one takes the place of the old.
       this.decoys = this.decoys.filter((d) => d.owner !== p.index);
       this.decoys.push({ id: this.nextId++, owner: p.index, x: p.x, z: p.z, yaw: p.yaw, hp: P.hp, life: P.life, flash: 0 });
       this.emit('decoy', { player: p.index, x: p.x, z: p.z });
+      // A fake fox is just the thing to set off a trap with.
+      this.springTraps(p.x, p.z, P.trapReach, p.index);
     }
+  }
+
+  // Set off every bear trap within `reach` of a spot, with nobody in it. Returns how many.
+  springTraps(x, z, reach, by = -1) {
+    let n = 0;
+    for (const t of this.traps) {
+      if (t.done || t.held != null || Math.hypot(t.x - x, t.z - z) > reach + ENGINEER.trap.radius) continue;
+      t.done = true;
+      n++;
+      this.emit('trapSprung', { x: t.x, z: t.z, player: by });
+    }
+    return n;
   }
 
   // The bunny lands. Orcs close by are knocked back and see stars.
@@ -939,6 +968,8 @@ export class Game {
       this.damageOrc(o, P.damage, p.index);
       count++;
     }
+    for (const w of this.walls.slice()) if (w.kind === 'palisade' && wallDist(w, p.x, p.z) < P.radius) this.hitWall(w, P.wallDamage, p.x, p.z);
+    this.springTraps(p.x, p.z, P.radius, p.index);
     this.emit('thump', { player: p.index, x: p.x, y: p.y, z: p.z, radius: P.radius, count });
   }
 
@@ -949,6 +980,7 @@ export class Game {
       y.x += y.vx * dt; y.z += y.vz * dt;
       y.life -= dt;
       if (y.life <= 0 || Math.hypot(y.x, y.z) > ARENA.radius + 2) { y.done = true; continue; }
+      this.springTraps(y.x, y.z, P.radius, y.owner); // the yarn tangles a trap shut
       for (const o of this.orcs) {
         if (o.hp <= 0 || y.hit.has(o.id)) continue;
         if (Math.hypot(o.x - y.x, o.z - y.z) > P.radius + o.def.radius) continue;
@@ -1849,12 +1881,17 @@ export class Game {
     return [tx, tz];
   }
 
+  // The wall too tall to see over that stands between two spots, if there is one.
+  tallWall(x0, z0, x1, z1) {
+    for (const w of this.walls) {
+      if (w.h > 2 && segSeg(x0, z0, x1, z1, w.ax, w.az, w.bx, w.bz) < w.r) return w;
+    }
+    return null;
+  }
+
   // True when a wall too tall to see over stands between two spots.
   fenceBetween(x0, z0, x1, z1) {
-    for (const w of this.walls) {
-      if (w.h > 2 && segSeg(x0, z0, x1, z1, w.ax, w.az, w.bx, w.bz) < w.r) return true;
-    }
-    return false;
+    return !!this.tallWall(x0, z0, x1, z1);
   }
 
   updateOrcs(dt) {
@@ -2001,7 +2038,7 @@ export class Game {
         const job = this.engineerJob(o);
         if (job) {
           gx = job.x; gz = job.z;
-          stop = (job.def ? job.def.radius : FORT.watch.radius) + def.radius + 0.6;
+          stop = (job.def ? job.def.radius : job.what === 'trap' ? 0.3 : job.what === 'palisade' ? ENGINEER.palisade.radius : FORT.watch.radius) + def.radius + 0.6;
           clubs = false;
           face = job;
           if (Math.hypot(gx - o.x, gz - o.z) <= stop + 0.25 && o.stun <= 0) {
@@ -2218,24 +2255,103 @@ export class Game {
     // A tower of the fort can be put back up once. After that the orcs are out of logs.
     const fallen = (f) => f.kind === 'watch' && !f.yard && f.hp <= 0 && !f.built && !f.rebuilt;
     const j = o.job;
-    if (j && (j.fort ? mendable(j) || fallen(j) : true)) return j;
+    if (j && j.fort && (mendable(j) || fallen(j))) return j;
+    // Something new that it has begun is finished. Something it has only set out for can wait,
+    // if the fort needs mending.
+    const planned = j && !j.fort ? j : null;
+    if (planned && planned.work > 0) return planned;
     o.job = null;
     let best = null, bd = Infinity;
     for (const f of this.forts) {
       if (!mendable(f) && !fallen(f)) continue;
+      // One engineer to a job. The rest find something else to do.
+      if (this.orcs.some((b) => b !== o && b.hp > 0 && b.job === f)) continue;
       // A fallen tower is worth a longer walk than a scratched one.
       const d = Math.hypot(f.x - o.x, f.z - o.z) * (f.hp <= 0 || f.rising ? 0.5 : 1);
       if (d < bd) { bd = d; best = f; }
     }
-    if (!best) best = this.towerSite(o);
+    if (!best) best = planned || this.site(o);
     o.job = best;
     return best;
+  }
+
+  // Something new for an engineer to build, and where: { x, z, what }. The plans come round in
+  // turn: a watchtower, a bear trap, a log wall. Null when there is nothing left to build.
+  site(o) {
+    const plans = this.storm ? ENGINEER.raidPlans : ENGINEER.plans;
+    for (let i = 0; i < plans.length; i++) {
+      const what = plans[(this.planSeq + i) % plans.length];
+      const s = what === 'tower' ? this.towerSite(o) : what === 'trap' ? this.trapSite(o) : this.palisadeSite(o);
+      if (!s) continue;
+      this.planSeq = (this.planSeq + i + 1) % plans.length;
+      s.what = what;
+      s.work = 0;
+      return s;
+    }
+    return null;
+  }
+
+  // How many of something the engineers are in the middle of building.
+  sites(what) {
+    return this.orcs.filter((b) => b.hp > 0 && b.job && !b.job.fort && b.job.what === what).length;
+  }
+
+  // True when the spot (x, z) has `room` clear around it: no stone, wall, dragon, fort, trap, or
+  // building site, and not off in the trees.
+  clearFor(x, z, room) {
+    if (Math.hypot(x, z) > ARENA.radius - 3) return false;
+    if (this.obstacles.some((ob) => Math.hypot(ob.x - x, ob.z - z) < ob.r + room)) return false;
+    if (this.walls.some((w) => wallDist(w, x, z) < w.r + room)) return false;
+    if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.radius + room)) return false;
+    if (this.forts.some((f) => f.hp > 0 && Math.hypot(f.x - x, f.z - z) < f.def.radius + room)) return false;
+    if (this.traps.some((t) => Math.hypot(t.x - x, t.z - z) < room + 2)) return false;
+    if (this.orcs.some((b) => b.hp > 0 && b.job && !b.job.fort && Math.hypot(b.job.x - x, b.job.z - z) < room + 3)) return false;
+    return true;
+  }
+
+  // A spot for a bear trap: where the animals walk. That is around the unicorn, or in a raid,
+  // in front of the fort's gate.
+  trapSite(o) {
+    const T = ENGINEER.trap;
+    if (this.traps.length + this.sites('trap') >= T.max) return null;
+    const H = this.home, gate = gateSpot();
+    const base = Math.atan2(o.x - H.x, o.z - H.z);
+    for (let i = 0; i < 12; i++) {
+      let x, z;
+      if (this.storm) {
+        x = gate.x + this.rng.range(-10, 10);
+        z = gate.z + this.rng.range(5, 13);
+      } else {
+        const a = base + this.rng.range(-1.2, 1.2), rad = this.rng.range(T.ring[0], T.ring[1]);
+        x = H.x + Math.sin(a) * rad; z = H.z + Math.cos(a) * rad;
+      }
+      if (this.clearFor(x, z, 1.2)) return { x, z };
+    }
+    return null;
+  }
+
+  // A place for a log wall: across the way between the orcs and the unicorn, on the engineer's side.
+  palisadeSite(o) {
+    const P = ENGINEER.palisade;
+    if (this.walls.filter((w) => w.kind === 'palisade').length + this.sites('palisade') >= P.max) return null;
+    const H = this.home;
+    const base = Math.atan2(o.x - H.x, o.z - H.z);
+    const half = P.length / 2;
+    for (let i = 0; i < 12; i++) {
+      const a = base + this.rng.range(-0.7, 0.7), rad = this.rng.range(P.ring[0], P.ring[1]);
+      const x = H.x + Math.sin(a) * rad, z = H.z + Math.cos(a) * rad;
+      const ux = Math.cos(a), uz = -Math.sin(a); // along the wall
+      let ok = true;
+      for (let k = -2; k <= 2 && ok; k++) ok = this.clearFor(x + ux * half * (k / 2), z + uz * half * (k / 2), 1.4);
+      if (ok) return { x, z, ax: x - ux * half, az: z - uz * half, bx: x + ux * half, bz: z + uz * half };
+    }
+    return null;
   }
 
   // A clear spot for a new watchtower, on the engineer's side of the unicorn, or null.
   towerSite(o) {
     if (this.storm) return null; // in a raid, the engineers have a fort to look after
-    const sites = this.orcs.filter((b) => b.hp > 0 && b.job && !b.job.fort).length;
+    const sites = this.sites('tower');
     if (this.builtTowers().length + sites >= ENGINEER.maxBuilt) return null;
     const H = this.home;
     const base = Math.atan2(o.x - H.x, o.z - H.z);
@@ -2258,6 +2374,32 @@ export class Game {
   // An engineer at work. It starts a tower if there is none yet, and then hammers it up.
   hammer(o, job, dt) {
     let f = job;
+    if (!f.fort && job.what && job.what !== 'tower') {
+      // A trap or a log wall. There is nothing to see until it is done.
+      const spec = ENGINEER[job.what];
+      if (!job.work) this.emit('siteStart', { what: job.what, x: job.x, z: job.z });
+      job.work += dt;
+      o.hammer -= dt;
+      if (o.hammer <= 0) {
+        o.hammer = 0.55;
+        o.attackAnim = 1;
+        this.emit('hammer', { x: job.x, z: job.z });
+      }
+      if (job.work < spec.time) return;
+      if (job.what === 'trap') {
+        this.traps.push({ id: this.nextId++, x: job.x, z: job.z, age: 0, held: null, hold: 0 });
+        this.emit('trapSet', { x: job.x, z: job.z });
+      } else {
+        this.walls.push({
+          id: this.nextId++, kind: 'palisade', r: spec.radius, h: spec.height, hp: spec.hp, maxHp: spec.hp,
+          seed: this.nextId, ax: job.ax, az: job.az, bx: job.bx, bz: job.bz,
+        });
+        this.wallsVersion++;
+        this.emit('palisadeBuilt', { x: job.x, z: job.z });
+      }
+      o.job = null;
+      return;
+    }
     if (!f.fort) {
       // Break ground on a new tower. It is flimsier than the ones the fort began with.
       f = makeFort(this, 'watch', job.x, job.z, this.fortHp * ENGINEER.hp);
@@ -2317,12 +2459,74 @@ export class Game {
     this.wallsVersion++;
     const c = this.wallPoint(w, o.x, o.z);
     this.emit('wallHurt', { kind: w.kind, x: c.x, z: c.z });
-    if (w.hp <= 0) this.breakWall(w, c.t, o.def.radius + WALL.hole);
+    if (w.hp <= 0) this.breakWall(w, c.t, o.def.radius + WALL.hole, 'orcs');
     if (w.spiked) this.damageOrc(o, BARRICADE.prick, -1);
   }
 
+  // The animals hit a log wall that the engineers put up, from (x, z). Enough of that and it falls down.
+  hitWall(w, dmg, x, z) {
+    if (w.gone || w.hp == null) return;
+    w.hp -= dmg;
+    this.wallsVersion++;
+    const c = this.wallPoint(w, x, z);
+    this.emit('wallHurt', { kind: w.kind, x: c.x, z: c.z });
+    if (w.hp <= 0) this.breakWall(w, c.t, 1, 'animals');
+  }
+
+  // Bear traps. One grabs the first animal to tread on it, and holds on for a while. An orc that
+  // is sent sliding into one is caught the same way.
+  updateTraps(dt) {
+    const T = ENGINEER.trap;
+    for (const t of this.traps) {
+      t.age += dt;
+      if (t.done) continue;
+      if (t.held != null) {
+        // It has somebody. It lets go when it has had enough, or when they have been knocked dizzy.
+        t.hold -= dt;
+        const p = this.players[t.held];
+        if (t.hold <= 0 || !p || p.trapped <= 0) t.done = true;
+        continue;
+      }
+      for (const p of this.players) {
+        if (p.dizzy > 0 || p.riding != null || p.y > T.clear) continue;
+        if (Math.hypot(p.x - t.x, p.z - t.z) > T.radius) continue;
+        if (POWERS[p.animal].trapProof) {
+          // It shuts on thin air. Bears know all about these.
+          t.done = true;
+          this.emit('trapSprung', { x: t.x, z: t.z, player: p.index, proof: true });
+          break;
+        }
+        t.held = p.index;
+        t.hold = T.hold;
+        p.trapped = T.hold;
+        p.x = t.x; p.z = t.z; p.vx = 0; p.vz = 0;
+        const invuln = p.invuln;
+        p.invuln = 0; // a trap does not care that you have just got up
+        this.hurtPlayer(p, T.damage * this.diff.damage, { x: t.x, z: t.z });
+        p.invuln = invuln;
+        p.kx = 0; p.kz = 0;
+        if (p.dizzy > 0) p.trapped = 0;
+        this.emit('trap', { x: t.x, z: t.z, player: p.index });
+        break;
+      }
+      if (t.held != null || t.done) continue;
+      for (const o of this.orcs) {
+        if (o.hp <= 0 || o.def.flies || o.def.boss) continue;
+        if (Math.hypot(o.kx, o.kz) < T.knock || Math.hypot(o.x - t.x, o.z - t.z) > T.radius + o.def.radius * 0.5) continue;
+        t.done = true;
+        o.kx = 0; o.kz = 0;
+        o.stun = Math.max(o.stun, T.orcStun);
+        this.damageOrc(o, T.orcDamage, -1);
+        this.emit('trapOrc', { x: t.x, z: t.z, orc: o.id });
+        break;
+      }
+    }
+    if (this.traps.some((t) => t.done)) this.traps = this.traps.filter((t) => !t.done);
+  }
+
   // Knock a hole in a wall, `half` wide on each side of the spot `t` along it (from 0 to 1).
-  breakWall(w, t, half) {
+  // `by` says who did it: 'orcs' or 'animals'.
+  breakWall(w, t, half, by = 'orcs') {
     w.gone = true;
     w.hp = 0;
     // The way is open. Orcs that were hitting this wall go back to walking.
@@ -2344,7 +2548,7 @@ export class Game {
     }
     this.walls = this.walls.filter((o) => o !== w).concat(pieces);
     this.wallsVersion++;
-    this.emit('wallDown', { kind: w.kind, x: w.ax + ux * t * len, z: w.az + uz * t * len, yaw: Math.atan2(-uz, ux), left: pieces.length });
+    this.emit('wallDown', { kind: w.kind, x: w.ax + ux * t * len, z: w.az + uz * t * len, yaw: Math.atan2(-uz, ux), left: pieces.length, by });
   }
 
   // ---------------------------------------------------------- necromancers
@@ -2617,10 +2821,13 @@ export class Game {
           break;
         }
       }
-      // Fluff sails over a low wall, but not over the fort's fence.
-      if (!f.done && this.fenceBetween(x0, z0, f.x, f.z)) {
+      // Fluff sails over a low wall, but not over the fort's fence, or a log wall the engineers
+      // have put up. Enough fluff knocks a log wall down.
+      const tall = f.done ? null : this.tallWall(x0, z0, f.x, f.z);
+      if (tall) {
         f.done = true;
         this.emit('puffMiss', { x: f.x, z: f.z, y: f.y });
+        if (tall.kind === 'palisade') this.hitWall(tall, damage, f.x, f.z);
       }
     }
     if (this.puffs.some((f) => f.done)) this.puffs = this.puffs.filter((f) => !f.done);

@@ -2267,3 +2267,180 @@ test('war parties keep growing after the last one in the list, and Grim orcs let
   gentle.damageFort(gentle.forts.find((f) => f.kind === 'watch'), 1e9, 0);
   assert.equal(gentle.spawnQueue.length, 0, 'gentle orcs keep no wargs at home');
 });
+
+test('engineers take turns at what they build: a watchtower, a bear trap, a log wall', () => {
+  const game = calm();
+  game.players[0].x = -30;
+  const eng = game.spawnOrc({ type: 'engineer', x: 0, z: 22 });
+  eng.hp = eng.maxHp = 1e6;
+  const seen = [];
+  for (let i = 0; i < 60 * 120 && seen.length < 3; i++) {
+    game.step(DT, [idle]);
+    for (const e of game.events) {
+      if (e.type === 'fortBuilt') seen.push('tower');
+      if (e.type === 'trapSet') seen.push('trap');
+      if (e.type === 'palisadeBuilt') seen.push('palisade');
+    }
+    game.events.length = 0;
+  }
+  assert.deepEqual(seen, ENGINEER.plans.slice(0, 3));
+  assert.equal(game.traps.length, 1);
+  const trap = game.traps[0];
+  const d = Math.hypot(trap.x, trap.z);
+  assert.ok(d >= ENGINEER.trap.ring[0] - 0.01 && d <= ENGINEER.trap.ring[1] + 0.01, 'where the animals walk');
+  const wall = game.walls.find((w) => w.kind === 'palisade');
+  assert.ok(wall && wall.h > 2.6, 'too tall for even the bunny to jump');
+  assert.ok(Math.abs(Math.hypot(wall.bx - wall.ax, wall.bz - wall.az) - ENGINEER.palisade.length) < 1e-6);
+
+  // They keep no more than a few of each.
+  const busy = calm();
+  busy.players[0].x = -30;
+  for (let i = 0; i < 8; i++) {
+    const e = busy.spawnOrc({ type: 'engineer', angle: i * 0.8 });
+    e.hp = e.maxHp = 1e6;
+  }
+  run(busy, 90, [idle]);
+  assert.equal(busy.traps.length, ENGINEER.trap.max);
+  assert.equal(busy.walls.filter((w) => w.kind === 'palisade').length, ENGINEER.palisade.max);
+  assert.equal(busy.builtTowers().length, ENGINEER.maxBuilt);
+});
+
+test('a bear trap catches an animal that walks onto it, and lets go after a while', () => {
+  const T = ENGINEER.trap;
+  const game = calm({ players: [{ animal: 'bunny' }] });
+  const p = game.players[0];
+  const setTrap = (x, z) => { const t = { id: game.nextId++, x, z, age: 1, held: null, hold: 0 }; game.traps.push(t); return t; };
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, -1);
+  setTrap(0, 8);
+  game.events.length = 0;
+  run(game, 0.6, [{ ...idle, move: 1 }]);
+  assert.ok(types(game).includes('trap'));
+  assert.ok(p.trapped > 0);
+  assert.ok(Math.abs(p.hp - (p.maxHp - T.damage)) < 0.01);
+  const held = { x: p.x, z: p.z };
+  run(game, 1, [{ ...idle, move: 1, jump: true }]);
+  assert.deepEqual({ x: p.x, z: p.z }, held, 'it cannot walk or jump away');
+  assert.equal(p.y, 0);
+  run(game, T.hold, [{ ...idle, move: 1 }]);
+  assert.equal(p.trapped, 0);
+  assert.ok(p.z < held.z - 1, 'and then it can');
+  assert.equal(game.traps.length, 0, 'a trap works once');
+
+  // A jump clears it.
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, -1); p.hp = p.maxHp; p.vx = 0; p.vz = 0;
+  setTrap(0, 7.5);
+  game.step(DT, [{ ...idle, move: 1 }]);
+  for (let i = 0; i < 80; i++) game.step(DT, [{ ...idle, move: 1, jump: p.z < 8.9 && p.z > 8.6 }]);
+  assert.ok(p.z < 6.5 && p.trapped === 0, 'over it and away');
+  assert.equal(game.traps.length, 1, 'the trap is still waiting');
+});
+
+test('bears are never caught, every power sets traps off, and an orc sent flying into one is caught', () => {
+  const setTrap = (game, x, z) => { const t = { id: game.nextId++, x, z, age: 1, held: null, hold: 0 }; game.traps.push(t); return t; };
+  const bear = calm({ players: [{ animal: 'bear' }] });
+  let p = bear.players[0];
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, -1);
+  setTrap(bear, 0, 8);
+  bear.events.length = 0;
+  run(bear, 1, [{ ...idle, move: 1 }]);
+  assert.equal(p.trapped, 0);
+  assert.equal(p.hp, p.maxHp);
+  assert.equal(bear.traps.length, 0, 'it shut on thin air');
+  assert.ok(bear.events.some((e) => e.type === 'trapSprung' && e.proof));
+
+  const bunny = calm({ players: [{ animal: 'bunny' }] });
+  p = bunny.players[0];
+  p.x = 0; p.z = 10;
+  setTrap(bunny, 2, 10); setTrap(bunny, 0, 13);
+  run(bunny, 2.5, (g) => [{ ...idle, power: g.time < 60.1 || true }]);
+  assert.equal(bunny.traps.length, 0, 'the thump set them both off');
+
+  const kitten = calm({ players: [{ animal: 'kitten' }] });
+  p = kitten.players[0];
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, -1);
+  setTrap(kitten, 0, 4);
+  kitten.step(DT, [{ ...idle, power: true }]);
+  run(kitten, 1, [idle]);
+  assert.equal(kitten.traps.length, 0, 'the yarn rolled over it');
+
+  const fox = calm({ players: [{ animal: 'fox' }] });
+  p = fox.players[0];
+  p.x = 0; p.z = 10;
+  setTrap(fox, 2.5, 10);
+  fox.step(DT, [{ ...idle, power: true }]);
+  assert.equal(fox.traps.length, 0, 'the decoy set it off');
+
+  // The bear's swipe sends a grunt sliding into a trap behind it.
+  const game = calm({ players: [{ animal: 'bear' }] });
+  p = game.players[0];
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, -1);
+  const grunt = game.spawnOrc({ type: 'grunt', x: 0, z: 6.2 });
+  grunt.hp = grunt.maxHp = 100; // a grunt that can take a swipe
+  grunt.stun = 0.01;
+  setTrap(game, 0, 3.6);
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, power: true }]);
+  run(game, 1, [idle]);
+  assert.ok(types(game).includes('trapOrc'), 'snap');
+  assert.ok(grunt.stun > 1 && grunt.hp < 100 - POWERS.bear.damage);
+  assert.equal(game.traps.length, 0);
+});
+
+test('a log wall stops animals and fluff until enough fluff knocks it down, and a brute walks through it', () => {
+  const P = ENGINEER.palisade;
+  const logWall = (game, x0, x1, z) => {
+    const w = { id: game.nextId++, kind: 'palisade', r: P.radius, h: P.height, hp: P.hp, maxHp: P.hp, seed: 1, ax: x0, az: z, bx: x1, bz: z };
+    game.walls.push(w);
+    return w;
+  };
+  const game = calm({ players: [{ animal: 'bunny' }] });
+  const p = game.players[0];
+  const wall = logWall(game, -3, 3, 6);
+  const grunt = game.spawnOrc({ type: 'grunt', x: 0, z: -3 });
+  grunt.stun = 1e9;
+  p.x = 0; p.z = 10; p.yaw = yawTo(0, -1);
+  // Not over it, not even with the bunny's great leap. The thump at the end of the leap shakes it, though.
+  run(game, 1.5, (g) => [{ ...idle, move: 1, jump: true, power: true }]);
+  run(game, 2, [{ ...idle, move: 1, jump: true }]);
+  assert.ok(p.z > 6 + P.radius, 'still on this side');
+  assert.equal(wall.hp, P.hp - POWERS.bunny.wallDamage);
+  // Fluff stops at the wall, and wears it down.
+  p.powerCd = 1e9;
+  game.step(DT, [{ ...idle, fire: true }]);
+  run(game, 1, [idle]);
+  assert.equal(grunt.hp, grunt.maxHp);
+  assert.ok(wall.hp < P.hp - POWERS.bunny.wallDamage);
+  game.events.length = 0;
+  run(game, 8, [{ ...idle, fire: true }]);
+  assert.ok(!game.walls.includes(wall), 'down it comes');
+  assert.ok(game.events.some((e) => e.type === 'wallDown' && e.kind === 'palisade' && e.by === 'animals'));
+  assert.ok(grunt.hp < grunt.maxHp, 'and now the fluff gets through');
+
+  // Grunts walk around it. A brute does not care whose wall it is.
+  const own = calm();
+  own.players[0].x = -30;
+  logWall(own, -3, 3, 12);
+  const brute = own.spawnOrc({ type: 'brute', x: 0, z: 16 });
+  own.unicorn.hp = own.unicorn.maxHp = 1e6;
+  own.events.length = 0;
+  run(own, 25, [idle]);
+  assert.ok(own.events.some((e) => e.type === 'wallDown' && e.kind === 'palisade' && e.by === 'orcs'));
+  assert.ok(Math.hypot(brute.x, brute.z) < 5, 'and on to the unicorn');
+});
+
+test('in a raid, one engineer mends each part of the fort, and the rest lay traps in front of the gate', () => {
+  const game = calm({ mode: 'storm' });
+  game.players[0].x = 30; game.players[0].z = 10;
+  const gate = game.gate;
+  game.damageFort(gate, gate.maxHp * 0.5, 0);
+  const engs = [0, 1, 2].map((i) => {
+    const e = game.spawnOrc({ type: 'engineer', x: gate.x - 2 + i * 2, z: gate.z + 5 });
+    e.hp = e.maxHp = 1e6;
+    return e;
+  });
+  run(game, 12, [idle]);
+  assert.equal(engs.filter((e) => e.job === gate).length <= 1, true, 'they do not all crowd round the gate');
+  assert.ok(game.traps.length >= 1, 'somebody laid a trap');
+  for (const t of game.traps) assert.ok(t.z > gate.z + 4 && t.z < gate.z + 14 && Math.abs(t.x - gate.x) <= 10, 'in front of the gate');
+  assert.ok(!game.walls.some((w) => w.kind === 'palisade'), 'no log walls in a raid');
+});

@@ -70,7 +70,7 @@ export const POWERS = {
   bunny: {
     name: 'Thump', short: 'stuns the orcs all around.', text: 'Leaps high and lands with a thump. Every orc close by is stunned.',
     trait: 'Jumps higher than anyone.', jump: 1.25,
-    cooldown: 12, leap: 10.5, radius: 5.5, stun: 2.2, damage: 2, knock: 7,
+    cooldown: 12, leap: 10.5, radius: 5.5, stun: 2.2, damage: 2, knock: 7, wallDamage: 12,
   },
   kitten: {
     name: 'Yarn Ball', short: 'tangles a whole line of orcs.', text: 'Rolls a ball of yarn. Every orc in its way gets tangled up.',
@@ -79,13 +79,13 @@ export const POWERS = {
   },
   bear: {
     name: 'Big Swipe', short: 'sends orcs flying.', text: 'A mighty swipe that sends the orcs in front flying.',
-    trait: 'Has half again as much health.', hp: 1.5,
+    trait: 'Has half again as much health, and bear traps do not catch it.', hp: 1.5, trapProof: true,
     cooldown: 10, reach: 4.4, cone: 0.95, damage: 9, knock: 13, stun: 0.8,
   },
   fox: {
     name: 'Decoy', short: 'fools orcs with a fake fox.', text: 'Leaves a fake fox behind. Orcs close by go for it and not the unicorn.',
     trait: 'Sniffs out beans from twice as far.', magnet: 2,
-    cooldown: 16, life: 6, lure: 11, hp: 30,
+    cooldown: 16, life: 6, lure: 11, hp: 30, trapReach: 3.5,
   },
 };
 
@@ -194,6 +194,34 @@ export const ENGINEER = {
   ring: [13, 15.5], // how far from the unicorn they build one
   beans: 6, // what a tower built by an engineer drops
   score: 60,
+  // What an engineer builds when the fort needs nothing, in turn. One that cannot be built
+  // just now is passed over. In a raid the engineers have a fort to look after, and when it
+  // needs nothing they lay traps in front of the gate.
+  plans: ['tower', 'trap', 'palisade', 'trap'],
+  raidPlans: ['trap'],
+  // A bear trap lies on the ground and waits. It grabs the first animal that walks onto it, and
+  // holds on for a while. Jump over it. The Bear Cub is never caught, and every animal's power
+  // sets off the traps it touches. An orc that is knocked flying into one gets caught itself.
+  trap: {
+    name: 'Bear Trap', time: 3.5, // seconds of work to set one
+    max: 4, // traps the orcs keep at once
+    ring: [6.5, 12], // how far from the unicorn they are set
+    radius: 0.75,
+    hold: 2.6, // seconds it holds an animal
+    damage: 8,
+    clear: 0.3, // an animal this high off the ground is over it
+    knock: 2.5, // an orc sliding at least this fast is caught
+    orcStun: 2.4,
+    orcDamage: 5,
+  },
+  // A palisade is a wall of sharpened logs, too tall to jump and too thick to throw through.
+  // Orcs walk around it. Fluff knocks it down in the end. So does a Brute, who goes through
+  // walls and does not care whose they are.
+  palisade: {
+    name: 'Log Wall', time: 7, max: 2,
+    ring: [14, 18], // how far from the unicorn it stands
+    length: 6, radius: 0.5, height: 3.2, hp: 22,
+  },
 };
 
 export const NECRO = {

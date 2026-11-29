@@ -10,7 +10,7 @@ import {
   buildAnimal, buildPaws, buildOrc, buildWarg, buildBat, buildUnicorn, buildTower, buildSidekick, buildSuper, buildBaby, buildBean, buildPuff,
   buildFireball, buildBomb, buildArrow, buildYarn, buildBareTree, buildPine, buildTomb, buildRock, buildStump,
   buildMushroom, buildTuft, buildPumpkin, buildSpire, buildBones, buildSnowman, buildCrystal,
-  buildKeep, buildWatchtower, buildGate, buildRubble, buildWall, buildWallEnd, buildFence, buildBarricade,
+  buildKeep, buildWatchtower, buildGate, buildRubble, buildWall, buildWallEnd, buildFence, buildBarricade, buildPalisade, buildTrap,
   RAINBOW, DRAGON_COLORS, KEEP_BEAN_Y,
 } from './models.js';
 import { PLACE_LOOKS, DAWN } from './places.js';
@@ -75,6 +75,7 @@ export class Renderer {
       sidekicks: Object.fromEntries(DRAGON_ORDER.map((type) => [type, buildSidekick(gl, type)])),
       forts: { keep: buildKeep(gl), watch: buildWatchtower(gl), gate: buildGate(gl) },
       rubble: buildRubble(gl),
+      trap: buildTrap(gl),
       arrow: buildArrow(gl),
       bean: buildBean(gl),
       puff: buildPuff(gl),
@@ -103,11 +104,12 @@ export class Renderer {
       fence: buildFence(gl),
       barricade: buildBarricade(gl, false),
       spiked: buildBarricade(gl, true),
+      palisade: buildPalisade(gl),
     };
     this.look = PLACE_LOOKS.forest;
     this.envList = [];
     // Walls and barricades can change in the middle of a game, so they are laid out on their own.
-    this.wallMeshes = [...this.envMeshes.wall, this.envMeshes.wallEnd, this.envMeshes.fence, this.envMeshes.barricade, this.envMeshes.spiked];
+    this.wallMeshes = [...this.envMeshes.wall, this.envMeshes.wallEnd, this.envMeshes.fence, this.envMeshes.barricade, this.envMeshes.spiked, this.envMeshes.palisade];
     this.wallDecals = new Float32Array(0);
     this.wallsOf = null;
     this.wallsVersion = -1;
@@ -304,8 +306,9 @@ export class Renderer {
     for (const w of game.walls) {
       const len = Math.hypot(w.bx - w.ax, w.bz - w.az) || 1;
       const ux = (w.bx - w.ax) / len, uz = (w.bz - w.az) / len;
-      const fence = w.kind === 'fence', wood = w.kind === 'barricade';
-      const n = Math.max(1, Math.round(len / (fence ? 1.0 : wood ? 1.1 : 1.15)));
+      const logs = w.kind === 'palisade'; // a log wall the orcs' engineers have put up
+      const fence = w.kind === 'fence', wood = w.kind === 'barricade' || logs;
+      const n = Math.max(1, Math.round(len / (fence || logs ? 1.0 : wood ? 1.1 : 1.15)));
       // A wall that has taken a beating looks darker.
       const worn = w.maxHp ? 0.6 + 0.4 * Math.max(0, w.hp / w.maxHp) : 1;
       const base = fence ? L.treeTint : wood ? [1, 1, 1, 1] : L.rockTint;
@@ -314,7 +317,7 @@ export class Renderer {
       for (let i = 0; i < n; i++) {
         const f = (i + 0.5) / n;
         const x = w.ax + ux * len * f, z = w.az + uz * len * f;
-        const mesh = fence ? E.fence : wood ? (w.spiked ? E.spiked : E.barricade) : E.wall[(i + Math.floor(w.seed)) % 2];
+        const mesh = fence ? E.fence : logs ? E.palisade : wood ? (w.spiked ? E.spiked : E.barricade) : E.wall[(i + Math.floor(w.seed)) % 2];
         put(mesh, x, z, turn, len / n, tint, fence ? 1.35 : 1); // the fort's fence is taller than it used to be
         decals.push(x, z, fence ? 1.3 : wood ? 0.95 : 1.15, 0, 0.02, 0.02, 0.06, 0.38);
       }
@@ -531,14 +534,27 @@ export class Renderer {
         case 'barricadeBuilt':
           this.burst(this.smoke, 14, e.x, 0.5, e.z, 3, { color: [0.85, 0.75, 0.6], life: 0.5, size: 0.5, grow: 2, a: 0.6, drag: 3 });
           break;
+        case 'siteStart':
+        case 'trapSet':
+        case 'palisadeBuilt':
+          this.burst(this.smoke, e.type === 'palisadeBuilt' ? 26 : 10, e.x, 0.5, e.z, e.type === 'palisadeBuilt' ? 5 : 2.5, { color: [0.62, 0.48, 0.34], life: 0.7, size: 0.5, grow: 2.2, a: 0.65, drag: 3 });
+          break;
+        case 'trap':
+        case 'trapOrc':
+        case 'trapSprung':
+          // Snap. Sparks off the teeth, and a few crumbs of cupcake.
+          this.burst(this.sparks, 14, e.x, 0.5, e.z, 5, { color: [1, 0.95, 0.7], life: 0.35, size: 0.14, a: 1, gravity: 9, up: 3 });
+          this.burst(this.sparks, 6, e.x, 0.5, e.z, 3, { color: [1, 0.56, 0.78], life: 0.6, size: 0.1, a: 1, gravity: 7, up: 3 });
+          this.burst(this.smoke, 4, e.x, 0.3, e.z, 1.5, { color: [0.8, 0.76, 0.72], life: 0.4, size: 0.3, grow: 2, a: 0.5, drag: 3 });
+          break;
         case 'wallHurt': {
-          const wood = e.kind === 'barricade';
+          const wood = e.kind !== 'wall';
           this.burst(this.smoke, 4, e.x, 0.6, e.z, 2, { color: wood ? [0.62, 0.48, 0.34] : [0.6, 0.59, 0.66], life: 0.45, size: 0.3, grow: 2, a: 0.7, drag: 3 });
           this.burst(this.sparks, 5, e.x, 0.8, e.z, 4, { color: [1, 0.85, 0.5], life: 0.35, size: 0.1, a: 1, gravity: 9, up: 2 });
           break;
         }
         case 'wallDown': {
-          const wood = e.kind === 'barricade';
+          const wood = e.kind !== 'wall';
           const col = wood ? [0.62, 0.48, 0.34] : [0.6, 0.59, 0.66];
           this.burst(this.smoke, 26, e.x, 0.6, e.z, 5, { color: col, life: 1.1, size: 0.9, grow: 2.2, a: 0.7, drag: 2.5, up: 1 });
           this.burst(this.sparks, 22, e.x, 0.8, e.z, 7, { color: [1, 0.85, 0.5], life: 0.7, size: 0.16, a: 1, gravity: 9, up: 5 });
@@ -899,6 +915,14 @@ export class Renderer {
       this.place(b.x, b.y, b.z, b.yaw);
       this.add(M.baby, { t, walk: b.walk, speed: b.speedNow, nip: b.nipAnim, phase: b.id }, { flash: b.flash > 0 ? 0.75 : 0 });
       this.shadow(b.x, b.z, 0.35, 0.35);
+    }
+    // Bear traps lie open with a faint red ring around them, and snap shut on whoever treads there.
+    for (const tr of game.traps) {
+      const pop = Math.min(1, tr.age / 0.25);
+      this.place(tr.x, 0, tr.z, tr.id * 1.7, pop * (1 + (1 - pop) * 0.6));
+      this.add(M.trap, { shut: tr.held != null ? 1 : 0 });
+      this.shadow(tr.x, tr.z, 0.85, 0.3);
+      if (tr.held == null) this.ring(tr.x, tr.z, 0.95, [1, 0.3, 0.2], 0.4 + Math.sin(t * 4 + tr.id) * 0.15);
     }
     for (const y of game.yarns) {
       this.place(y.x, 0.5, y.z, yawTo(y.vx, y.vz));
