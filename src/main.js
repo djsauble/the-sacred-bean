@@ -524,6 +524,7 @@ function updatePlaying(dt) {
     app.paused = !app.paused;
     $('pause').hidden = !app.paused;
     $('pause-upgrades').textContent = game.upgrades.length ? `Your upgrades so far: ${game.upgrades.map((id) => UPGRADES[id].name).join(', ')}.` : '';
+    $('pause-supers').textContent = game.supers.length ? `Your super ${game.supers.length > 1 ? 'dragons are' : 'dragon is'} ${game.supers.map((sd) => hud.nameOf(sd)).join(' and ')}.` : '';
     if (app.paused) $('pause-fact').textContent = pickOne(FACTS);
   }
   if (app.paused) {
@@ -634,6 +635,7 @@ function frame(ms) {
         cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
       }));
       renderer.render(game, views, app.time, step);
+      hud.drawLabels(game, (i, x, y, z) => renderer.project(i, x, y, z));
     }
   }
   input.endFrame();

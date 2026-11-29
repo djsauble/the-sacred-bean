@@ -68,6 +68,7 @@ export class Hud {
     this.views = [];
     seats.forEach((seat, i) => {
       const box = el('div', 'pv', this.root);
+      const labels = el('div', 'labels', box); // words pinned to things in the world: see drawLabels
       const hurt = el('div', 'hurt', box);
       const cross = el('div', 'cross', box);
       const radarBox = el('div', 'radar', box);
@@ -92,6 +93,7 @@ export class Hud {
       this.views.push({
         box, hurt, cross, radar, radarBox, ctx: radar.getContext('2d'), hp, hpFill, pick, power, prompt, dizzy, dizzyBig, dizzyText,
         keys: deviceInfo(seat.device || 'kb1'), flashText: '', flashTimer: 0, flashBad: false, index: i,
+        labels, tags: new Map(), w: 0, h: 0,
       });
     });
     this.spectator = el('div', 'pv', this.root);
@@ -168,6 +170,7 @@ export class Hud {
       const r = rects[i];
       v.box.hidden = !r;
       if (!r) return;
+      v.w = r.w; v.h = r.h;
       const key = `${r.x},${r.y},${r.w},${r.h}`;
       if (v.box._rect === key) return;
       v.box._rect = key;
@@ -182,6 +185,49 @@ export class Hud {
     const extra = rects.length > playerCount ? rects[playerCount] : null;
     this.spectator.hidden = !extra;
     if (extra) Object.assign(this.spectator.style, { left: `${extra.x}px`, top: `${extra.y}px`, width: `${extra.w}px`, height: `${extra.h}px` });
+  }
+
+  // The name of a super dragon. It is made from the dragons that went into it.
+  nameOf(sd) {
+    return superName(sd.heads.map((h) => h.type), sd.id);
+  }
+
+  // Everything in the world that has words pinned to it this frame:
+  // { key, x, y, z, text, cls, pin }. A label that is `pin`ned stays at the top of the view
+  // when the thing itself is too high up to see.
+  worldLabels(game) {
+    const list = [];
+    // A super dragon wears its name for as long as it flies.
+    for (const sd of game.supers) {
+      list.push({ key: `super${sd.id}`, x: sd.x, y: sd.y + 3.3, z: sd.z, text: this.nameOf(sd), cls: 'nametag', pin: true });
+    }
+    return list;
+  }
+
+  // Puts the labels where they belong in each player's view. `project(i, x, y, z)` says where a
+  // spot in the world is on view number `i`: see Renderer.project.
+  drawLabels(game, project) {
+    const list = this.worldLabels(game);
+    this.views.forEach((v, i) => {
+      if (v.box.hidden) return;
+      const seen = new Set();
+      const top = v.box.classList.contains('toprow') ? 96 : 34; // clear of the strip across the top
+      for (const L of list) {
+        const at = project(i, L.x, L.y, L.z);
+        if (!at || at.x < 0 || at.x > v.w || at.y > v.h) continue;
+        if (at.y < top && !L.pin) continue;
+        let e = v.tags.get(L.key);
+        if (!e) { e = el('div', '', v.labels); v.tags.set(L.key, e); }
+        const above = at.y < top;
+        const cls = `wl ${L.cls}${above ? ' above' : ''}`;
+        if (e._cls !== cls) { e._cls = cls; e.className = cls; }
+        set(e, L.text);
+        const x = Math.round(at.x), y = Math.round(Math.max(at.y, top));
+        if (e._x !== x || e._y !== y) { e._x = x; e._y = y; e.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }
+        seen.add(L.key);
+      }
+      for (const [key, e] of v.tags) if (!seen.has(key)) { e.remove(); v.tags.delete(key); }
+    });
   }
 
   // `tale` is a line of the story, shown smaller under the rest.
@@ -230,7 +276,10 @@ export class Hud {
       else if (e.type === 'sidekick') this.flash(e.player, `${DRAGONS[e.dragon].name} is your sidekick now! One fluff in ${PET_FLUFF.every} is ${PET_FLUFF[e.dragon].name}.`, false, 3.2);
       else if (e.type === 'superDragon') {
         const sup = game.supers[game.supers.length - 1];
-        this.announce(superName(e.kinds, sup ? sup.id : 0), `${ANIMAL_NAMES[game.players[e.player].animal]} merged three sidekicks into a super dragon. It will circle the whole clearing.`, 5);
+        const name = superName(e.kinds, sup ? sup.id : 0);
+        // The name stays up long enough to be read out loud, twice. After that it is on a tag over the dragon.
+        this.announce(name, `${ANIMAL_NAMES[game.players[e.player].animal]} merged three sidekicks into a super dragon. It will circle the whole clearing.`, 10, 'Look up. It has its name on.');
+        this.flash(e.player, `Say hello to ${name}.`, false, 6);
       } else if (e.type === 'shield') { if (this.first('shield')) this.flashAll(pickOne(QUIPS.shield), true); }
       else if (e.type === 'warCry') { if (this.first('warCry')) this.flashAll(pickOne(QUIPS.warCry), true); }
       else if (e.type === 'stompStart') this.flashAll(`${tale.chief} lifts his foot. JUMP!`, true);

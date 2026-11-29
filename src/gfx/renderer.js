@@ -126,9 +126,22 @@ export class Renderer {
     this.emitClock = 0;
     this.time = 0;
     this.playerLooks = [];
+    this.vps = []; // what each view's camera saw last frame, so the HUD can pin words to things in the world
+    this.vpRects = [];
     this.beams = []; // laser beams, drawn for a moment each
     this.warns = []; // rings on the ground that say a stomp is coming
     this.fortSparkAt = 0;
+  }
+
+  // Where a spot in the world was drawn in view number `i`, in CSS pixels from that view's top
+  // left corner. `w` is how far in front of the camera it is. Null when it is behind the camera.
+  project(i, x, y, z) {
+    const m = this.vps[i], r = this.vpRects[i];
+    if (!m || !r) return null;
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (w < 0.1) return null;
+    const cx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, cy = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+    return { x: (cx * 0.5 + 0.5) * r.w, y: (0.5 - cy * 0.5) * r.h, w };
   }
 
   resize() {
@@ -1115,7 +1128,9 @@ export class Renderer {
     gl.enable(gl.SCISSOR_TEST);
     gl.depthFunc(gl.LEQUAL);
 
-    for (const v of views) {
+    this.vps.length = this.vpRects.length = views.length;
+    for (let vi = 0; vi < views.length; vi++) {
+      const v = views[vi];
       const dpr = this.dpr;
       const px = Math.round(v.x * dpr), pw = Math.round(v.w * dpr), ph = Math.round(v.h * dpr);
       const py = this.canvas.height - Math.round(v.y * dpr) - ph;
@@ -1130,6 +1145,8 @@ export class Renderer {
       perspective(this.proj, fovy, aspect, 0.08, 400);
       viewMatrix(this.viewM, cam.x, cam.y, cam.z, cam.yaw, cam.pitch || 0, cam.roll || 0);
       mul(this.vp, this.proj, this.viewM);
+      (this.vps[vi] || (this.vps[vi] = new Float32Array(16))).set(this.vp);
+      this.vpRects[vi] = v;
       const camPos = [cam.x, cam.y, cam.z];
       const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch || 0), sp = Math.sin(cam.pitch || 0);
       const fwd = [-sy * cp, sp, -cy * cp];

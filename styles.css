@@ -238,6 +238,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .pv .dizzy .panel { font-size: 1.2rem; padding: 0.6rem 1.2rem; }
 .pv .dizzy .big { font-size: 1.8rem; font-weight: 700; color: var(--warn); }
 .pv .spectator { position: absolute; left: 0.5rem; top: 0.5rem; }
+/* Words pinned to things in the world: a super dragon's name, and what the orcs are saying. */
+.pv .labels { position: absolute; inset: 0; pointer-events: none; }
+.wl { position: absolute; left: 0; top: 0; white-space: nowrap; line-height: 1.2; will-change: transform; }
+.wl.nametag { padding: 0.05rem 0.55rem; background: var(--ink); border: 2px solid #ffd24a; color: #ffd24a; font-weight: 700; font-size: 0.95rem; }
+.wl.nametag::before { content: "★ "; }
+.wl.nametag.above::before { content: "▲ "; }
 /* The upgrade cards. They sit over every view while the team votes. */
 .choose { position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; background: rgba(52, 50, 49, 0.55); }
 .choose-sheet { width: min(980px, 94vw); text-align: center; }
