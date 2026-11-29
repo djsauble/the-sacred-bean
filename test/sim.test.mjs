@@ -2153,15 +2153,25 @@ test('bots merge their sidekicks into super dragons, and knock down what the eng
   assert.ok(game.builtTowers().length <= ENGINEER.maxBuilt);
 });
 
-test('the unicorn hiccups now and then, and it changes nothing', () => {
+test('the unicorn hiccups every few seconds, has a fit of them now and then, and it changes nothing', () => {
   const game = openGame({ players: [{}], seed: 1 });
   game.phaseTimer = 1e9;
-  let hics = 0;
+  const at = [];
   for (let i = 0; i < 60 * 40; i++) {
     game.step(DT, [idle]);
-    hics += types(game).filter((t) => t === 'hiccup').length;
+    for (const e of game.events) if (e.type === 'hiccup') at.push(game.time);
     game.events.length = 0;
   }
-  assert.ok(hics >= 2 && hics <= 6);
+  assert.ok(at.length >= 8 && at.length <= 20, `${at.length} hiccups in forty seconds`);
+  // A fit: three in a row, each hard on the heels of the last.
+  const H = UNICORN.hiccup;
+  const quick = at.filter((t, i) => i > 0 && t - at[i - 1] < H.gap + 0.1).length;
+  assert.ok(quick >= H.fit - 1, 'it had a fit of hiccups');
+  assert.ok(at.every((t, i) => i === 0 || t - at[i - 1] > H.gap - 0.1));
   assert.equal(game.unicorn.hp, game.unicorn.maxHp);
+  // The hiccups roll no dice, so they cannot change how a game plays out.
+  const a = openGame({ players: [{}], seed: 9 }), b = openGame({ players: [{}], seed: 9 });
+  b.unicorn.hicCd = 1e9;
+  run(a, 30, [idle]); run(b, 30, [idle]);
+  assert.equal(a.rng(), b.rng());
 });

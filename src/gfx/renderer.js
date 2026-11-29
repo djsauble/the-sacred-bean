@@ -456,10 +456,10 @@ export class Renderer {
           for (const kind of e.kinds) this.burst(this.sparks, 24, e.x, e.y + 0.5, e.z, 5, { color: hexRgb(DRAGON_COLORS[kind]), life: 1, size: 0.3, a: 1, drag: 2 });
           break;
         case 'hiccup': {
-          // A hiccup, and a few bean-green bubbles.
+          // A hiccup, and a few bean-green bubbles. Each hiccup of a fit blows more than the last.
           const u = game.unicorn;
           const hx = u.x - Math.sin(u.yaw) * 1.4, hz = u.z - Math.cos(u.yaw) * 1.4;
-          for (let i = 0; i < 5; i++) {
+          for (let i = 0; i < 5 + (e.n || 0) * 4; i++) {
             this.sparks.add({ x: hx + (Math.random() - 0.5) * 0.3, y: 2.0 + Math.random() * 0.2, z: hz + (Math.random() - 0.5) * 0.3, vx: -Math.sin(u.yaw) * 0.8 + (Math.random() - 0.5) * 0.6, vy: 1 + Math.random() * 0.8, vz: -Math.cos(u.yaw) * 0.8 + (Math.random() - 0.5) * 0.6, life: 1.1, size: 0.1 + Math.random() * 0.08, grow: 0.6, r: 0.6, g: 1, b: 0.35, a: 0.9, drag: 1.5 });
           }
           break;

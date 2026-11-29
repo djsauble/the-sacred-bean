@@ -349,6 +349,9 @@ export class GameAudio {
       case 'fortBuilt': this.notes([55, 59, 62], 'sawtooth', 0.12, 0.1, 0.25); break;
       case 'super': this.notes([60, 64, 67, 72, 76, 79, 84, 88, 91, 96], 'triangle', 0.24, 0.07, 0.3); this.tone({ type: 'sawtooth', from: 110, to: 330, dur: 0.9, vol: 0.16 }); this.hiss({ kind: 'highpass', from: 2000, to: 8000, dur: 0.8, vol: 0.1 }); break;
       case 'hic': this.tone({ type: 'triangle', from: 520, to: 1250, dur: 0.07, vol: 0.14 }); this.tone({ type: 'sine', from: 1500, to: 1900, dur: 0.05, vol: 0.08, delay: 0.1 }); break;
+      // In a fit of hiccups, each one comes out a little higher than the last.
+      case 'hic2': this.tone({ type: 'triangle', from: 620, to: 1480, dur: 0.07, vol: 0.14 }); this.tone({ type: 'sine', from: 1750, to: 2200, dur: 0.05, vol: 0.08, delay: 0.1 }); break;
+      case 'hic3': this.tone({ type: 'triangle', from: 740, to: 1760, dur: 0.08, vol: 0.15 }); this.tone({ type: 'sine', from: 2100, to: 2700, dur: 0.06, vol: 0.09, delay: 0.1 }); break;
       case 'fireFluff': this.hiss({ kind: 'lowpass', from: 2000, to: 500, dur: 0.18, vol: 0.16 }); break;
       case 'iceFluff': this.notes([96, 100, 103], 'sine', 0.08, 0.03, 0.08); break;
       case 'boomFluff': this.tone({ from: 150, to: 50, dur: 0.2, vol: 0.3 }); this.hiss({ kind: 'lowpass', from: 1800, to: 200, dur: 0.2, vol: 0.2 }); break;
@@ -372,7 +375,7 @@ export class GameAudio {
       hatch: 'hatch', nip: 'nip', babyDown: 'babyDown', babyHurt: 'playerHurt', summon: 'summon', dismount: 'dismount',
       barricadeBuilt: 'build', wallHurt: 'fortHurt', wallDown: 'wallDown', march: 'drum', charge: 'warcry', powerFail: 'fail',
       shield: 'shield', shieldHit: 'shieldHit', shieldPop: 'pop', warCry: 'warcry', stompStart: 'windup', stomp: 'thump',
-      hammer: 'hammer', fortStart: 'build', fortBuilt: 'fortBuilt', superDragon: 'super', hiccup: 'hic',
+      hammer: 'hammer', fortStart: 'build', fortBuilt: 'fortBuilt', superDragon: 'super',
     };
     const fluff = { ember: 'fireFluff', frost: 'iceFluff', boom: 'boomFluff', cyborg: 'laser', mother: 'hatch' };
     // A fort that is under dragon fire is hit many times a second. One thud in a while is plenty.
@@ -380,6 +383,7 @@ export class GameAudio {
     for (const e of events) {
       if (map[e.type]) this.play(map[e.type]);
       else if (e.type === 'petFluff') this.play(fluff[e.kind]);
+      else if (e.type === 'hiccup') this.play(['hic', 'hic2', 'hic3'][Math.min(2, e.n || 0)]);
       else if (e.type === 'spawn' && e.orcType === 'warg') this.play('howl');
       else if (e.type === 'power' && e.animal === 'kitten') this.play('yarn');
       else if (e.type === 'power' && e.animal === 'bunny') this.play('jump');

@@ -224,6 +224,7 @@ export const FACTS = [
   'Bean fact: only the unicorn knows what a sacred bean tastes like, and it is not telling.',
   'Unicorn fact: it would do it again.',
   'Unicorn fact: the hiccups started right after the bean. The unicorn says this is a coincidence.',
+  'Unicorn fact: it has tried holding its breath, drinking upside down, and being startled by an orc. Still hiccups.',
 ];
 
 export const pickOne = (list) => list[Math.floor(Math.random() * list.length)];

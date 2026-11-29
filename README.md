@@ -76,7 +76,7 @@ Both choices are remembered for next time.
 
 ## How it works
 
-- **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose. It also has the hiccups, which do nothing.
+- **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose. It also has the hiccups, every few seconds, and now and then a fit of three in a row. They do nothing.
 - **Orcs** come in waves from the tree line. A red glow shows where. Grunts are plain, Sneaks are fast, Brutes are tough, and Chief Grumblegut leads the last wave.
   - **Leaders have powers.** A Captain wears a tall pink feather and carries a flag. Every so often he bellows, and the orcs who hear him go into a rage: they turn red, walk faster, and hit harder for a few seconds. Fluff him first. The chief stomps when you come close. He lifts his foot, a red ring closes in on him, and then anyone standing on the ground nearby is knocked flying. Jump as the ring closes and you feel nothing.
   - **Squads.** Orcs do not run straight at the unicorn. They gather at the edge of the clearing, form up in a wedge, a line, or a column, and march in together. Brutes take the front and spell casters the back. The first squad comes straight in. The next ones swing left and right, so the unicorn is hit from three sides. Sneaks go in single file and come around the back. Close to the unicorn, a squad breaks ranks and charges.

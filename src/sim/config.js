@@ -29,6 +29,15 @@ export const UNICORN = {
   ramKnock: 11,
   ramStun: 1.2,
   ramTime: 0.55,
+  // The bean does not agree with the unicorn. It hiccups every few seconds, and every so
+  // often it has a fit of them, one right after another. None of this does anything.
+  hiccup: {
+    first: 3, // seconds before the first one
+    every: [3.2, 6.8], // seconds from one hiccup to the next
+    fitEvery: 4, // every fourth hiccup turns into a fit
+    fit: 3, // hiccups in a fit
+    gap: 0.5, // seconds between the hiccups of a fit
+  },
 };
 
 export const PLAYER = {

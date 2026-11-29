@@ -217,7 +217,7 @@ export class Game {
 
     this.unicorn = {
       x: this.home.x, z: this.home.z, yaw: 0, hp: UNICORN.maxHp, maxHp: UNICORN.maxHp,
-      zapCd: 2, ramCd: 3, ram: null, hurtFlash: 0, zapAnim: 0, hic: 0, hicCd: 7,
+      zapCd: 2, ramCd: 3, ram: null, hurtFlash: 0, zapAnim: 0, hic: 0, hicCd: UNICORN.hiccup.first, hics: 0, hicLeft: 0,
     };
 
     const n = Math.max(1, players.length);
@@ -1232,13 +1232,20 @@ export class Game {
     u.ramCd -= dt;
     u.hurtFlash = Math.max(0, u.hurtFlash - dt * 3);
     u.zapAnim = Math.max(0, u.zapAnim - dt * 2.5);
-    // The bean does not agree with the unicorn. It hiccups now and then, which does nothing at all.
-    u.hic = Math.max(0, u.hic - dt * 2);
+    // The bean does not agree with the unicorn. It hiccups every few seconds, which does nothing
+    // at all. Every so often one hiccup sets off a fit of them. (No dice are rolled here, so the
+    // hiccups never change how a game with the same seed plays out.)
+    u.hic = Math.max(0, u.hic - dt * 2.6);
     u.hicCd -= dt;
     if (u.hicCd <= 0) {
-      u.hicCd = 9 + ((this.time * 7.3) % 8);
+      const HC = UNICORN.hiccup;
+      u.hics++;
+      const n = u.hicLeft > 0 ? HC.fit - u.hicLeft : 0; // which hiccup of a fit this is, from 0
+      if (u.hicLeft > 0) u.hicLeft--;
+      else if (u.hics % HC.fitEvery === 0) u.hicLeft = HC.fit - 1;
+      u.hicCd = u.hicLeft > 0 ? HC.gap : HC.every[0] + ((this.time * 7.3) % (HC.every[1] - HC.every[0]));
       u.hic = 1;
-      this.emit('hiccup', { x: u.x, z: u.z });
+      this.emit('hiccup', { x: u.x, z: u.z, n, more: u.hicLeft });
     }
     // The unicorn gets its breath back between waves, or in a raid, whenever no orc is about.
     if (this.phase !== 'wave' || (this.storm && !this.orcs.length)) u.hp = Math.min(u.maxHp, u.hp + UNICORN.regen * this.fx.uniRegen * dt);
