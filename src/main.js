@@ -52,6 +52,8 @@ const app = {
 };
 window.sacredBean = app; // handy for poking at the game from the console
 app.audioState = () => (audio.ctx ? audio.ctx.state : 'off');
+app.hud = hud;
+app.audio = audio;
 
 // ------------------------------------------------------------ saved bests
 

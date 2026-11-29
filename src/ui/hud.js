@@ -3,7 +3,7 @@
 import { DRAGONS, BARRICADE, UPGRADES, UPGRADE_ORDER, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, buildName } from '../sim/config.js';
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
-import { STORY, WAVE_HINTS, PARTY_HINTS, QUIPS, pickOne, superName } from '../story.js';
+import { STORY, WAVE_HINTS, PARTY_HINTS, QUIPS, BUBBLES, pickOne, superName } from '../story.js';
 
 const FAIL_TEXT = {
   beans: 'Not enough beans.',
@@ -52,6 +52,76 @@ export class Hud {
     this.announceTimer = 0;
     this.warned = 1; // the share of the unicorn's health at the last warning
     this.said = new Set(); // things that have been pointed out already in this wave
+    this.bubbles = []; // what the orcs are saying: { key, orc, x, y, z, text, life }
+    this.chatT = 4; // seconds until the next orc pipes up
+  }
+
+  // Put a caption bubble over an orc, or over a spot in the world ({ key, x, y, z }).
+  // Each speaker has one bubble at a time. A new line takes the place of the old.
+  say(who, text, seconds = 2.6) {
+    if (!who || !text) return;
+    const orc = who.def ? who : null;
+    const key = orc ? `orc${orc.id}` : who.key;
+    this.bubbles = this.bubbles.filter((b) => b.key !== key);
+    this.bubbles.push({ key, orc, x: who.x, y: who.y || 0, z: who.z, text, life: Math.max(seconds, 1.2 + text.length * 0.05) });
+  }
+
+  // The orc of a kind that is closest to a spot, for when the game says where something
+  // happened but not who it happened to. Bats do not talk.
+  orcNear(game, x, z, test = null, reach = 4) {
+    let best = null, bd = reach;
+    for (const o of game.orcs) {
+      if (o.hp <= 0 || o.def.flies || (test && !test(o))) continue;
+      const d = Math.hypot(o.x - x, o.z - z);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+
+  // Something for this orc to say, to suit the state it is in.
+  lineFor(game, o) {
+    const B = BUBBLES, maybe = (chance) => Math.random() < chance;
+    if (o.burn > 0) return pickOne(B.burn);
+    if (o.frozen > 0) return pickOne(B.frozen);
+    if (o.stun > 0) return pickOne(B.stun);
+    if (o.shield > 0 && maybe(0.6)) return pickOne(B.shield);
+    if (o.rage > 0 && maybe(0.6)) return pickOne(B.rage);
+    if (o.slowT > 0 && maybe(0.6)) return pickOne(B.slow);
+    if (game.supers.length && maybe(0.25)) return pickOne(B.dragon);
+    if (o.squad && o.squad.state === 'muster' && maybe(0.6)) return pickOne(B.muster);
+    if (B[o.type] && maybe(0.55)) return pickOne(B[o.type]);
+    return pickOne(B.march);
+  }
+
+  // Every few seconds, one orc somewhere has something to say.
+  chatter(game, dt) {
+    for (const b of this.bubbles) b.life -= dt;
+    if (this.bubbles.some((b) => b.life <= 0 || (b.orc && b.orc.hp <= 0))) this.bubbles = this.bubbles.filter((b) => b.life > 0 && (!b.orc || b.orc.hp > 0));
+    this.chatT -= dt;
+    if (this.chatT > 0) return;
+    const quiet = game.orcs.filter((o) => !o.def.flies && Math.hypot(o.x, o.z) < ARENA.radius && !this.bubbles.some((b) => b.orc === o));
+    this.chatT = quiet.length ? 1.5 + Math.random() * 2.5 : 1;
+    if (!quiet.length || this.bubbles.filter((b) => b.orc).length >= 3) return;
+    const o = pickOne(quiet);
+    this.say(o, this.lineFor(game, o));
+  }
+
+  // The orcs have things to say about what has just happened to them, too.
+  remark(game, e) {
+    const B = BUBBLES, maybe = (chance) => Math.random() < chance;
+    const near = (test, reach) => this.orcNear(game, e.x, e.z, test, reach);
+    if (e.type === 'warCry') this.say(near((o) => o.def.leads), pickOne(B.cry));
+    else if (e.type === 'stompStart') this.say(near((o) => o.def.boss), pickOne(B.stomp), 1.6);
+    else if (e.type === 'dismount') this.say(near((o) => o.stun > 0, 2), pickOne(B.dismount));
+    else if (e.type === 'shieldPop' && maybe(0.6)) this.say(near(null, 1.5), pickOne(B.shieldPop));
+    else if (e.type === 'fortBuilt') this.say(near((o) => o.def.builds, 6), pickOne(B.built), 3.5);
+    else if (e.type === 'charge') this.say(near(null, 6), pickOne(B.charge));
+    else if (e.type === 'nip' && maybe(0.12)) this.say(near(null, 1.5), pickOne(B.nip));
+    else if (e.type === 'decoyHurt' && maybe(0.2)) this.say(near(null, 2.5), pickOne(B.decoy));
+    else if (e.type === 'wallDown') this.say(near((o) => o.smashing || o.def.smashes, 5), pickOne(B.smash));
+    else if (e.type === 'puffHit' && maybe(0.04)) this.say(near(null, 1.5), pickOne(B.fluffed));
+    else if (e.type === 'hiccup') this.say({ key: 'unicorn', x: game.unicorn.x, y: 3.5, z: game.unicorn.z }, B.hic[Math.min(2, e.n || 0)], 0.9);
+    else if (e.type === 'hex') this.say({ key: `nap${Math.round(e.x)},${Math.round(e.z)}`, x: e.x, y: 3.9, z: e.z }, pickOne(B.sleep), 4);
   }
 
   // True the first time it is asked about `key` in each wave, so the same news is not told over and over.
@@ -133,6 +203,8 @@ export class Hud {
     this.announceBox.hidden = true;
     this.warned = 1;
     this.said.clear();
+    this.bubbles = [];
+    this.chatT = 4;
 
     // The upgrade cards. They cover every view while the team votes.
     this.chooseBox = el('div', 'choose', this.root);
@@ -201,6 +273,12 @@ export class Hud {
     for (const sd of game.supers) {
       list.push({ key: `super${sd.id}`, x: sd.x, y: sd.y + 3.3, z: sd.z, text: this.nameOf(sd), cls: 'nametag', pin: true });
     }
+    // Caption bubbles. One over an orc goes where the orc goes.
+    for (const b of this.bubbles) {
+      const o = b.orc;
+      if (o) list.push({ key: b.key, x: o.x, y: o.def.scale * (o.def.rider ? 2.3 : 2.05) + 0.45, z: o.z, text: b.text, cls: 'bubble', far: 34, orc: o });
+      else list.push({ key: b.key, x: b.x, y: b.y, z: b.z, text: b.text, cls: 'bubble', far: 40 });
+    }
     return list;
   }
 
@@ -216,10 +294,12 @@ export class Hud {
         const at = project(i, L.x, L.y, L.z);
         if (!at || at.x < 0 || at.x > v.w || at.y > v.h) continue;
         if (at.y < top && !L.pin) continue;
+        if (L.far && at.w > L.far) continue; // too far off to read
+        if (L.orc && game.hiddenInFog(L.orc, game.players[i])) continue; // fog hides what an orc says, too
         let e = v.tags.get(L.key);
         if (!e) { e = el('div', '', v.labels); v.tags.set(L.key, e); }
         const above = at.y < top;
-        const cls = `wl ${L.cls}${above ? ' above' : ''}`;
+        const cls = `wl ${L.cls}${above ? ' above' : ''}${L.far && at.w > 22 ? ' far' : L.far && at.w > 11 ? ' mid' : ''}`;
         if (e._cls !== cls) { e._cls = cls; e.className = cls; }
         set(e, L.text);
         const x = Math.round(at.x), y = Math.round(Math.max(at.y, top));
@@ -255,6 +335,7 @@ export class Hud {
   handleEvents(game, events) {
     for (const e of events) {
       const tale = STORY[game.place];
+      this.remark(game, e);
       if (e.type === 'waveStart' || e.type === 'party') this.said.clear();
       if (e.type === 'waveStart') this.announce(`Wave ${e.wave + 1} of ${game.waveCount}`, WAVE_HINTS[e.wave] || '', 4.2, tale.guard.beats[e.wave] || '');
       else if (e.type === 'raidStart') this.announce('Storm the fortress', 'Knock down the keep. Do not leave the unicorn alone.', 4.2);
@@ -310,6 +391,7 @@ export class Hud {
   update(game, dt) {
     this.drawChoice(game);
     this.warnUnicorn(game);
+    if (!game.choice) this.chatter(game, dt);
     if (this.announceTimer > 0) {
       this.announceTimer -= dt;
       if (this.announceTimer <= 0) this.announceBox.hidden = true;

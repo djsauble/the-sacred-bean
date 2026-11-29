@@ -244,6 +244,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .wl.nametag { padding: 0.05rem 0.55rem; background: var(--ink); border: 2px solid #ffd24a; color: #ffd24a; font-weight: 700; font-size: 0.95rem; }
 .wl.nametag::before { content: "★ "; }
 .wl.nametag.above::before { content: "▲ "; }
+/* A caption bubble: paper, with a little tail that points down at whoever is talking. */
+.wl.bubble { margin-top: -9px; padding: 0.1rem 0.55rem 0.15rem; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 0.8rem; font-weight: 700; font-size: 0.95rem; }
+.wl.bubble::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top: 8px solid var(--paper); border-bottom: 0; }
+.wl.bubble.mid { font-size: 0.82rem; }
+.wl.bubble.far { font-size: 0.7rem; padding: 0 0.4rem 0.05rem; }
 /* The upgrade cards. They sit over every view while the team votes. */
 .choose { position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; background: rgba(52, 50, 49, 0.55); }
 .choose-sheet { width: min(980px, 94vw); text-align: center; }

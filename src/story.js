@@ -207,6 +207,49 @@ export const QUIPS = {
   dizzy: ['Dizzy!', 'Bonk!', 'Seeing stars!', 'Whoops!', 'Oof!', 'Wobbly!'],
 };
 
+// What the orcs say. Every so often one of them gets a caption bubble over its head. Which
+// list the line comes from depends on what is happening to that orc. Lists named after a kind
+// of orc are things only that kind says. None of it changes the game.
+export const BUBBLES = {
+  march: [
+    'Are we there yet?', 'Left. Left. Left, right, left.', 'I was told there would be snacks.', 'My feet hurt.',
+    'Who has the map?', 'It is only a bean.', 'I miss the bean.', 'Why is it always a unicorn?', 'I left the stove on.',
+    'This club is new.', 'Has anyone seen my other sock?', 'I could have been a baker.', 'Does this make my head look big?',
+    'I need the toilet.', 'Nobody told me it was fluffy.', 'What does a bean even do?', 'I wanted to be in the choir.',
+  ],
+  muster: ['Is everybody here?', 'Line up. No, a straight line.', 'I am standing in the wrong place.', 'Wait for me!', 'Who is in charge?', 'Stop pushing.'],
+  charge: ['CHAAARGE!', 'For the bean!', 'Bean! Bean! Bean!', 'Last one there is a goblin!'],
+  burn: ['Hot! Hot! Hot!', 'Is something burning?', 'Ow ow ow ow.', 'Who smells toast?'],
+  frozen: ['Brr.', 'I c-c-cannot feel my tusks.', '...'],
+  slow: ['So. Cold.', 'My legs have gone to sleep.', 'Why is everything sticky?'],
+  shield: ['It tickles!', 'I am in a bubble!', 'Look, no hands.'],
+  shieldPop: ['My bubble!', 'Oh.', 'It popped.'],
+  rage: ['GRAAAH!', 'I AM VERY CROSS.', 'BEAN!', 'RIGHT. THAT DOES IT.'],
+  stun: ['I can see three unicorns.', 'Who turned the stars on?', 'Five more minutes.', 'Ooooh. Birdies.'],
+  fluffed: ['Ptooey. Fluff.', 'It is in my nose.', 'So soft. So rude.', 'Achoo!'],
+  dragon: ['That is a lot of heads.', 'Do not look up.', 'Nobody said there would be dragons.', 'Is it looking at me?'],
+  nip: ['Ow! My ankle!', 'Shoo! Shoo!', 'It bit me!'],
+  decoy: ['That fox is not moving.', 'It is made of cardboard!', 'Why does this fox taste of nothing?'],
+  smash: ['Door.', 'Knock knock.', 'Found a way in.'],
+  dismount: ['Bad dog!', 'Fluffy, come back!', 'I meant to do that.'],
+  built: ['Ta-da!', 'And they said it would fall down.', 'I will send you the bill.'],
+  cry: ['GET! THE! BEAN!', 'ROAR, EVERYONE!', 'LOUDER!', 'WHAT DO WE WANT?'],
+  stomp: ['STOMPY TIME.', 'FOOT!'],
+  grunt: ['I am only a Grunt.', 'Grunt. That is my name and my job.'],
+  runner: ['Sneaky sneaky.', 'You cannot see me.', 'Shh.', 'Tiptoe, tiptoe.'],
+  brute: ['Wall?', 'Smash now?', 'Me walk through.', 'What is a corner?'],
+  captain: ['Follow my feather!', 'Chins up, clubs up!', 'I am the loudest, so I am in charge.', 'Mind the flag.'],
+  archer: ['Hold still.', 'I was aiming at that.', 'Has anyone seen my arrow?', 'Nearly.'],
+  mage: ['Abracadab... no, wait.', 'Pick a card.', 'It is a very tall hat.', 'Now, where did I put that fog?'],
+  necro: ['Here, batty batty.', 'I only wear black.', 'The bats are my friends.'],
+  engineer: ['Measure twice. Hammer forty times.', 'Stand back. I am a professional.', 'Who took my pencil?', 'This will only take a minute.'],
+  chief: ['MY BEAN.', 'WHO ATE IT?', 'I AM NOT ANGRY. I AM FURIOUS.'],
+  warg: ['Good doggy. Good... doggy?', 'Faster, Fluffy!', 'He only wants to play.'],
+  // And two that are not orcs at all.
+  hic: ['Hic!', 'Hic!', 'HIC!'],
+  sleep: ['Zzz...'],
+};
+
 // Shown on the pause card, one at a time, for anyone who stopped to read.
 export const FACTS = [
   'Orc fact: an orc can count to ten, but only if nobody is watching.',

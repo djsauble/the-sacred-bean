@@ -9,6 +9,8 @@ import {
   UPGRADE_ORDER, WALL, WAVES, DIFFICULTY,
 } from '../src/sim/config.js';
 
+import { BUBBLES } from '../src/story.js';
+
 const DT = 1 / 60;
 const idle = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false };
 const run = (game, seconds, inputs = []) => {
@@ -2174,4 +2176,15 @@ test('the unicorn hiccups every few seconds, has a fit of them now and then, and
   b.unicorn.hicCd = 1e9;
   run(a, 30, [idle]); run(b, 30, [idle]);
   assert.equal(a.rng(), b.rng());
+});
+
+test('every kind of orc that walks has something to say for itself', () => {
+  for (const [type, def] of Object.entries(ORCS)) {
+    if (def.flies) continue; // bats do not talk
+    assert.ok(Array.isArray(BUBBLES[type]) && BUBBLES[type].length >= 2, `${type} has lines of its own`);
+  }
+  for (const [key, lines] of Object.entries(BUBBLES)) {
+    assert.ok(lines.length > 0, key);
+    for (const line of lines) assert.ok(line.length > 0 && line.length <= 40, `"${line}" fits in a bubble`);
+  }
 });
