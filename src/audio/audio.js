@@ -1,13 +1,75 @@
 // All sound is made here with the Web Audio API. There are no audio files.
 // The music is a small techno sequencer whose layers build as the waves get harder.
+// Every place has its own tune: its own speed, key, and chords, and one or two sounds that
+// belong to that place and nowhere else.
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
-const BPM = 130;
-const STEP = 60 / BPM / 4;
-const ROOTS = [45, 45, 41, 43]; // A, A, F, G: one bar each
-const CHORDS = [[0, 3, 7, 12], [0, 3, 7, 12], [0, 4, 7, 12], [0, 4, 7, 12]];
-const ARP = [0, 2, 1, 3, 2, 1, 3, 2];
-const LEAD = [69, 72, 76, 74];
+
+// A tune is four bars of sixteen steps. `roots` is the bass note of each bar and `chords` the
+// notes above it. The patterns are sixteen characters, one for each step of a bar: 'x' plays,
+// 'o' plays with an accent, and '.' is a rest. `color` adds the sounds that are the place's own.
+export const THEMES = {
+  // The tune the game has always had: A minor, with a ghostly whistle when the chief comes.
+  // When things are calm, an owl joins in.
+  forest: {
+    name: 'Graveyard Shift', bpm: 130,
+    roots: [45, 45, 41, 43], chords: [[0, 3, 7, 12], [0, 3, 7, 12], [0, 4, 7, 12], [0, 4, 7, 12]],
+    arp: [0, 2, 1, 3, 2, 1, 3, 2], arpUp: 24, lead: [69, 72, 76, 74], leadKind: 'whistle',
+    kick: 'x...x...x...x...', kickCalm: 'x.......x.......', kickTone: [165, 44],
+    hat: '..x...x...x...o.', hat2: '.x.x.x.x.x.x.x.x', clap: '....x.......x...',
+    bass: '.xxo.xxo.xxo.xxo', bassTitle: '..x...x...x...x.', bassWave: 'sawtooth', bassDull: 700, bassBright: 1300,
+    pluckWave: 'square', pluckCut: 2600, stab: '...x.......x....',
+    color(a, s, bar, t, I) {
+      if (I <= 1 && bar === 3 && (s === 8 || s === 11)) a.hoot(t, s === 8 ? 67 : 64);
+    },
+  },
+  // Slower, and dusty: a twangy guitar over a horse that is in no hurry. The scale has a
+  // snake charmer's bend in it. The hooves are two coconut halves.
+  wasteland: {
+    name: 'Clip-Clop Canyon', bpm: 108,
+    roots: [52, 52, 53, 50], chords: [[0, 4, 7, 12], [0, 4, 7, 10], [0, 4, 7, 12], [0, 3, 7, 12]],
+    arp: [0, 1, 2, 1, 3, 2, 1, 0], arpUp: 12, lead: [76, 79, 77, 74], leadKind: 'twang',
+    kick: 'x.....x.x.......', kickCalm: 'x.......x.......', kickTone: [130, 48],
+    hat: 'x.xxx.xxx.xxx.xo', hat2: '.x...x...x...x..', clap: '....x.......x...',
+    bass: 'x..x..x.x..x..o.', bassTitle: 'x.......x.......', bassWave: 'sawtooth', bassDull: 420, bassBright: 800,
+    pluckWave: 'sawtooth', pluckCut: 1900, pluckBend: 1.035, stab: '..........x.....',
+    color(a, s, bar, t, I) {
+      if (s === 2 || s === 10) a.clop(t, 760);
+      if (s === 3 || s === 11) a.clop(t, 980);
+      if (I >= 2 && bar === 3 && s === 12) a.boing(t);
+    },
+  },
+  // Glassy and bright, in D minor, with bells for the tune and sleigh bells all the way through.
+  tundra: {
+    name: 'Sleigh Bells at Midnight', bpm: 120,
+    roots: [50, 46, 41, 48], chords: [[0, 3, 7, 12], [0, 4, 7, 12], [0, 4, 7, 12], [0, 4, 7, 12]],
+    arp: [0, 2, 3, 2, 1, 2, 3, 1], arpUp: 24, lead: [74, 77, 81, 79], leadKind: 'glass',
+    kick: 'x...x...x...x...', kickCalm: 'x.......x.......', kickTone: [150, 50],
+    hat: '..x...x...x...x.', hat2: '', clap: '....x.......x...',
+    bass: 'x.x...x.x.x...o.', bassTitle: 'x.......x.......', bassWave: 'triangle', bassDull: 800, bassBright: 1200, bassUp: 12,
+    pluckWave: 'bell', pluckCut: 5000, stab: '......x.......x.',
+    color(a, s, bar, t, I) {
+      if (s % 2 === 0 || I >= 3) a.jingle(t, s % 4 === 0 ? 0.075 : 0.04);
+      if (s === 0 && I <= 1) a.bell(t, this.roots[bar] + 24 + 7, 0.05, 1.1);
+    },
+  },
+  // Fast and heavy. Drums like a big orc with two logs, a bass that growls, and the volcano
+  // itself, which rumbles along on the first beat because nobody can stop it.
+  volcano: {
+    name: 'The Volcano Wants Its Dinner', bpm: 142,
+    roots: [50, 50, 44, 51], chords: [[0, 3, 7, 12], [0, 3, 7, 10], [0, 3, 6, 12], [0, 4, 7, 12]],
+    arp: [0, 3, 2, 1, 3, 1, 2, 0], arpUp: 24, lead: [62, 65, 68, 63], leadKind: 'growl',
+    kick: 'x..x..x.x..x..x.', kickCalm: 'x.....x.........', kickTone: [190, 38],
+    hat: '..x...x...x...o.', hat2: 'xx.xxx.xxx.xxx.x', clap: '....x.......x..x',
+    bass: 'xx.xx.xxxx.xx.xo', bassTitle: 'x..x..x.........', bassWave: 'square', bassDull: 500, bassBright: 950,
+    pluckWave: 'sawtooth', pluckCut: 3200, stab: 'x.....x.....x...',
+    color(a, s, bar, t, I) {
+      if (bar === 0 && s === 0) a.rumble(t);
+      if (I >= 2 && 'x..x..x...xx..x.'[s] === 'x') a.tom(t, 150 - s * 5);
+      else if (I === 1 && (s === 10 || s === 11 || s === 14)) a.tom(t, 150 - s * 5);
+    },
+  },
+};
 
 export class GameAudio {
   constructor() {
@@ -18,6 +80,8 @@ export class GameAudio {
     this.step = 0;
     this.nextTime = 0;
     this.lastPlayed = new Map();
+    this.theme = THEMES.forest;
+    this.stepLen = 60 / this.theme.bpm / 4; // one sixteenth note, in seconds
   }
 
   // Browsers only allow sound after a key press or click, so this is called from one.
@@ -26,10 +90,11 @@ export class GameAudio {
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
   }
 
-  init() {
+  // `ctx` is for testing: an offline context to draw the sound into, with no clock of its own.
+  init(given = null) {
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    const ctx = (this.ctx = new AC());
+    if (!AC && !given) return;
+    const ctx = (this.ctx = given || new AC());
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.ratio.value = 5;
@@ -45,7 +110,7 @@ export class GameAudio {
     this.duck = ctx.createGain(); // everything but the kick dips on each beat
     this.duck.connect(this.musicBus);
     this.delay = ctx.createDelay(1);
-    this.delay.delayTime.value = STEP * 3;
+    this.delay.delayTime.value = this.stepLen * 3;
     const fb = ctx.createGain();
     fb.gain.value = 0.35;
     const wet = ctx.createGain();
@@ -59,7 +124,7 @@ export class GameAudio {
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
 
     this.nextTime = ctx.currentTime + 0.1;
-    this.timer = setInterval(() => this.tick(), 30);
+    if (!given) this.timer = setInterval(() => this.tick(), 30);
   }
 
   setMusic(on) {
@@ -77,6 +142,16 @@ export class GameAudio {
     this.intensity = n;
   }
 
+  // Each place has its own tune. A new tune starts from its first bar.
+  setPlace(place) {
+    const theme = THEMES[place] || THEMES.forest;
+    if (theme === this.theme) return;
+    this.theme = theme;
+    this.stepLen = 60 / theme.bpm / 4;
+    this.step = 0;
+    if (this.delay) this.delay.delayTime.setTargetAtTime(this.stepLen * 3, this.ctx.currentTime, 0.05);
+  }
+
   // ---------------------------------------------------------------- music
 
   tick() {
@@ -85,36 +160,36 @@ export class GameAudio {
     if (this.nextTime < ctx.currentTime - 0.2) this.nextTime = ctx.currentTime + 0.05;
     while (this.nextTime < ctx.currentTime + 0.14) {
       if (this.musicOn) this.playStep(this.step, this.nextTime);
-      this.nextTime += STEP;
+      this.nextTime += this.stepLen;
       this.step = (this.step + 1) % 64;
     }
   }
 
   playStep(step, t) {
-    const I = this.intensity;
+    const T = this.theme, I = this.intensity, STEP = this.stepLen;
     const s = step % 16;
     const bar = Math.floor(step / 16) % 4;
-    const root = ROOTS[bar];
-    const beat = s % 4 === 0;
+    const root = T.roots[bar], chord = T.chords[bar];
+    const on = (pattern) => !!pattern && pattern[s] !== '.';
 
-    if (beat && (I !== 1 || s % 8 === 0)) this.kick(t, I === 0 ? 0.55 : 0.9);
-    if (I >= 1 && s % 4 === 2) this.hat(t, 0.22, s === 14 && I >= 3);
-    if (I >= 3 && s % 2 === 1) this.hat(t, 0.08, false);
-    if (I >= 2 && (s === 4 || s === 12)) this.clap(t, 0.32);
+    if (on(I === 1 ? T.kickCalm : T.kick)) this.kick(t, I === 0 ? 0.55 : 0.9, T.kickTone);
+    if (I >= 1 && on(T.hat)) this.hat(t, 0.22, T.hat[s] === 'o' && I >= 3);
+    if (I >= 3 && on(T.hat2)) this.hat(t, 0.08, false);
+    if (I >= 2 && on(T.clap)) this.clap(t, 0.32);
 
-    // Rolling bass: the three sixteenth notes after every kick.
-    if (I === 0 ? s % 4 === 2 : !beat) {
-      const up = s === 14 && bar % 2 === 1 ? 12 : s % 4 === 3 && I >= 3 ? 12 : 0;
-      this.bass(t, root + up - 12, I >= 2 ? 1300 : 700);
+    // The bass. An accented note jumps up an octave once the orcs are really coming.
+    if (on(I === 0 ? T.bassTitle : T.bass)) {
+      const up = (s === 14 && bar % 2 === 1) || (I >= 3 && T.bass[s] === 'o') ? 12 : 0;
+      this.bass(t, root + up - 12 + (T.bassUp || 0), I >= 2 ? T.bassBright : T.bassDull, T.bassWave);
     }
     if (I >= 2 && (s % 2 === 0 || I >= 4)) {
-      const chord = CHORDS[bar];
-      const note = root + 24 + chord[ARP[(step + (s % 2)) % ARP.length]];
-      this.pluck(t, note, I >= 4 ? 0.07 : 0.055);
+      const note = root + T.arpUp + chord[T.arp[(step + (s % 2)) % T.arp.length]];
+      this.pluck(t, note, I >= 4 ? 0.07 : 0.055, T);
     }
-    if (I >= 3 && (s === 3 || s === 11)) for (const k of CHORDS[bar].slice(0, 3)) this.stab(t, root + 12 + k);
-    if (I >= 5 && s === 0) this.lead(t, LEAD[bar], STEP * 14);
-    if (I === 1 && s === 0) for (const k of CHORDS[bar].slice(0, 3)) this.pad(t, root + 12 + k, STEP * 16);
+    if (I >= 3 && on(T.stab)) for (const k of chord.slice(0, 3)) this.stab(t, root + 12 + k);
+    if (I >= 5 && s === 0) this.lead(t, T.lead[bar], STEP * 14, T.leadKind);
+    if (I === 1 && s === 0) for (const k of chord.slice(0, 3)) this.pad(t, root + 12 + k, STEP * 16);
+    T.color(this, s, bar, t, I);
   }
 
   env(gain, t, peak, attack, decay) {
@@ -123,12 +198,12 @@ export class GameAudio {
     gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
   }
 
-  kick(t, vol) {
+  kick(t, vol, tone = [165, 44]) {
     const ctx = this.ctx;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
-    o.frequency.setValueAtTime(165, t);
-    o.frequency.exponentialRampToValueAtTime(44, t + 0.13);
+    o.frequency.setValueAtTime(tone[0], t);
+    o.frequency.exponentialRampToValueAtTime(tone[1], t + 0.13);
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
     o.connect(g).connect(this.musicBus);
@@ -136,7 +211,7 @@ export class GameAudio {
     o.stop(t + 0.34);
     this.duck.gain.cancelScheduledValues(t);
     this.duck.gain.setValueAtTime(0.35, t);
-    this.duck.gain.linearRampToValueAtTime(1, t + STEP * 2);
+    this.duck.gain.linearRampToValueAtTime(1, t + this.stepLen * 2);
   }
 
   noise(t, dur, dest) {
@@ -177,11 +252,17 @@ export class GameAudio {
     this.noise(t, 0.22, f);
   }
 
-  voice(t, type, note, dur, peak, cutoff, q, dest, sweep = 1) {
+  // One note through a filter that closes. `bend` starts the note sharp and lets it settle, for a twang.
+  voice(t, type, note, dur, peak, cutoff, q, dest, sweep = 1, bend = 1) {
     const ctx = this.ctx;
     const o = ctx.createOscillator();
     o.type = type;
-    o.frequency.value = midi(note);
+    if (bend !== 1) {
+      o.frequency.setValueAtTime(midi(note) * bend, t);
+      o.frequency.exponentialRampToValueAtTime(midi(note), t + 0.07);
+    } else {
+      o.frequency.value = midi(note);
+    }
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';
     f.Q.value = q;
@@ -195,12 +276,15 @@ export class GameAudio {
     return { o, g };
   }
 
-  bass(t, note, cutoff) {
-    this.voice(t, 'sawtooth', note, STEP * 0.9, 0.34, cutoff, 7, this.duck, 0.2);
+  bass(t, note, cutoff, wave = 'sawtooth') {
+    // A triangle is much quieter than a saw or a square at the same peak, so it is turned up.
+    this.voice(t, wave, note, this.stepLen * 0.9, wave === 'triangle' ? 0.5 : wave === 'square' ? 0.26 : 0.34, cutoff, 7, this.duck, 0.2);
   }
 
-  pluck(t, note, vol) {
-    const v = this.voice(t, 'square', note, 0.14, vol, 2600, 2, this.duck, 0.4);
+  pluck(t, note, vol, T = this.theme) {
+    if (T.pluckWave === 'bell') { this.bell(t, note, vol * 1.5, 0.45); return; }
+    const twang = T.pluckBend || 1;
+    const v = this.voice(t, T.pluckWave, note, twang !== 1 ? 0.22 : 0.14, vol, T.pluckCut, 2, this.duck, 0.4, twang);
     v.g.connect(this.delay);
   }
 
@@ -223,26 +307,148 @@ export class GameAudio {
     o.stop(t + dur + 0.05);
   }
 
-  // A wobbly, ghostly whistle for the final wave.
-  lead(t, note, dur) {
+  // The tune over the top of the last wave. Each place plays it on something of its own:
+  // a wobbly, ghostly whistle, a twangy guitar, a glass harp, or a growl.
+  lead(t, note, dur, kind = 'whistle') {
     const ctx = this.ctx;
     const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(midi(note) * 0.94, t);
-    o.frequency.exponentialRampToValueAtTime(midi(note), t + 0.18);
+    o.type = kind === 'twang' || kind === 'growl' ? 'sawtooth' : 'sine';
+    o.frequency.setValueAtTime(midi(note) * (kind === 'twang' ? 1.06 : 0.94), t);
+    o.frequency.exponentialRampToValueAtTime(midi(note), t + (kind === 'twang' ? 0.09 : 0.18));
     const lfo = ctx.createOscillator();
-    lfo.frequency.value = 5.5;
+    lfo.frequency.value = kind === 'growl' ? 9 : kind === 'glass' ? 3.5 : 5.5;
     const depth = ctx.createGain();
-    depth.gain.value = 7;
+    depth.gain.value = kind === 'glass' ? 3 : 7;
     lfo.connect(depth).connect(o.frequency);
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = kind === 'growl' ? 1100 : kind === 'twang' ? 2200 : 9000;
     const g = ctx.createGain();
+    const peak = kind === 'whistle' || kind === 'glass' ? 0.07 : 0.045;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.07, t + 0.15);
+    g.gain.linearRampToValueAtTime(peak, t + (kind === 'twang' ? 0.02 : 0.15));
     g.gain.linearRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.duck);
+    o.connect(f).connect(g).connect(this.duck);
     g.connect(this.delay);
     o.start(t); lfo.start(t);
     o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+    if (kind === 'glass') this.bell(t, note + 12, 0.03, dur * 0.6); // a chime an octave up
+  }
+
+  // ---- sounds that belong to one place
+
+  // A bell: a pure note with a second, clangy one on top that dies away sooner.
+  bell(t, note, vol, dur) {
+    const ctx = this.ctx;
+    for (const [mult, share, len] of [[1, 1, dur], [2.76, 0.35, dur * 0.4]]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = midi(note) * mult;
+      const g = ctx.createGain();
+      this.env(g, t, vol * share, 0.003, len);
+      o.connect(g).connect(this.duck);
+      if (mult === 1) g.connect(this.delay);
+      o.start(t);
+      o.stop(t + len + 0.05);
+    }
+  }
+
+  // Sleigh bells: a short, very high rattle.
+  jingle(t, vol) {
+    const ctx = this.ctx;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 9500;
+    f.Q.value = 6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    for (let i = 0; i < 3; i++) { // three quick shakes
+      g.gain.linearRampToValueAtTime(vol * (1 - i * 0.25), t + i * 0.016 + 0.003);
+      g.gain.linearRampToValueAtTime(vol * 0.15, t + i * 0.016 + 0.014);
+    }
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    f.connect(g).connect(this.duck);
+    this.noise(t, 0.14, f);
+  }
+
+  // One hoof: half a coconut.
+  clop(t, pitch) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(pitch, t);
+    o.frequency.exponentialRampToValueAtTime(pitch * 0.82, t + 0.04);
+    const g = ctx.createGain();
+    this.env(g, t, 0.11, 0.002, 0.05);
+    o.connect(g).connect(this.duck);
+    o.start(t);
+    o.stop(t + 0.1);
+  }
+
+  // A jaw harp, because the wasteland would not be the wasteland without one.
+  boing(t) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(82, t);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 9;
+    f.frequency.setValueAtTime(500, t);
+    f.frequency.exponentialRampToValueAtTime(1900, t + 0.12);
+    f.frequency.exponentialRampToValueAtTime(420, t + 0.42);
+    const g = ctx.createGain();
+    this.env(g, t, 0.16, 0.005, 0.45);
+    o.connect(f).connect(g).connect(this.duck);
+    o.start(t);
+    o.stop(t + 0.52);
+  }
+
+  // An owl, two notes at a time.
+  hoot(t, note) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(midi(note) * 1.04, t);
+    o.frequency.exponentialRampToValueAtTime(midi(note), t + 0.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.06, t + 0.05);
+    g.gain.linearRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g).connect(this.duck);
+    g.connect(this.delay);
+    o.start(t);
+    o.stop(t + 0.34);
+  }
+
+  // A big, low drum.
+  tom(t, pitch) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(pitch, t);
+    o.frequency.exponentialRampToValueAtTime(pitch * 0.55, t + 0.16);
+    const g = ctx.createGain();
+    this.env(g, t, 0.3, 0.003, 0.18);
+    o.connect(g).connect(this.duck);
+    o.start(t);
+    o.stop(t + 0.24);
+  }
+
+  // The volcano, clearing its throat.
+  rumble(t) {
+    const ctx = this.ctx;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(70, t);
+    f.frequency.linearRampToValueAtTime(190, t + 0.5);
+    f.frequency.linearRampToValueAtTime(60, t + 1.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.5, t + 0.4);
+    g.gain.linearRampToValueAtTime(0.0001, t + 1.7);
+    f.connect(g).connect(this.musicBus);
+    this.noise(t, 1.8, f);
   }
 
   // -------------------------------------------------------- sound effects

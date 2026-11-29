@@ -9,7 +9,7 @@ import {
 import { STORY, FACTS, ending, chapters, pickOne } from './story.js';
 import { Renderer, layoutViews } from './gfx/renderer.js';
 import { Input, deviceInfo } from './input.js';
-import { GameAudio } from './audio/audio.js';
+import { GameAudio, THEMES } from './audio/audio.js';
 import { Hud } from './ui/hud.js';
 
 const $ = (id) => document.getElementById(id);
@@ -175,6 +175,7 @@ function setDifficulty(key) {
 function setPlace(key, restart = true) {
   const changed = app.place !== key;
   app.place = key;
+  audio.setPlace(key); // every place has its own tune
   savePrefs();
   drawTale();
   if (restart && changed && app.mode === 'lobby') startDemo();
@@ -210,6 +211,7 @@ function drawTale() {
   $('tale-title').textContent = `${PART_NAMES[MODE_ORDER.indexOf(app.quest)]}: ${tale.title}${done[`${app.place}:${app.quest}`] ? ' ★' : ''}`;
   $('tale-text').textContent = tale.intro[0];
   drawEffects($('place-effects'), app.place);
+  $('tune').textContent = `The music here is called “${THEMES[app.place].name}”.`;
 }
 
 // What a place does for the team, and what it does to it.
@@ -293,6 +295,7 @@ function enterLobby() {
   $('brief').hidden = true;
   app.briefing = false;
   audio.setIntensity(0);
+  audio.setPlace(app.place);
   showBest();
   drawTale();
   drawSeats();
@@ -409,6 +412,7 @@ function startGame(players) {
   app.overTimer = 0;
   $('lobby').hidden = true;
   $('over').hidden = true;
+  audio.setPlace(app.game.place);
   audio.setIntensity(1);
   // People get the story first. Bots do not read.
   if (players.some((p) => !p.bot) || params.get('brief') === '1') showBrief();

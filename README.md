@@ -59,6 +59,8 @@ Before the game starts you also choose:
 | Frozen Tundra    | Bitter Cold. A slowed orc stays slowed for half again as long. | Thick Furs. The orcs have a little more health.                |
 | Smoking Volcano  | Hot Rock. Ember Dragons and fire fluff hit harder.             | Hot Feet. The orcs walk a little faster.                       |
 
+Every place has its own music, too. The Haunted Forest keeps the tune the game has always had, and an owl joins in when things are calm. The Barren Wasteland has a twangy guitar, a horse that is in no hurry, and a jaw harp. The Frozen Tundra has bells and sleigh bells. The Smoking Volcano has big drums, and the volcano itself rumbles along. The title screen says what each tune is called.
+
 ### The story
 
 Every place has its own tale, in two parts. In part one you guard the unicorn. In part two you storm that place's fortress. A card before each game tells the story so far, says what your job is, and lists everyone's buttons. Press throw to begin.
@@ -151,7 +153,7 @@ src/story.js             the story of each place, and what the ending card says
 src/sim/                 the rules, with no graphics, so tests and bots can run them
 src/gfx/                 the WebGL renderer, shaders, and models
 src/gfx/places.js        the sky, light, ground, and scenery of each place
-src/audio/audio.js       the techno and every sound effect, made from scratch in code
+src/audio/audio.js       the techno, with a tune for each place, and every sound effect, made from scratch in code
 src/ui/hud.js            health bars, radar, and prompts
 test/                    tests for the rules
 tools/balance.mjs        the bot report
