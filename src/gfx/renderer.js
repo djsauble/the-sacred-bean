@@ -534,6 +534,31 @@ export class Renderer {
         case 'barricadeBuilt':
           this.burst(this.smoke, 14, e.x, 0.5, e.z, 3, { color: [0.85, 0.75, 0.6], life: 0.5, size: 0.5, grow: 2, a: 0.6, drag: 3 });
           break;
+        case 'kettle':
+          // Steam, straight up, and plenty of it.
+          for (let i = 0; i < 14; i++) this.smoke.add({ x: e.x + (Math.random() - 0.5) * 0.3, y: e.y + i * 0.08, z: e.z + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 0.8, vy: 4 + Math.random() * 3, vz: (Math.random() - 0.5) * 0.8, life: 0.8, size: 0.25, grow: 2.4, r: 1, g: 1, b: 1, a: 0.75, drag: 1.5 });
+          this.burst(this.sparks, 10, e.x, e.y, e.z, 4, { color: [0.7, 0.9, 1], life: 0.4, size: 0.16, a: 1, drag: 2 });
+          this.burst(this.sparks, 10, e.x, e.y, e.z, 4, { color: [1, 0.55, 0.15], life: 0.4, size: 0.16, a: 1, drag: 2 });
+          break;
+        case 'hicBlast': {
+          // A ring of bean-green bubbles, racing out from the unicorn.
+          const sp = e.radius / 0.45;
+          for (let i = 0; i < 40; i++) {
+            const a = (i / 40) * TAU;
+            this.sparks.add({ x: e.x, y: 1.2 + (i % 3) * 0.4, z: e.z, vx: Math.cos(a) * sp, vy: 0.6, vz: Math.sin(a) * sp, life: 0.5, size: 0.3, grow: 0.6, r: 0.6, g: 1, b: 0.35, a: 0.7 });
+          }
+          break;
+        }
+        case 'bounce': {
+          // The fluff, on its way to the next orc.
+          const c = this.playerLooks[e.player]?.rgb || WHITE3;
+          for (let i = 0; i <= 8; i++) {
+            const f = i / 8;
+            this.sparks.add({ x: lerp(e.x, e.tx, f), y: lerp(e.y, e.ty, f) + Math.sin(f * Math.PI) * 0.9, z: lerp(e.z, e.tz, f), life: 0.25 + f * 0.15, size: 0.16, r: lerp(c[0], 1, 0.5), g: lerp(c[1], 1, 0.5), b: lerp(c[2], 1, 0.5), a: 0.9 });
+          }
+          this.burst(this.smoke, 3, e.tx, e.ty, e.tz, 1.4, { color: [1, 1, 1], life: 0.3, size: 0.2, grow: 2, a: 0.7, drag: 3 });
+          break;
+        }
         case 'whistle':
           // A note or two, floating up.
           for (let i = 0; i < 6; i++) this.sparks.add({ x: e.x + (Math.random() - 0.5) * 0.5, y: 1.4 + i * 0.25, z: e.z + (Math.random() - 0.5) * 0.5, vy: 2.2, life: 0.9, size: 0.14, r: 1, g: 0.9, b: 0.4, a: 1 });

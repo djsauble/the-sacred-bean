@@ -10,7 +10,8 @@ const BUILD_ORDER = ['ember', 'frost', 'ember', 'boom', 'cyborg', 'mother', 'fro
 // Which upgrade a bot votes for: the first of these that is on offer.
 const WISHES = [
   'frost', 'boom', 'heavy', 'cyborg', 'wildfire', 'horn', 'mother', 'deepfreeze', 'cluster', 'hide',
-  'magnet', 'overcharge', 'brood', 'sticky', 'wind', 'barricade', 'spikes',
+  'twin', 'sharp', 'brittle', 'thunder', 'kettle', 'bigbang', 'magnet', 'overcharge', 'rapid', 'brood', 'hicfire',
+  'sticky', 'bouncy', 'brave', 'whisperer', 'flock', 'hiccups', 'piggy', 'wind', 'encore', 'barricade', 'spikes',
 ];
 
 // Where the builder puts dragons: two rings around the unicorn.

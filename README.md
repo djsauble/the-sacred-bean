@@ -78,7 +78,7 @@ Both choices are remembered for next time.
 
 ## How it works
 
-- **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose. It also has the hiccups, every few seconds, and now and then a fit of three in a row. They do nothing.
+- **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose. It also has the hiccups, every few seconds, and now and then a fit of three in a row. They do nothing, unless the team picks Mighty Hiccups.
 - **Orcs** come in waves from the tree line. A red glow shows where. Grunts are plain, Sneaks are fast, Brutes are tough, and Chief Grumblegut leads the last wave.
   - **Leaders have powers.** A Captain wears a tall pink feather and carries a flag. Every so often he bellows, and the orcs who hear him go into a rage: they turn red, walk faster, and hit harder for a few seconds. Fluff him first. The chief stomps when you come close. He lifts his foot, a red ring closes in on him, and then anyone standing on the ground nearby is knocked flying. Jump as the ring closes and you feel nothing.
   - **Squads.** Orcs do not run straight at the unicorn. They gather at the edge of the clearing, form up in a wedge, a line, or a column, and march in together. Brutes take the front and spell casters the back. The first squad comes straight in. The next ones swing left and right, so the unicorn is hit from three sides. Sneaks go in single file and come around the back. Close to the unicorn, a squad breaks ranks and charges.
@@ -94,21 +94,21 @@ Both choices are remembered for next time.
   - **Orcs talk.** Every few seconds one of them gets a caption bubble over its head. What it says depends on what is happening to it: marching, on fire, frozen stiff, in a magic bubble, or bitten on the ankle by a baby dragon. The unicorn's hiccups get a bubble too. None of it changes the game.
 - **The radar** in the corner of your view shows the orcs as red dots. It turns as you turn, so up is always the way you face. Wargs are orange arrowheads, mages are purple, and fog is a grey patch. A Captain has a gold ring, an Engineer has a yellow middle, and an orc with a shield has a purple ring. A super dragon is a big gold diamond. Dragon towers are squares in the dragon's own color, and no dragon is red, so anything red on the radar is an orc or a part of its fort.
 - **Beans** drop from orcs. Walk near to grab them. The whole team shares one pile.
-- **Upgrades.** You start with one kind of dragon. After every wave the game stops and the team picks one upgrade from three. Turn left or right to move your marker, and throw to vote. The most votes wins, and a tie is settled by a coin toss. Upgrades make a tree: you need the Boom Dragon before you can have the Cyborg Dragon or Cluster Bombs, and so on. Each card says what it leads to. There are new dragons, new tricks for the dragons you have, barricades, and things for your fluff, your powers, and the unicorn. You will not get them all in one game.
+- **Upgrades.** You start with one kind of dragon. After every wave the game stops and the team picks one upgrade from three. Turn left or right to move your marker, and throw to vote. The most votes wins, and a tie is settled by a coin toss. There are thirty-two upgrades, and they make a tree: see below. Each card says what it leads to, and the whole tree is drawn under the cards and on the pause card. You will not get them all in one game, so the team has to choose between going deep and going wide.
 - **Dragons** cost beans. Hold the build button to see where the tower will go, then let go to hatch it. Aim at a tower you already have to grow its dragon. Each dragon grows twice. You start with the Ember Dragon and unlock the rest.
   - Ember Dragon: spits fire at one orc. It is yellow, like a candle flame.
   - Frost Dragon: chills and slows every orc nearby.
   - Boom Dragon: lobs a bomb that blasts a crowd.
   - Cyborg Dragon: half machine. Its laser goes through every orc in a line, so put it where the orcs queue up. A Mage cannot put it to sleep, and the chief's roar does not scare it.
   - Mother Dragon: does not fight. She hatches baby dragons, and they run out and nip the orcs. An orc can bonk a baby, and then she hatches another.
-- **Sidekicks.** Grow a dragon the second time and it leaves its roost to fly beside you. It fights as hard as a fully grown tower, and it goes for whatever you aim at. You can lead three. After that, fully grown dragons stay on their roosts.
+- **Sidekicks.** Grow a dragon the second time and it leaves its roost to fly beside you. It fights as hard as a fully grown tower, and it goes for whatever you aim at. You can lead three, or four with the Dragon Whisperer upgrade. After that, fully grown dragons stay on their roosts.
 - **Special fluff.** A sidekick changes the fluff you throw. Out of every six fluffs, each sidekick makes one special, so three sidekicks make every other fluff special. The panel above your name lists what you have.
   - Ember Dragon, Fire Fluff: sets the orc on fire.
   - Frost Dragon, Ice Fluff: freezes the orc for a moment, then slows it.
   - Boom Dragon, Boom Fluff: bursts, and hits every orc close by.
   - Cyborg Dragon, Laser Fluff: goes straight through a whole line of orcs.
   - Mother Dragon, Egg Fluff: hatches a baby dragon where it lands.
-- **Super dragons.** When you lead three sidekicks, press swap until you see Super Dragon, then build. For 50 beans the three merge into one huge dragon with three heads and a crown. It flies in circles over the whole clearing, and each head still makes its own attack, harder and from farther off than before. Every super dragon gets a name, and wears it on a tag over its head for as long as it flies. When it is too high up to see, the tag waits at the top of your view and points at it. The pause card lists the names too. Your sidekicks are gone, so your fluff goes back to plain until you grow more. The team can have two super dragons.
+- **Super dragons.** When you lead three sidekicks, press swap until you see Super Dragon, then build. For 50 beans the three merge into one huge dragon with three heads and a crown. It flies in circles over the whole clearing, and each head still makes its own attack, harder and from farther off than before. Every super dragon gets a name, and wears it on a tag over its head for as long as it flies. When it is too high up to see, the tag waits at the top of your view and points at it. The pause card lists the names too. Your sidekicks are gone, so your fluff goes back to plain until you grow more. The team can have two super dragons, or three with Room for One More.
 - **Riding.** Once the team has a super dragon, anybody can ride it, whoever made it. Press swap until you see Ride, then build, and you whistle. The nearest super dragon with nobody on it swoops down and picks you up. It has a saddle. Nobody knows who fitted it.
   - It flies where you steer, half again as fast as you can walk, over walls, stones, and orcs. Let go of the stick and it hovers.
   - Its three heads keep fighting, and they go for whatever you aim at. You can still throw fluff, and it dives down onto the orcs.
@@ -121,6 +121,27 @@ Both choices are remembered for next time.
 - **Jumping** gets you over walls, arrows, warg bites, and anything low: stumps, stones, tombstones, and bones. You can stand on those too. A warg cannot bite you while you stand on a wall.
 - **Dizzy.** An orc's club makes you dizzy for a few seconds. A friend who stands close gets you up sooner.
 - **Hurry.** Between waves, everyone can hold their throw button to bring the orcs on early.
+
+### The upgrade tree
+
+In each row, an upgrade leads to the one after it. You cannot be offered one until you have the one before.
+
+| Branch | First | Then | Then |
+| --- | --- | --- | --- |
+| Ember | **Wildfire.** Ember Dragons set orcs alight. | **Twin Flames.** Two fireballs at once, at two orcs. | |
+| Frost | **Frost Dragon.** | **Deep Freeze.** Every fourth breath freezes orcs solid. | **Brittle Ice.** A slowed or frozen orc takes a quarter more harm from everything. |
+| Fire and ice | **Fire and Ice.** Needs Wildfire and Deep Freeze. An orc that is on fire and chilled at once goes off like a kettle. | | |
+| Boom | **Boom Dragon.** | **Cluster Bombs.** Three little bombs follow each big one. | **Big Bang.** Blasts are half again as wide, and throw the orcs back. |
+| Cyborg | **Cyborg Dragon.** Needs the Boom Dragon. | **Overcharge.** Wider, harder lasers. | **Rapid Fire.** Every other laser is followed by a second, right away. |
+| Mother | **Mother Dragon.** | **Big Brood.** Two more babies, sooner. | **Fire Hiccups.** Every nip from a baby sets the orc alight. |
+| Every dragon | **Sharp Eyes.** Every dragon reaches farther. | **Brave Hearts.** No roar scares your dragons, and a hex wears off in half the time. | |
+| Sidekicks | **Dragon Whisperer.** Needs Sharp Eyes. Lead four sidekicks, not three. | **Room for One More.** A third super dragon. | |
+| Fluff | **Heavy Fluff.** Hits half again as hard. | **Sticky Fluff.** Slows what it hits. | **Bouncy Fluff.** Bounces onto a second orc close by. |
+| Powers | **Second Wind.** Powers come back sooner. | **Big Finish.** Powers reach a third farther. | |
+| Beans | **Bean Magnet.** Beans fly to you from farther, and there are more of them. | **Piggy Bank.** An extra bean for every ten saved, whenever the team picks an upgrade. | |
+| Barricades | **Barricades.** | **Spiked Barricades.** | |
+| Lightning | **Storm Horn.** More lightning, to more orcs. | **Thunderclap.** Lightning stuns. | |
+| The unicorn | **Thick Hide.** Half again as much health. | **Mighty Hiccups.** The hiccups do something at last: each one knocks back the orcs around the unicorn. | |
 
 ### Storm the Fortress
 

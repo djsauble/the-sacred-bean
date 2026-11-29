@@ -6,7 +6,7 @@ import { runBots, botInput, makeBot } from '../src/sim/bots.js';
 import {
   ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, ENGINEER, FORMATION, FORT, LEADER, MAGE, NECRO, ORCS, PET_FLUFF,
   PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, START_DRAGONS, SUPER, TOWER, TRICKS, UNICORN, UPGRADES,
-  UPGRADE_ORDER, WALL, WAVES, DIFFICULTY,
+  UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, DIFFICULTY,
 } from '../src/sim/config.js';
 
 import { BUBBLES } from '../src/story.js';
@@ -2168,7 +2168,7 @@ test('bots merge their sidekicks into super dragons, and knock down what the eng
   const game = runBots(new Game({ players: [{}, {}], difficulty: 'easy', seed: 5 }));
   assert.equal(game.phase, 'won');
   assert.ok(game.supers.length >= 1, 'a super dragon flew');
-  assert.ok(game.supers.length <= SUPER.max);
+  assert.ok(game.supers.length <= game.superRoom());
   assert.ok(game.builtTowers().length <= ENGINEER.maxBuilt);
 });
 
@@ -2603,4 +2603,205 @@ test('one rider to a dragon, anybody can ride, and nobody is set down in the orc
   game.step(DT, [idle, idle]);
   assert.equal(b.riding, null);
   assert.ok(b.z > gateSpot().z, 'outside');
+});
+
+test('the upgrade tree has every upgrade on it once, in rows that run from first to last', () => {
+  const seen = UPGRADE_TREE.flatMap((row) => row.ids);
+  assert.deepEqual([...seen].sort(), [...UPGRADE_ORDER].sort());
+  assert.equal(new Set(seen).size, seen.length);
+  for (const row of UPGRADE_TREE) {
+    assert.ok(row.name);
+    row.ids.forEach((id, i) => {
+      // Anything it needs from its own row comes before it. The upgrade just before it is one of them.
+      for (const need of UPGRADES[id].needs || []) if (row.ids.includes(need)) assert.ok(row.ids.indexOf(need) < i, `${need} comes before ${id}`);
+      if (i > 0) assert.ok((UPGRADES[id].needs || []).includes(row.ids[i - 1]), `${row.ids[i - 1]} leads to ${id}`);
+    });
+  }
+  // It is a tree worth the name: some upgrades are three picks deep, and one needs two others.
+  const depth = (id) => 1 + Math.max(0, ...(UPGRADES[id].needs || []).map(depth));
+  assert.ok(UPGRADE_ORDER.filter((id) => depth(id) >= 3).length >= 6);
+  assert.ok(UPGRADE_ORDER.some((id) => (UPGRADES[id].needs || []).length >= 2));
+  assert.ok(UPGRADE_ORDER.length >= 30);
+  for (const id of UPGRADE_ORDER) assert.ok(TRICKS[id] || UPGRADES[id].kind === 'dragon' || id === 'barricade' || id === 'spikes', `${id} has its numbers`);
+});
+
+test('more dragon tricks: twin flames, brittle ice, fire and ice, big bang, rapid fire, and fire hiccups', () => {
+  // Twin Flames: two fireballs for two orcs, and only one when there is only one orc.
+  const twin = quietGame({ upgrades: ['wildfire', 'twin'] });
+  twin.towers.push(tower('ember', 0, 12, { cd: 0 }));
+  orcAt(twin, 'brute', 0, 17); orcAt(twin, 'brute', 3, 17);
+  twin.step(DT, [idle]);
+  assert.equal(twin.shots.filter((sh) => sh.kind === 'fire').length, 2);
+  assert.notEqual(twin.shots[0].target, twin.shots[1].target);
+  const lone = quietGame({ upgrades: ['wildfire', 'twin'] });
+  lone.towers.push(tower('ember', 0, 12, { cd: 0 }));
+  orcAt(lone, 'brute', 0, 17);
+  lone.step(DT, [idle]);
+  assert.equal(lone.shots.length, 1);
+
+  // Brittle Ice: a chilled orc takes a quarter more harm.
+  const ice = quietGame({ upgrades: ['frost', 'deepfreeze', 'brittle'] });
+  const warm = orcAt(ice, 'brute', 0, 15), cold = orcAt(ice, 'brute', 5, 15);
+  ice.chill(cold, 0.5, 5);
+  ice.damageOrc(warm, 4, -1); ice.damageOrc(cold, 4, -1);
+  assert.equal(warm.maxHp - warm.hp, 4);
+  assert.equal(cold.maxHp - cold.hp, 4 * TRICKS.brittle.harm);
+
+  // Fire and Ice: on fire and chilled at once, it goes off like a kettle, and the fire goes out.
+  const both = quietGame({ upgrades: ['wildfire', 'frost', 'deepfreeze', 'kettle'] });
+  const pot = orcAt(both, 'brute', 0, 15);
+  pot.burn = 3; pot.burnDps = 0.01;
+  both.chill(pot, 0.5, 5);
+  both.events.length = 0;
+  both.step(DT, [idle]);
+  assert.ok(types(both).includes('kettle'));
+  assert.ok(pot.maxHp - pot.hp >= TRICKS.kettle.damage);
+  assert.equal(pot.burn, 0);
+  pot.burn = 3; pot.burnDps = 0.01;
+  both.events.length = 0;
+  run(both, 1, [idle]);
+  assert.ok(!types(both).includes('kettle'), 'not again so soon');
+  const plain = quietGame({ upgrades: ['wildfire', 'frost'] });
+  const dry = orcAt(plain, 'brute', 0, 15);
+  dry.burn = 3; plain.chill(dry, 0.5, 5);
+  run(plain, 0.5, [idle]);
+  assert.ok(!types(plain).includes('kettle'));
+
+  // Big Bang: a wider blast that throws the orcs back.
+  const land = (upgrades) => {
+    const game = quietGame({ upgrades });
+    game.towers.push(tower('boom', 0, 12, { cd: 0 }));
+    const mark = orcAt(game, 'brute', 0, 20);
+    const edge = orcAt(game, 'grunt', DRAGONS.boom.splash[0] + ORCS.grunt.radius + 0.6, 20);
+    run(game, 1.2, [idle]);
+    return { hurt: edge.maxHp - edge.hp, pushed: Math.hypot(edge.kx, edge.kz) > 0.5 || edge.x > DRAGONS.boom.splash[0] + ORCS.grunt.radius + 0.7, mark };
+  };
+  const small = land(['boom', 'cluster']), big = land(['boom', 'cluster', 'bigbang']);
+  assert.equal(small.hurt, 0);
+  assert.ok(big.hurt > 0, 'the blast reaches farther');
+  assert.ok(big.pushed && !small.pushed, 'and throws it back');
+
+  // Rapid Fire: two lasers close together, then the usual wait.
+  const lasers = (upgrades) => {
+    const game = quietGame({ upgrades });
+    game.towers.push(tower('cyborg', 0, 12, { cd: 0 }));
+    const mark = orcAt(game, 'brute', 0, 18);
+    mark.hp = mark.maxHp = 1e6;
+    let n = 0;
+    for (let i = 0; i < 60; i++) { game.step(DT, [idle]); n += game.events.filter((e) => e.type === 'laser').length; game.events.length = 0; }
+    return n;
+  };
+  assert.equal(lasers(['boom', 'cyborg', 'overcharge']), 1);
+  assert.equal(lasers(['boom', 'cyborg', 'overcharge', 'rapid']), 2);
+
+  // Fire Hiccups: a baby's nip sets the orc alight.
+  const nest = quietGame({ upgrades: ['mother', 'brood', 'hicfire'] });
+  nest.towers.push(tower('mother', 0, 12, { cd: 0 }));
+  const ankle = orcAt(nest, 'brute', 0, 16);
+  ankle.hp = ankle.maxHp = 1e6;
+  run(nest, 4, [idle]);
+  assert.ok(ankle.burn > 0 && ankle.burnDps > 0);
+});
+
+test('upgrades for every dragon: sharp eyes, brave hearts, a fourth sidekick, and a third super dragon', () => {
+  const far = quietGame({ upgrades: ['sharp'] }), near = quietGame();
+  assert.ok(Math.abs(far.fx.dragonRange - near.fx.dragonRange * TRICKS.sharp.range) < 1e-9);
+  const reach = DRAGONS.ember.range[0];
+  for (const g of [far, near]) orcAt(g, 'brute', 0, 12 + reach + ORCS.brute.radius + 0.6);
+  assert.ok(far.dragonTarget(0, 12, DRAGONS.ember, 0));
+  assert.equal(near.dragonTarget(0, 12, DRAGONS.ember, 0), null);
+
+  // Brave Hearts: the chief's roar scares nobody, and a hex wears off in half the time.
+  const brave = quietGame({ upgrades: ['sharp', 'brave'] });
+  brave.towers.push(tower('ember', 6, 0, { cd: 1e9 }));
+  const chief = brave.spawnOrc({ type: 'chief', x: 12, z: 0 });
+  chief.roarCd = 0;
+  run(brave, 1, [idle]);
+  assert.equal(brave.towers[0].scared, 0);
+  chief.hp = 0;
+  const mage = brave.spawnOrc({ type: 'mage', x: 14, z: 0 });
+  mage.spell = 'hex';
+  brave.castSpell(mage);
+  assert.equal(brave.towers[0].hexed, MAGE.hexTime * TRICKS.brave.hex);
+
+  // Dragon Whisperer: room for a fourth sidekick. Room for One More: a third super dragon.
+  const game = quietGame({ upgrades: ['sharp', 'whisperer'] });
+  assert.equal(game.petRoom(), SIDEKICK.perPlayer + 1);
+  assert.equal(quietGame().petRoom(), SIDEKICK.perPlayer);
+  assert.ok(SIDEKICK.slots.length >= game.petRoom(), 'there is a place for it to fly');
+  const p = game.players[0];
+  for (let i = 0; i < 3; i++) pet(game, 'ember', i);
+  game.towers.push(tower('frost', 0, 12, { level: 1 }));
+  game.bank = 500;
+  p.x = 0; p.z = 12 + TOWER.reach; p.yaw = yawTo(0, -1);
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.sidekick, true);
+  game.step(DT, [idle]);
+  assert.equal(game.sidekicksOf(p), 4);
+  // With four sidekicks, four fluffs in six are special, each a different throw.
+  const kinds = [];
+  for (let i = 0; i < PET_FLUFF.every; i++) { game.firePuff(p, null); kinds.push(game.puffs[game.puffs.length - 1].kind); }
+  assert.equal(kinds.filter(Boolean).length, 4);
+  assert.equal(quietGame({ upgrades: ['sharp', 'whisperer', 'flock'] }).superRoom(), SUPER.max + 1);
+  assert.equal(quietGame().superRoom(), SUPER.max);
+  assert.ok(new Set(SUPER.rings).size >= SUPER.max + 1, 'each super dragon has a circle of its own');
+});
+
+test('upgrades for the team and the unicorn: bouncy fluff, big finish, piggy bank, thunderclap, and mighty hiccups', () => {
+  // Bouncy Fluff: the orc next to the one that was hit is hit too.
+  const bounce = (upgrades) => {
+    const game = quietGame({ upgrades });
+    const p = game.players[0];
+    p.x = 0; p.z = 12; p.yaw = yawTo(0, -1);
+    const first = orcAt(game, 'brute', 0, 6), second = orcAt(game, 'brute', 3, 6);
+    game.step(DT, [{ ...idle, fire: true }]);
+    run(game, 0.5, [idle]);
+    return { first: first.maxHp - first.hp, second: second.maxHp - second.hp, events: types(game) };
+  };
+  const flat = bounce(['heavy', 'sticky']), boing = bounce(['heavy', 'sticky', 'bouncy']);
+  assert.ok(flat.first > 0 && flat.second === 0);
+  assert.ok(Math.abs(boing.second - boing.first * TRICKS.bouncy.share) < 1e-9);
+  assert.ok(boing.events.includes('bounce'));
+
+  // Big Finish: the bunny's thump reaches an orc that it could not reach before.
+  const thump = (upgrades) => {
+    const game = quietGame({ players: [{ animal: 'bunny' }], upgrades });
+    const p = game.players[0];
+    p.x = 0; p.z = 12;
+    const orc = orcAt(game, 'brute', POWERS.bunny.radius + ORCS.brute.radius + 0.8, 12, 0);
+    orc.def = { ...orc.def, speed: 0 };
+    game.step(DT, [{ ...idle, power: true }]);
+    run(game, 2, [idle]);
+    return orc.maxHp - orc.hp;
+  };
+  assert.equal(thump(['wind']), 0);
+  assert.ok(thump(['wind', 'encore']) > 0);
+
+  // Piggy Bank: a bean for every ten saved, up to a few, when a wave is cleared.
+  const rich = quietGame({ upgrades: ['magnet', 'piggy'] });
+  rich.bank = 57;
+  rich.spawnQueue.length = 0;
+  rich.events.length = 0;
+  rich.step(DT, [idle]);
+  const bonus = rich.events.find((e) => e.type === 'waveClear').bonus;
+  assert.equal(rich.bank, 57 + bonus + Math.min(TRICKS.piggy.max, Math.floor((57 + bonus) / TRICKS.piggy.per)));
+  assert.ok(types(rich).includes('interest'));
+
+  // Thunderclap: the unicorn's lightning stuns.
+  const storm = quietGame({ upgrades: ['horn', 'thunder'] });
+  const zapped = orcAt(storm, 'brute', 0, 8, 0);
+  storm.unicorn.zapCd = 0;
+  storm.step(DT, [idle]);
+  assert.ok(zapped.stun >= TRICKS.thunder.stun - DT);
+
+  // Mighty Hiccups: at last, the hiccups do something.
+  const hic = quietGame({ upgrades: ['hide', 'hiccups'] });
+  const close = orcAt(hic, 'brute', 0, 4, 0), away = orcAt(hic, 'brute', 0, 20, 0);
+  hic.unicorn.hicCd = 0;
+  hic.events.length = 0;
+  hic.step(DT, [idle]);
+  const blast = hic.events.find((e) => e.type === 'hicBlast');
+  assert.ok(blast && blast.count === 1);
+  assert.ok(close.hp < close.maxHp && close.stun > 0 && close.kz > 0, 'knocked back, away from the unicorn');
+  assert.equal(away.hp, away.maxHp);
 });

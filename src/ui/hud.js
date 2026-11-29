@@ -1,6 +1,6 @@
 // The on-screen display: one shared strip at the top, and a small panel set for each player.
 
-import { DRAGONS, BARRICADE, UPGRADES, UPGRADE_ORDER, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, buildName } from '../sim/config.js';
+import { DRAGONS, BARRICADE, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, buildName } from '../sim/config.js';
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
 import { STORY, WAVE_HINTS, PARTY_HINTS, QUIPS, BUBBLES, pickOne, superName } from '../story.js';
@@ -126,6 +126,8 @@ export class Hud {
       if (e.kind === 'palisade' && e.by === 'orcs') this.say(near((o) => o.def.builds, 60), pickOne(B.ownGoal), 4);
     } else if (e.type === 'trapOrc') this.say(game.orcs.find((o) => o.id === e.orc), pickOne(B.trapped), 3);
     else if (e.type === 'siteStart') this.say(near((o) => o.def.builds, 4), pickOne(B.site), 3);
+    else if (e.type === 'kettle') this.say(game.orcs.find((o) => o.id === e.orc), pickOne(B.kettle), 2.2);
+    else if (e.type === 'hicBlast' && e.count && maybe(0.6)) this.say(near(null, 9), pickOne(B.blessYou), 2.5);
     else if (e.type === 'mount') this.say({ key: 'unicorn', x: game.unicorn.x, y: 3.5, z: game.unicorn.z }, pickOne(B.jealous), 3); // the unicorn was not asked
     else if (e.type === 'puffHit' && maybe(0.04)) this.say(near(null, 1.5), pickOne(B.fluffed));
     else if (e.type === 'hiccup') this.say({ key: 'unicorn', x: game.unicorn.x, y: 3.5, z: game.unicorn.z }, B.hic[Math.min(2, e.n || 0)], 0.9);
@@ -220,6 +222,8 @@ export class Hud {
     el('div', 'big', sheet, 'Pick an upgrade');
     this.chooseHelp = el('div', 'sub', sheet);
     this.chooseCards = el('div', 'cards', sheet);
+    // Under the cards, the whole tree, so the team can see where each card leads.
+    this.chooseTree = el('div', 'tree', sheet);
     this.chooseBox.hidden = true;
   }
 
@@ -227,6 +231,8 @@ export class Hud {
   drawChoice(game) {
     const c = game.choice;
     this.chooseBox.hidden = !c;
+    // News of the last upgrade steps aside while the team reads the cards for the next one.
+    this.announceBox.style.visibility = c ? 'hidden' : '';
     if (!c) return;
     const left = Math.max(0, Math.ceil(c.timer));
     const one = game.players.length < 2;
@@ -242,6 +248,26 @@ export class Hud {
         + `<div class="voters">${voters}</div></div>`;
     }).join('');
     setHtml(this.chooseCards, cards);
+    setHtml(this.chooseTree, this.treeHtml(game, c.options));
+  }
+
+  // The upgrade tree, a row at a time. In a row each upgrade leads to the next. The ones the
+  // team has are ticked, the ones on the cards right now are gold, the ones that could be
+  // offered next are plain, and the ones that still need something first are dim.
+  treeHtml(game, offered = []) {
+    const open = new Set(game.openUpgrades());
+    const rows = UPGRADE_TREE.map((row) => {
+      const chips = row.ids.map((id, i) => {
+        const up = UPGRADES[id];
+        const state = game.has(id) ? 'have' : offered.includes(id) ? 'offer' : open.has(id) ? 'open' : 'locked';
+        // Something it needs from another row is spelled out.
+        const other = (up.needs || []).filter((n) => !row.ids.includes(n)).map((n) => UPGRADES[n].name);
+        const note = other.length && state === 'locked' ? ` <i>after ${other.join(' and ')}</i>` : '';
+        return `${i ? '<span class="arrow">→</span>' : ''}<span class="tchip ${state}">${state === 'have' ? '✓ ' : ''}${up.name}${note}</span>`;
+      }).join('');
+      return `<div class="trow"><span class="tname">${row.name}</span>${chips}</div>`;
+    }).join('');
+    return `${rows}<div class="tkey"><span class="tchip have">✓ yours</span> <span class="tchip offer">on the cards</span> <span class="tchip open">could come next</span> <span class="tchip locked">needs the one before it</span></div>`;
   }
 
   // rects: one per player, plus an optional extra for the spectator view.
@@ -360,6 +386,9 @@ export class Hud {
       else if (e.type === 'buildFail') this.flash(e.player, FAIL_TEXT[e.reason] || 'Not here.', true);
       else if (e.type === 'upgrade') this.announce(UPGRADES[e.id].name, UPGRADES[e.id].text, 4.5);
       else if (e.type === 'barricadeBuilt') this.flash(e.player, 'Barricade built!');
+      else if (e.type === 'interest') this.flashAll(`The piggy bank paid out ${e.beans} ${e.beans === 1 ? 'bean' : 'beans'}.`);
+      else if (e.type === 'kettle') { if (this.first('kettle')) this.flashAll(pickOne(QUIPS.kettle)); }
+      else if (e.type === 'hicBlast') { if (e.count && this.first('hicBlast')) this.flashAll(pickOne(QUIPS.hicBlast)); }
       else if (e.type === 'whistle') {
         const sd = game.supers.find((q) => q.id === e.dragon);
         this.flash(e.player, `${sd ? this.nameOf(sd) : 'Your dragon'} heard you. Here it comes!`, false, 3);
@@ -476,7 +505,7 @@ export class Hud {
       } else if (pv && pv.mode === 'upgrade') {
         pick = `<kbd>${k.build}</kbd> Grow this ${DRAGONS[pv.type].name} · <b class="cost">${pv.cost}</b> beans`;
         if (pv.sidekick) pick += '<br><span class="small">It will leave its roost and follow you.</span>';
-        else if (pv.tower.level === 1) pick += `<br><span class="small">You lead ${SIDEKICK.perPlayer} sidekicks already. This one stays put.</span>`;
+        else if (pv.tower.level === 1) pick += `<br><span class="small">You lead ${game.petRoom()} sidekicks already. This one stays put.</span>`;
       } else if (pv && pv.mode === 'max') {
         pick = `This ${DRAGONS[pv.type].name} is fully grown.`;
       } else if (p.pick === 'ride') {

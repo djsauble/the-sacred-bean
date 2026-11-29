@@ -390,7 +390,31 @@ export class Game {
 
   // True when this player leads a full set of sidekicks, and the team has room for a super dragon.
   canMerge(p) {
-    return this.supers.length < SUPER.max && this.sidekicksOf(p) >= SUPER.needs;
+    return this.supers.length < this.superRoom() && this.sidekicksOf(p) >= SUPER.needs;
+  }
+
+  // How many sidekicks each player can lead, and how many super dragons the team can have.
+  // Upgrades make room for more.
+  petRoom() {
+    return SIDEKICK.perPlayer + (this.has('whisperer') ? TRICKS.whisperer.more : 0);
+  }
+
+  superRoom() {
+    return SUPER.max + (this.has('flock') ? TRICKS.flock.more : 0);
+  }
+
+  // How much farther this team's animal powers reach. Big Finish stretches them.
+  encore() {
+    return this.has('encore') ? TRICKS.encore.reach : 1;
+  }
+
+  // Piggy Bank: a few beans on top of what the team has saved, whenever it earns an upgrade.
+  payInterest() {
+    if (!this.has('piggy')) return;
+    const beans = Math.min(TRICKS.piggy.max, Math.floor(this.bank / TRICKS.piggy.per));
+    if (beans <= 0) return;
+    this.bank += beans;
+    this.emit('interest', { beans });
   }
 
   // The upgrades that could be offered next: not picked yet, and with everything they need.
@@ -472,6 +496,8 @@ export class Game {
         w.spiked = true;
       }
       this.wallsVersion++;
+    } else if (id === 'sharp') {
+      this.fx.dragonRange *= TRICKS.sharp.range;
     }
   }
 
@@ -586,7 +612,7 @@ export class Game {
       attackAnim: 0, attacking: false, flash: 0, walk: this.rng.range(0, 6), age: 0,
       pass: null, // the wall this orc is walking around
       touch: null, stuckT: 0, wantSp: 0, px: x, pz: z, // walls it has run into
-      squad: null, burn: 0, burnDps: 0, frozen: 0,
+      squad: null, burn: 0, burnDps: 0, frozen: 0, kettle: 0,
       hunt: 0, tired: 0, // wargs
       draw: 0, // archers
       castCd: def.summons ? NECRO.firstCast : MAGE.firstCast, casting: 0, spell: 'fog', // mages and necromancers
@@ -760,6 +786,7 @@ export class Game {
     } else {
       this.phase = 'intermission';
       this.phaseTimer = TIMING.intermission;
+      this.payInterest();
       this.pendingChoice++; // the team picks an upgrade before the next wave
     }
   }
@@ -1068,14 +1095,15 @@ export class Game {
     } else if (p.animal === 'kitten') {
       this.yarns.push({
         id: this.nextId++, owner: p.index, x: p.x + fx * 0.7, z: p.z + fz * 0.7,
-        vx: fx * P.speed, vz: fz * P.speed, life: P.life, hit: new Set(),
+        vx: fx * P.speed, vz: fz * P.speed, life: P.life * this.encore(), hit: new Set(),
       });
     } else if (p.animal === 'bear') {
       let count = 0;
+      const reach = P.reach * this.encore();
       const inReach = (o) => {
         const dx = o.x - p.x, dz = o.z - p.z;
         const d = Math.hypot(dx, dz);
-        if (d > P.reach + o.def.radius) return false;
+        if (d > reach + o.def.radius) return false;
         return d < 1.2 + o.def.radius || Math.abs(wrapAngle(yawTo(dx, dz) - yaw)) < P.cone;
       };
       for (const o of this.orcs) {
@@ -1087,13 +1115,13 @@ export class Game {
       }
       for (const f of this.forts) if (f.hp > 0 && f.open && inReach(f)) this.damageFort(f, P.damage, p.index);
       // The swipe goes through a log wall too, and sets off any trap in its way.
-      for (const w of this.walls.slice()) if (w.kind === 'palisade' && wallDist(w, p.x, p.z) < P.reach) this.hitWall(w, P.damage, p.x, p.z);
-      this.springTraps(p.x + fx * P.reach * 0.5, p.z + fz * P.reach * 0.5, P.reach * 0.6, p.index);
+      for (const w of this.walls.slice()) if (w.kind === 'palisade' && wallDist(w, p.x, p.z) < reach) this.hitWall(w, P.damage, p.x, p.z);
+      this.springTraps(p.x + fx * reach * 0.5, p.z + fz * reach * 0.5, reach * 0.6, p.index);
       this.emit('swipe', { player: p.index, x: p.x + fx * 1.6, z: p.z + fz * 1.6, yaw, count });
     } else {
       // One decoy for each fox. A new one takes the place of the old.
       this.decoys = this.decoys.filter((d) => d.owner !== p.index);
-      this.decoys.push({ id: this.nextId++, owner: p.index, x: p.x, z: p.z, yaw: p.yaw, hp: P.hp, life: P.life, flash: 0 });
+      this.decoys.push({ id: this.nextId++, owner: p.index, x: p.x, z: p.z, yaw: p.yaw, hp: P.hp, life: P.life * this.encore(), flash: 0 });
       this.emit('decoy', { player: p.index, x: p.x, z: p.z });
       // A fake fox is just the thing to set off a trap with.
       this.springTraps(p.x, p.z, P.trapReach, p.index);
@@ -1115,31 +1143,33 @@ export class Game {
   // The bunny lands. Orcs close by are knocked back and see stars.
   thump(p) {
     const P = POWERS.bunny;
+    const radius = P.radius * this.encore();
     p.thump = false;
     let count = 0;
     for (const o of this.orcs) {
-      if (o.hp <= 0 || Math.hypot(o.x - p.x, o.z - p.z) > P.radius + o.def.radius) continue;
+      if (o.hp <= 0 || Math.hypot(o.x - p.x, o.z - p.z) > radius + o.def.radius) continue;
       this.shove(o, p.x, p.z, P.knock);
       o.stun = Math.max(o.stun, P.stun * (o.def.boss ? 0.4 : 1));
       this.damageOrc(o, P.damage, p.index);
       count++;
     }
-    for (const w of this.walls.slice()) if (w.kind === 'palisade' && wallDist(w, p.x, p.z) < P.radius) this.hitWall(w, P.wallDamage, p.x, p.z);
-    this.springTraps(p.x, p.z, P.radius, p.index);
-    this.emit('thump', { player: p.index, x: p.x, y: p.y, z: p.z, radius: P.radius, count });
+    for (const w of this.walls.slice()) if (w.kind === 'palisade' && wallDist(w, p.x, p.z) < radius) this.hitWall(w, P.wallDamage, p.x, p.z);
+    this.springTraps(p.x, p.z, radius, p.index);
+    this.emit('thump', { player: p.index, x: p.x, y: p.y, z: p.z, radius, count });
   }
 
   // A ball of yarn rolls in a straight line and tangles every orc it touches.
   updateYarns(dt) {
     const P = POWERS.kitten;
+    const fat = P.radius * this.encore();
     for (const y of this.yarns) {
       y.x += y.vx * dt; y.z += y.vz * dt;
       y.life -= dt;
       if (y.life <= 0 || Math.hypot(y.x, y.z) > ARENA.radius + 2) { y.done = true; continue; }
-      this.springTraps(y.x, y.z, P.radius, y.owner); // the yarn tangles a trap shut
+      this.springTraps(y.x, y.z, fat, y.owner); // the yarn tangles a trap shut
       for (const o of this.orcs) {
         if (o.hp <= 0 || y.hit.has(o.id)) continue;
-        if (Math.hypot(o.x - y.x, o.z - y.z) > P.radius + o.def.radius) continue;
+        if (Math.hypot(o.x - y.x, o.z - y.z) > fat + o.def.radius) continue;
         y.hit.add(o.id);
         o.stun = Math.max(o.stun, P.stun * (o.def.boss ? 0.3 : 1));
         this.damageOrc(o, P.damage, y.owner);
@@ -1163,7 +1193,7 @@ export class Game {
 
   // The decoy an orc at (x, z) would fall for, if any.
   lure(x, z) {
-    let best = null, bd = POWERS.fox.lure;
+    let best = null, bd = POWERS.fox.lure * this.encore();
     for (const d of this.decoys) {
       const dist = Math.hypot(d.x - x, d.z - z);
       if (dist < bd) { bd = dist; best = d; }
@@ -1298,7 +1328,7 @@ export class Game {
       const cost = def.cost[near.level + 1];
       const ok = this.bank >= cost;
       // The last growth turns the dragon into a sidekick, if this player has room for one.
-      const sidekick = near.level + 1 >= 2 && this.sidekicksOf(p) < SIDEKICK.perPlayer;
+      const sidekick = near.level + 1 >= 2 && this.sidekicksOf(p) < this.petRoom();
       return { mode: 'upgrade', tower: near, type: near.type, x: near.x, z: near.z, ok, reason: ok ? null : 'beans', cost, range: def.range[near.level + 1] * this.fx.dragonRange, sidekick };
     }
     const type = p.pick;
@@ -1456,6 +1486,7 @@ export class Game {
       u.hicCd = u.hicLeft > 0 ? HC.gap : HC.every[0] + ((this.time * 7.3) % (HC.every[1] - HC.every[0]));
       u.hic = 1;
       this.emit('hiccup', { x: u.x, z: u.z, n, more: u.hicLeft });
+      if (this.has('hiccups')) this.mightyHiccup();
     }
     // The unicorn gets its breath back between waves, or in a raid, whenever no orc is about.
     if (this.phase !== 'wave' || (this.storm && !this.orcs.length)) u.hp = Math.min(u.maxHp, u.hp + UNICORN.regen * this.fx.uniRegen * dt);
@@ -1531,9 +1562,26 @@ export class Game {
         targets.push(next);
       }
       const points = targets.map((o) => ({ x: o.x, z: o.z, y: o.def.scale * 1.0 }));
-      targets.forEach((o, i) => this.damageOrc(o, zapDamage[i], -1));
+      targets.forEach((o, i) => {
+        if (this.has('thunder')) o.stun = Math.max(o.stun, o.def.boss ? TRICKS.thunder.bossStun : TRICKS.thunder.stun);
+        this.damageOrc(o, zapDamage[i], -1);
+      });
       this.emit('zap', { points });
     }
+  }
+
+  // Mighty Hiccups: with the upgrade, a hiccup knocks back every orc that is close to the unicorn.
+  mightyHiccup() {
+    const T = TRICKS.hiccups, u = this.unicorn;
+    let count = 0;
+    for (const o of this.orcs) {
+      if (o.hp <= 0 || o.def.flies || Math.hypot(o.x - u.x, o.z - u.z) > T.radius + o.def.radius) continue;
+      this.shove(o, u.x, u.z, T.knock);
+      o.stun = Math.max(o.stun, o.def.boss ? T.bossStun : T.stun);
+      this.damageOrc(o, T.damage, -1);
+      count++;
+    }
+    this.emit('hicBlast', { x: u.x, z: u.z, radius: T.radius, count });
   }
 
   hurtUnicorn(dmg, orc) {
@@ -1594,6 +1642,22 @@ export class Game {
         tx: best.x, tz: best.z, ty: best.def.scale, speed: 26, damage: def.damage[L] * boost * this.fx.fire, level: L,
       });
       this.emit('emberShot', { x, z });
+      if (this.has('twin')) {
+        // Twin Flames: a second fireball, for the next orc along. With only one orc about, there is only one fireball.
+        const range = def.range[L] * reach;
+        let other = null, od = Infinity;
+        for (const o of this.orcs) {
+          if (o.hp <= 0 || o === best || Math.hypot(o.x - x, o.z - z) > range + o.def.radius) continue;
+          const d = Math.hypot(o.x - this.home.x, o.z - this.home.z);
+          if (d < od) { od = d; other = o; }
+        }
+        if (other) {
+          this.shots.push({
+            id: this.nextId++, kind: 'fire', x, z, y: top, target: other,
+            tx: other.x, tz: other.z, ty: other.def.scale, speed: 26, damage: def.damage[L] * boost * this.fx.fire, level: L,
+          });
+        }
+      }
     } else if (type === 'frost') {
       const range = def.range[L] * reach;
       // Deep Freeze: every so often, a breath freezes orcs where they stand.
@@ -1627,12 +1691,15 @@ export class Game {
       for (const o of this.orcs) if (o.hp > 0 && inBeam(o)) this.damageOrc(o, damage, -1);
       for (const f of this.forts) if (f.hp > 0 && f.open && inBeam(f)) this.damageFort(f, damage, -1);
       this.emit('laser', { x, y: top, z, tx: x + ux * len, ty: Math.min(top, 1.1), tz: z + uz * len, level: L, wide: over });
+      // Rapid Fire: every other laser has another one hard on its heels.
+      src.shots = (src.shots || 0) + 1;
+      if (this.has('rapid') && src.shots % 2 === 1) src.cd = Math.min(src.cd, TRICKS.rapid.gap);
     } else {
       const fl = def.flight;
       this.shots.push({
         id: this.nextId++, kind: 'bomb', sx: x, sz: z, sy: top,
         tx: best.x + best.vx * fl, tz: best.z + best.vz * fl,
-        x, z, y: top, t: 0, dur: fl, damage: def.damage[L] * boost, splash: def.splash[L], level: L,
+        x, z, y: top, t: 0, dur: fl, damage: def.damage[L] * boost, splash: def.splash[L] * (this.has('bigbang') ? TRICKS.bigbang.splash : 1), level: L,
       });
       this.emit('bombShot', { x, z });
     }
@@ -1733,6 +1800,11 @@ export class Game {
         b.cd = BABY.nipEvery;
         b.nipAnim = 1;
         this.damageOrc(prey, b.damage, -1);
+        if (prey.hp > 0 && this.has('hicfire')) {
+          // Fire Hiccups: the nip comes with a little flame.
+          prey.burn = Math.max(prey.burn, TRICKS.hicfire.time);
+          prey.burnDps = Math.max(prey.burnDps, b.damage * TRICKS.hicfire.share * this.fx.fire);
+        }
         this.emit('nip', { x: prey.x, z: prey.z, y: prey.def.flies ? 1.6 : prey.def.scale * 0.5 });
       }
       const out = Math.hypot(b.x, b.z);
@@ -1937,10 +2009,13 @@ export class Game {
         s.y = s.sy * (1 - f) + 0.2 * f + (s.mini ? 1.6 : 4.5) * f * (1 - f);
         if (f >= 1) {
           s.done = true;
+          const bang = this.has('bigbang') && !s.mini;
           for (const o of this.orcs) {
             if (o.hp <= 0) continue;
             const d = Math.hypot(o.x - s.tx, o.z - s.tz);
-            if (d < s.splash + o.def.radius) this.damageOrc(o, s.damage, -1);
+            if (d >= s.splash + o.def.radius) continue;
+            if (bang && !o.def.flies) this.shove(o, s.tx, s.tz, TRICKS.bigbang.knock); // Big Bang throws them back
+            this.damageOrc(o, s.damage, -1);
           }
           for (const f of this.forts) {
             if (f.hp <= 0 || !f.open) continue;
@@ -1970,6 +2045,7 @@ export class Game {
   // `quiet` is for slow harm like fire, which should not make the orc flash white the whole time.
   damageOrc(o, dmg, by, quiet = false) {
     if (o.hp <= 0) return;
+    if ((o.slowT > 0 || o.frozen > 0) && this.has('brittle')) dmg *= TRICKS.brittle.harm; // Brittle Ice
     if (o.shield > 0) {
       // A magic shield soaks it all up, until it bursts.
       o.shield -= dmg;
@@ -2109,6 +2185,17 @@ export class Game {
       if (o.shield > 0) {
         o.shieldT -= dt;
         if (o.shieldT <= 0) o.shield = 0;
+      }
+      o.kettle = Math.max(0, o.kettle - dt);
+      if (o.burn > 0 && (o.slowT > 0 || o.frozen > 0) && o.kettle <= 0 && this.has('kettle')) {
+        // Fire and Ice: on fire and chilled at once, it goes off like a kettle. The fire goes out.
+        const K = TRICKS.kettle;
+        o.kettle = K.rest;
+        o.burn = 0; o.burnDps = 0;
+        o.stun = Math.max(o.stun, o.def.boss ? K.stun * 0.4 : K.stun);
+        this.emit('kettle', { x: o.x, z: o.z, y: o.def.scale * 1.7, orc: o.id });
+        this.damageOrc(o, K.damage, -1);
+        if (o.hp <= 0) continue;
       }
       if (o.burn > 0) {
         // On fire, thanks to an Ember Dragon.
@@ -2329,7 +2416,8 @@ export class Game {
           o.roarCd -= dt;
           if (o.roarCd <= 0) {
             // Cyborg dragons do not scare.
-            const near = [...this.towers, ...this.sidekicks].filter((t) => !DRAGONS[t.type].steady && Math.hypot(t.x - o.x, t.z - o.z) < 14);
+            // Nor does any dragon of a team with Brave Hearts.
+            const near = this.has('brave') ? [] : [...this.towers, ...this.sidekicks].filter((t) => !DRAGONS[t.type].steady && Math.hypot(t.x - o.x, t.z - o.z) < 14);
             if (near.length) {
               o.roarCd = 9;
               for (const t of near) t.scared = 3;
@@ -2854,7 +2942,7 @@ export class Game {
     let spell = null;
     for (let i = 0; i < order.length && !spell; i++) if (can[order[(from + i) % order.length]]) spell = order[(from + i) % order.length];
     if (spell === 'hex') {
-      tower.hexed = MAGE.hexTime;
+      tower.hexed = MAGE.hexTime * (this.has('brave') ? TRICKS.brave.hex : 1);
       tower.hexedBy = o.id;
       this.emit('hex', { x: tower.x, z: tower.z, fromX: o.x, fromZ: o.z, dragon: tower.type });
     } else if (spell === 'fog') {
@@ -2901,7 +2989,7 @@ export class Game {
     // A prize for every part of the fort that falls: but only the first time it falls, and not
     // for a tower the engineers put up. Those are cleared away.
     const first = f.kind !== 'keep' && !f.built && !f.rebuilt;
-    if (first) this.pendingChoice++;
+    if (first) { this.payInterest(); this.pendingChoice++; }
     // And the first time a watchtower falls, the orcs let the wargs out.
     const packs = this.diff.raid.dogs;
     if (first && f.kind === 'watch' && this.storm && packs > 0) {
@@ -3008,6 +3096,7 @@ export class Game {
           if (!hit.fort && hit.hp > 0 && this.has('sticky')) this.chill(hit, TRICKS.sticky.slow, TRICKS.sticky.time);
           if (f.kind) this.petHit(f, hit);
           this.emit('puffHit', { player: f.owner, x: f.x, z: f.z, y: f.y });
+          if (!hit.fort && this.has('bouncy')) this.bounce(f, hit, damage);
           continue;
         }
       }
@@ -3028,6 +3117,21 @@ export class Game {
       }
     }
     if (this.puffs.some((f) => f.done)) this.puffs = this.puffs.filter((f) => !f.done);
+  }
+
+  // Bouncy Fluff: off the orc it hit, and onto the nearest other orc that is close by.
+  bounce(f, hit, damage) {
+    const T = TRICKS.bouncy;
+    let next = null, nd = T.reach;
+    for (const o of this.orcs) {
+      if (o.hp <= 0 || o === hit) continue;
+      const d = Math.hypot(o.x - hit.x, o.z - hit.z);
+      if (d < nd + o.def.radius) { nd = d; next = o; }
+    }
+    if (!next) return;
+    this.damageOrc(next, damage * T.share, f.owner);
+    if (next.hp > 0 && this.has('sticky')) this.chill(next, TRICKS.sticky.slow, TRICKS.sticky.time);
+    this.emit('bounce', { x: hit.x, z: hit.z, y: f.y, tx: next.x, tz: next.z, ty: next.def.scale * 0.9, player: f.owner });
   }
 
   // ---------------------------------------------------------------- beans

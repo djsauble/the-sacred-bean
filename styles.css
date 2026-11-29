@@ -264,6 +264,18 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .voter { white-space: nowrap; }
 .voter i { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.3em; border: 2px solid var(--paper); vertical-align: -0.05em; }
 .voter.locked { font-weight: 700; color: var(--lime); }
+/* The upgrade tree: a row for each branch, and each upgrade in a row leads to the next. */
+.tree { margin-top: 0.7rem; padding: 0.5rem 0.7rem; background: var(--ink); border: 2px solid var(--paper); columns: 2; column-gap: 1.4rem; text-align: left; font-size: 0.76rem; line-height: 1.75; }
+.tree .trow { break-inside: avoid; }
+.tree .tname { display: inline-block; min-width: 5.7rem; font-weight: 700; }
+.tree .arrow { margin: 0 0.25em; }
+.tchip { padding: 0.05em 0.4em; border: 1px solid var(--paper); white-space: nowrap; }
+.tchip.have { background: var(--lime); border-color: var(--lime); color: var(--ink); font-weight: 700; }
+.tchip.offer { border: 2px solid #ffd24a; color: #ffd24a; font-weight: 700; }
+.tchip.locked { border-style: dashed; opacity: 0.55; }
+.tchip i { font-size: 0.9em; }
+.tree .tkey { column-span: all; margin-top: 0.35rem; padding-top: 0.3rem; border-top: 1px solid rgba(250, 249, 246, 0.35); }
+#pause .card { max-width: min(980px, 96vw); }
 [hidden] { display: none !important; }
 
 @media (max-width: 900px) {

@@ -341,7 +341,8 @@ export const BARRICADE = {
 };
 
 // The upgrades. After every wave, and every time a part of the fort falls, the team picks one
-// from a few that are on offer. `needs` lists upgrades that must be picked first.
+// from a few that are on offer. `needs` lists upgrades that must be picked first, so the
+// upgrades make a tree: UPGRADE_TREE, below, lays it out in rows for the players to see.
 // `kind` groups them: a new dragon, a new trick for a dragon, or something else.
 export const UPGRADES = {
   frost: { name: 'Frost Dragon', kind: 'dragon', text: 'A new dragon to hatch. It chills and slows every orc nearby.' },
@@ -349,34 +350,83 @@ export const UPGRADES = {
   mother: { name: 'Mother Dragon', kind: 'dragon', text: 'A new dragon to hatch. Her babies run out and nip the orcs.' },
   cyborg: { name: 'Cyborg Dragon', kind: 'dragon', needs: ['boom'], text: 'A new dragon to hatch. Its laser goes through a whole line of orcs.' },
   wildfire: { name: 'Wildfire', kind: 'trick', text: 'Ember Dragons set orcs alight. The fire keeps burning for a few seconds.' },
+  twin: { name: 'Twin Flames', kind: 'trick', needs: ['wildfire'], text: 'Every Ember Dragon spits two fireballs at once, at two orcs.' },
   deepfreeze: { name: 'Deep Freeze', kind: 'trick', needs: ['frost'], text: 'Every fourth breath from a Frost Dragon freezes orcs solid for a moment.' },
+  brittle: { name: 'Brittle Ice', kind: 'trick', needs: ['deepfreeze'], text: 'An orc that is slowed or frozen takes a quarter more harm from everything.' },
+  kettle: { name: 'Fire and Ice', kind: 'trick', needs: ['wildfire', 'deepfreeze'], text: 'An orc that is on fire and chilled at once goes off like a kettle. It hurts, and it whistles.' },
   cluster: { name: 'Cluster Bombs', kind: 'trick', needs: ['boom'], text: 'Each bomb from a Boom Dragon throws out three little bombs where it lands.' },
+  bigbang: { name: 'Big Bang', kind: 'trick', needs: ['cluster'], text: 'Bombs blast half again as wide, and throw the orcs back the way they came.' },
   overcharge: { name: 'Overcharge', kind: 'trick', needs: ['cyborg'], text: 'Cyborg lasers are twice as wide and hit harder.' },
+  rapid: { name: 'Rapid Fire', kind: 'trick', needs: ['overcharge'], text: 'A Cyborg Dragon follows every other laser with a second one, right away.' },
   brood: { name: 'Big Brood', kind: 'trick', needs: ['mother'], text: 'Mother Dragons keep two more babies, and hatch them sooner.' },
+  hicfire: { name: 'Fire Hiccups', kind: 'trick', needs: ['brood'], text: 'Baby dragons hiccup little flames. Every nip sets the orc alight.' },
+  sharp: { name: 'Sharp Eyes', kind: 'trick', text: 'Every dragon sees farther, and reaches farther.' },
+  brave: { name: 'Brave Hearts', kind: 'trick', needs: ['sharp'], text: 'No roar scares your dragons any more, and one that is put to sleep wakes in half the time.' },
+  whisperer: { name: 'Dragon Whisperer', kind: 'trick', needs: ['sharp'], text: 'Each of you can lead four sidekicks, not three.' },
+  flock: { name: 'Room for One More', kind: 'trick', needs: ['whisperer'], text: 'The team can have three super dragons, not two.' },
   barricade: { name: 'Barricades', kind: 'build', text: 'Build wooden barricades for 10 beans each. Orcs have to walk around them, or stop and smash them.' },
   spikes: { name: 'Spiked Barricades', kind: 'build', needs: ['barricade'], text: 'Barricades are much tougher, and they prick any orc that hits them.' },
   heavy: { name: 'Heavy Fluff', kind: 'team', text: 'Your fluff hits half again as hard.' },
   sticky: { name: 'Sticky Fluff', kind: 'team', needs: ['heavy'], text: 'Fluff sticks. Any orc you hit is slowed for a moment.' },
+  bouncy: { name: 'Bouncy Fluff', kind: 'team', needs: ['sticky'], text: 'Fluff bounces off the orc it hits, and hits another one close by.' },
   wind: { name: 'Second Wind', kind: 'team', text: 'Your animal powers come back much sooner.' },
+  encore: { name: 'Big Finish', kind: 'team', needs: ['wind'], text: 'Your animal powers reach a third farther: the thump, the yarn, the swipe, and the fake fox.' },
   magnet: { name: 'Bean Magnet', kind: 'team', text: 'Beans fly to you from twice as far, and every pile has one more bean in it.' },
+  piggy: { name: 'Piggy Bank', kind: 'team', needs: ['magnet'], text: 'Whenever the team picks an upgrade, you get an extra bean for every ten you have saved.' },
   horn: { name: 'Storm Horn', kind: 'unicorn', text: "The unicorn's lightning strikes more often, and jumps to five orcs." },
+  thunder: { name: 'Thunderclap', kind: 'unicorn', needs: ['horn'], text: "The unicorn's lightning stuns every orc it touches." },
   hide: { name: 'Thick Hide', kind: 'unicorn', text: 'The unicorn has half again as much health, and gets a good rest right now.' },
+  hiccups: { name: 'Mighty Hiccups', kind: 'unicorn', needs: ['hide'], text: "The unicorn's hiccups do something at last. Each one knocks back the orcs around it." },
 };
 export const UPGRADE_ORDER = Object.keys(UPGRADES);
+
+// The tree, in rows, the way the pause card and the upgrade cards show it. In a row, each
+// upgrade leads to the next. One that needs something from another row says so.
+export const UPGRADE_TREE = [
+  { name: 'Ember', ids: ['wildfire', 'twin'] },
+  { name: 'Frost', ids: ['frost', 'deepfreeze', 'brittle'] },
+  { name: 'Fire and ice', ids: ['kettle'] },
+  { name: 'Boom', ids: ['boom', 'cluster', 'bigbang'] },
+  { name: 'Cyborg', ids: ['cyborg', 'overcharge', 'rapid'] },
+  { name: 'Mother', ids: ['mother', 'brood', 'hicfire'] },
+  { name: 'Every dragon', ids: ['sharp', 'brave'] },
+  { name: 'Sidekicks', ids: ['whisperer', 'flock'] },
+  { name: 'Fluff', ids: ['heavy', 'sticky', 'bouncy'] },
+  { name: 'Powers', ids: ['wind', 'encore'] },
+  { name: 'Beans', ids: ['magnet', 'piggy'] },
+  { name: 'Barricades', ids: ['barricade', 'spikes'] },
+  { name: 'Lightning', ids: ['horn', 'thunder'] },
+  { name: 'The unicorn', ids: ['hide', 'hiccups'] },
+];
 
 // The numbers behind the upgrades.
 export const TRICKS = {
   wildfire: { time: 3, share: 0.2 }, // each second, the fire does this share of the fireball's damage
+  twin: {},
   deepfreeze: { every: 4, stun: 1.2, bossStun: 0.4 },
+  brittle: { harm: 1.25 },
+  kettle: { damage: 6, stun: 0.6, rest: 3 }, // an orc cannot go off again for `rest` seconds
   cluster: { count: 3, damage: 0.4, splash: 0.6, spread: 1.0, flight: 0.45 },
+  bigbang: { splash: 1.5, knock: 6 },
   overcharge: { width: 2, damage: 1.25 },
+  rapid: { gap: 0.35 }, // seconds from a laser to the one that follows it
   brood: { more: 2, sooner: 0.7 },
+  hicfire: { time: 2, share: 0.5 }, // each second, the fire does this share of a nip
+  sharp: { range: 1.15 },
+  brave: { hex: 0.5 },
+  whisperer: { more: 1 },
+  flock: { more: 1 },
   heavy: { damage: 1.5 },
   sticky: { slow: 0.65, time: 1.5 },
+  bouncy: { reach: 4, share: 0.6 }, // the second orc takes this share of the harm
   wind: { cooldown: 0.6 },
+  encore: { reach: 1.35 },
   magnet: { reach: 2, beans: 1 },
+  piggy: { per: 10, max: 12 }, // a bean for every `per` saved, and no more than `max`
   horn: { cooldown: 2.4, damage: [6, 5, 4, 3, 3] },
+  thunder: { stun: 0.7, bossStun: 0.25 },
   hide: { hp: 1.5, heal: 50 },
+  hiccups: { radius: 6, knock: 6, stun: 0.5, bossStun: 0.15, damage: 1 },
 };
 
 export const TOWER = { radius: 0.9, spacing: 4.5, max: 16, reach: 4.2, keepOut: 5.5, snap: 2.1 };
@@ -390,7 +440,8 @@ export const SIDEKICK = {
   hover: 1.55,
   // Where each one flies, as [right, forward, up] from its player: out in front, where the
   // player can see them, but off to the sides or overhead so they do not hide the orcs.
-  slots: [[2.7, 3.3, 0], [-2.7, 3.3, 0], [0, 4.8, 1.0]],
+  // The fourth is for a team with the Dragon Whisperer upgrade.
+  slots: [[2.7, 3.3, 0], [-2.7, 3.3, 0], [0, 4.8, 1.0], [0, 2.4, 2.2]],
 };
 
 // A player who leads a full set of sidekicks can merge them into one super dragon. It is huge,
@@ -406,7 +457,7 @@ export const SUPER = {
   damage: 1.5, // and hits this much harder
   reach: 1.25, // and this much farther
   height: 8.5,
-  rings: [17, 10], // how wide a circle each one flies
+  rings: [17, 10, 24], // how wide a circle each one flies. The third is for a team with Room for One More.
   speed: 6,
   size: 2.6, // how big it is drawn, next to a dragon on a roost
   // Riding. Once the team has a super dragon, anybody can swap to Ride and press build to

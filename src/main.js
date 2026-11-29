@@ -537,7 +537,8 @@ function updatePlaying(dt) {
   if (!game.over && pausePressed) {
     app.paused = !app.paused;
     $('pause').hidden = !app.paused;
-    $('pause-upgrades').textContent = game.upgrades.length ? `Your upgrades so far: ${game.upgrades.map((id) => UPGRADES[id].name).join(', ')}.` : '';
+    $('pause-upgrades').textContent = `You have ${game.upgrades.length} of the ${UPGRADE_ORDER.length} upgrades. Here is the whole tree.`;
+    $('pause-tree').innerHTML = hud.treeHtml(game);
     $('pause-supers').textContent = game.supers.length ? `Your super ${game.supers.length > 1 ? 'dragons are' : 'dragon is'} ${game.supers.map((sd) => hud.nameOf(sd)).join(' and ')}.` : '';
     if (app.paused) $('pause-fact').textContent = pickOne(FACTS);
   }
