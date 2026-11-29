@@ -409,6 +409,20 @@ export const SUPER = {
   rings: [17, 10], // how wide a circle each one flies
   speed: 6,
   size: 2.6, // how big it is drawn, next to a dragon on a roost
+  // Riding. Once the team has a super dragon, anybody can swap to Ride and press build to
+  // whistle for it. It swoops down, picks them up, and goes where they steer. Jump to hop off.
+  // Up there, clubs and teeth cannot reach, but arrows can.
+  ride: {
+    name: 'Ride',
+    blurb: 'Whistle, and a super dragon swoops down to pick you up. It goes where you steer.',
+    speed: 9.5, // how fast it flies with a rider. An animal on foot does 6.4.
+    seat: 1.35, // how high the rider sits above the middle of the dragon
+    reach: 2.6, // how close it has to come to pick somebody up
+    swoop: 2.2, // and how low
+    fetchSpeed: 17,
+    // The rider's power button is a triple blast: all three heads fire at once, right away.
+    blast: { name: 'Triple Blast', cooldown: 8 },
+  },
 };
 
 // A wave is a list of groups. Each group sends `count` orcs of one `type`,
@@ -639,7 +653,7 @@ export const ANIMALS = ['bunny', 'kitten', 'bear', 'fox'];
 export const ANIMAL_NAMES = { bunny: 'Bunny', kitten: 'Kitten', bear: 'Bear Cub', fox: 'Fox Kit' };
 
 // What a player can build: a dragon, or a barricade. Used by the HUD and the renderer to name things.
-export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : type === 'super' ? SUPER.name : DRAGONS[type].name);
+export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : type === 'super' ? SUPER.name : type === 'ride' ? SUPER.ride.name : DRAGONS[type].name);
 
 // Scarf colors, one per player seat. The first is the lime accent.
 export const PLAYER_COLORS = ['#32CD32', '#3FA9F5', '#FFC83D', '#C77DFF'];

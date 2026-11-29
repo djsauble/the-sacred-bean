@@ -15,13 +15,15 @@ const FAIL_TEXT = {
   max: 'This dragon is fully grown.',
   many: 'That is as many barricades as you can have.',
   pets: 'It takes three sidekicks to make a super dragon.',
+  riding: 'There is nothing to build from up here. Jump to hop off.',
+  taken: 'That dragon has gone to fetch somebody else.',
 };
 
 // What kind of upgrade a card is, written across its top.
 const KIND_NAMES = { dragon: 'New dragon', trick: 'Dragon trick', build: 'Something to build', team: 'For your team', unicorn: 'For the unicorn' };
 const BARRICADE_COLOR = '#b08a4a';
 const SUPER_COLOR = '#ffd24a';
-const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : type === 'super' ? SUPER_COLOR : hexCss(DRAGON_COLORS[type]));
+const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : type === 'super' || type === 'ride' ? SUPER_COLOR : hexCss(DRAGON_COLORS[type]));
 
 const RADAR_PX = 340; // the radar is drawn at this size, then scaled to fit each view
 
@@ -87,6 +89,7 @@ export class Hud {
     if (o.shield > 0 && maybe(0.6)) return pickOne(B.shield);
     if (o.rage > 0 && maybe(0.6)) return pickOne(B.rage);
     if (o.slowT > 0 && maybe(0.6)) return pickOne(B.slow);
+    if (game.supers.some((sd) => sd.rider != null) && maybe(0.2)) return pickOne(B.rider);
     if (game.supers.length && maybe(0.25)) return pickOne(B.dragon);
     if (o.squad && o.squad.state === 'muster' && maybe(0.6)) return pickOne(B.muster);
     if (B[o.type] && maybe(0.55)) return pickOne(B[o.type]);
@@ -123,6 +126,7 @@ export class Hud {
       if (e.kind === 'palisade' && e.by === 'orcs') this.say(near((o) => o.def.builds, 60), pickOne(B.ownGoal), 4);
     } else if (e.type === 'trapOrc') this.say(game.orcs.find((o) => o.id === e.orc), pickOne(B.trapped), 3);
     else if (e.type === 'siteStart') this.say(near((o) => o.def.builds, 4), pickOne(B.site), 3);
+    else if (e.type === 'mount') this.say({ key: 'unicorn', x: game.unicorn.x, y: 3.5, z: game.unicorn.z }, pickOne(B.jealous), 3); // the unicorn was not asked
     else if (e.type === 'puffHit' && maybe(0.04)) this.say(near(null, 1.5), pickOne(B.fluffed));
     else if (e.type === 'hiccup') this.say({ key: 'unicorn', x: game.unicorn.x, y: 3.5, z: game.unicorn.z }, B.hic[Math.min(2, e.n || 0)], 0.9);
     else if (e.type === 'hex') this.say({ key: `nap${Math.round(e.x)},${Math.round(e.z)}`, x: e.x, y: 3.9, z: e.z }, pickOne(B.sleep), 4);
@@ -275,7 +279,9 @@ export class Hud {
     const list = [];
     // A super dragon wears its name for as long as it flies.
     for (const sd of game.supers) {
-      list.push({ key: `super${sd.id}`, x: sd.x, y: sd.y + 3.3, z: sd.z, text: this.nameOf(sd), cls: 'nametag', pin: true });
+      // Whoever is on its back knows what it is called, and has no need of the tag.
+      const aboard = sd.rider != null && game.players[sd.rider] ? ` · ${ANIMAL_NAMES[game.players[sd.rider].animal]} aboard` : '';
+      list.push({ key: `super${sd.id}`, x: sd.x, y: sd.y + 3.3, z: sd.z, text: this.nameOf(sd) + aboard, cls: 'nametag', pin: true, not: sd.rider });
     }
     // Caption bubbles. One over an orc goes where the orc goes.
     for (const b of this.bubbles) {
@@ -295,6 +301,7 @@ export class Hud {
       const seen = new Set();
       const top = v.box.classList.contains('toprow') ? 96 : 34; // clear of the strip across the top
       for (const L of list) {
+        if (L.not === i) continue;
         const at = project(i, L.x, L.y, L.z);
         if (!at || at.x < 0 || at.x > v.w || at.y > v.h) continue;
         if (at.y < top && !L.pin) continue;
@@ -353,6 +360,12 @@ export class Hud {
       else if (e.type === 'buildFail') this.flash(e.player, FAIL_TEXT[e.reason] || 'Not here.', true);
       else if (e.type === 'upgrade') this.announce(UPGRADES[e.id].name, UPGRADES[e.id].text, 4.5);
       else if (e.type === 'barricadeBuilt') this.flash(e.player, 'Barricade built!');
+      else if (e.type === 'whistle') {
+        const sd = game.supers.find((q) => q.id === e.dragon);
+        this.flash(e.player, `${sd ? this.nameOf(sd) : 'Your dragon'} heard you. Here it comes!`, false, 3);
+      } else if (e.type === 'mount') this.flash(e.player, `${pickOne(QUIPS.mount)} Steer it like you walk. ${this.views[e.player] ? this.views[e.player].keys.jump : 'Jump'} to hop off.`, false, 4.5);
+      else if (e.type === 'hopOff') this.flash(e.player, e.fell ? 'You fell off your dragon.' : pickOne(QUIPS.hopOff), e.fell);
+      else if (e.type === 'rideFail') this.flash(e.player, 'Not here. The dragon will not set you down in the orcs\u2019 yard.', true);
       else if (e.type === 'siteStart') { if (this.first(`start${e.what}`)) this.flashAll(pickOne(e.what === 'trap' ? QUIPS.trapStart : QUIPS.wallStart), true); }
       else if (e.type === 'trapSet') { if (this.first('trapSet')) this.flashAll(pickOne(QUIPS.trapSet), true); }
       else if (e.type === 'trap') { if (this.views[e.player]) this.views[e.player].trapQuip = pickOne(QUIPS.trapped); }
@@ -363,7 +376,7 @@ export class Hud {
       else if (e.type === 'wallDown' && e.kind === 'wall') this.flashAll('The orcs smashed a hole in a wall.', true);
       else if (e.type === 'wallDown') this.flashAll('The orcs smashed a barricade.', true);
       else if (e.type === 'summon') this.flashAll('A Necromancer called up bats. Fluff it, and its bats drop too.', true);
-      else if (e.type === 'powerFail') this.flash(e.player, `${POWERS[game.players[e.player].animal].name} is not ready yet.`, true);
+      else if (e.type === 'powerFail') this.flash(e.player, `${game.players[e.player].riding != null ? SUPER.ride.blast.name : POWERS[game.players[e.player].animal].name} is not ready yet.`, true);
       else if (e.type === 'towerBuilt') this.flash(e.player, `${DRAGONS[e.dragon].name} hatched!`);
       else if (e.type === 'towerUpgraded') this.flash(e.player, `${DRAGONS[e.dragon].name} grew!`);
       else if (e.type === 'sidekick') this.flash(e.player, `${DRAGONS[e.dragon].name} is your sidekick now! One fluff in ${PET_FLUFF.every} is ${PET_FLUFF[e.dragon].name}.`, false, 3.2);
@@ -457,12 +470,19 @@ export class Hud {
       const pv = p.preview;
       const k = v.keys;
       let pick;
-      if (pv && pv.mode === 'upgrade') {
+      const steed = game.mount(p);
+      if (steed) {
+        pick = `Riding <span style="border-bottom:3px solid ${SUPER_COLOR}">${this.nameOf(steed)}</span> · <kbd>${k.jump}</kbd> hop off<br><span class="small">It flies where you steer. Clubs cannot reach you up here. Arrows can.</span>`;
+      } else if (pv && pv.mode === 'upgrade') {
         pick = `<kbd>${k.build}</kbd> Grow this ${DRAGONS[pv.type].name} · <b class="cost">${pv.cost}</b> beans`;
         if (pv.sidekick) pick += '<br><span class="small">It will leave its roost and follow you.</span>';
         else if (pv.tower.level === 1) pick += `<br><span class="small">You lead ${SIDEKICK.perPlayer} sidekicks already. This one stays put.</span>`;
       } else if (pv && pv.mode === 'max') {
         pick = `This ${DRAGONS[pv.type].name} is fully grown.`;
+      } else if (p.pick === 'ride') {
+        const sd = game.freeSuper(p);
+        const swap = game.buildList(p).length > 1 ? ` · <kbd>${k.swap}</kbd> swap` : '';
+        pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${SUPER_COLOR}">Ride ${sd ? this.nameOf(sd) : 'a super dragon'}</span> · free${swap}<br><span class="small">${SUPER.ride.blurb}</span>`;
       } else {
         const type = p.pick;
         const d = type === 'barricade' ? BARRICADE : type === 'super' ? SUPER : DRAGONS[type];
@@ -472,12 +492,14 @@ export class Hud {
         pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${buildColor(type)}">${buildName(type)}</span> · <b class="cost">${cost}</b> beans${swap} · <kbd>${k.jump}</kbd> jump<br><span class="small">${d.blurb}</span>`;
         // Three sidekicks can be something bigger. Say so until the player swaps to it.
         if (type !== 'super' && game.canMerge(p)) pick += `<br><span class="small merge">You lead three sidekicks. Press <kbd>${k.swap}</kbd> until you see ${SUPER.name}, to merge them.</span>`;
+        // And a super dragon with nobody on it can be ridden.
+        else if (game.canRide(p)) pick += `<br><span class="small merge">Press <kbd>${k.swap}</kbd> until you see Ride, to ride a super dragon.</span>`;
       }
       setHtml(v.pick, pick);
       v.pick.classList.toggle('poor', !!pv && pv.reason === 'beans');
 
       // This animal's power, and how long until it is back.
-      const P = POWERS[p.animal];
+      const P = steed ? SUPER.ride.blast : POWERS[p.animal]; // on a dragon, the power button is a triple blast
       const wait = Math.ceil(p.powerCd);
       // Under it, the special fluff this player's sidekicks give.
       const fluffs = game.sidekicks.filter((sk) => sk.owner === i).sort((a, b) => a.slot - b.slot)
@@ -502,7 +524,8 @@ export class Hud {
         const f = p.aimTarget;
         text = `${f.def.name} · ${Math.ceil((f.hp / f.maxHp) * 100)}%`;
       } else if (p.buildHeld && pv) {
-        if (pv.ok && pv.mode === 'merge') text = `Let go to merge your sidekicks for ${pv.cost} beans.`;
+        if (pv.ok && pv.mode === 'ride') text = 'Let go to whistle for your dragon.';
+        else if (pv.ok && pv.mode === 'merge') text = `Let go to merge your sidekicks for ${pv.cost} beans.`;
         else if (pv.ok) text = pv.sidekick ? `Let go to make it your sidekick for ${pv.cost} beans.` : pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : pv.type === 'barricade' ? `Let go to build it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
         else { text = FAIL_TEXT[pv.reason]; bad = true; }
       }

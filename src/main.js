@@ -481,6 +481,14 @@ function musicLevel(game) {
 // behind, which is always steady and keeps the animal on screen as a fixed point to look at.
 function playerCam(game, p, seat, t, dt) {
   const behind = seat.view === 'behind';
+  if (p.riding != null) {
+    // On a super dragon the camera is always steady, and looks down at the ground a long way below.
+    // From behind, it pulls back far enough to see the whole dragon.
+    seat.camY = p.y;
+    if (behind) return { x: p.x + Math.sin(p.yaw) * 9.5, y: p.y + 3.4, z: p.z + Math.cos(p.yaw) * 9.5, yaw: p.yaw, pitch: -0.33, roll: 0 };
+    // Through the rider's eyes, the camera sits high enough to see over the dragon's three heads.
+    return { x: p.x, y: p.y + PLAYER.eye + 2.7, z: p.z, yaw: p.yaw, pitch: -0.42, roll: 0 };
+  }
   const steady = app.steady || behind;
   // A steady camera rides only part of the way up a jump, and eases to its new height.
   const ground = game.groundAt(p);
@@ -569,7 +577,7 @@ function showOver(game) {
   const table = $('over-stats');
   table.textContent = '';
   const head = table.insertRow();
-  const heads = ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Super dragons', 'Friends helped'];
+  const heads = ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Super dragons', 'Dragon rides', 'Friends helped'];
   if (game.storm) heads.push('Fort smashed');
   for (const h of heads) {
     const th = document.createElement('th');
@@ -585,7 +593,7 @@ function showOver(game) {
     th.style.borderLeft = `0.6em solid ${app.players[i].color}`;
     th.style.paddingLeft = '0.4em';
     row.appendChild(th);
-    const cells = [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.supers, p.stats.helps];
+    const cells = [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.supers, p.stats.rides, p.stats.helps];
     if (game.storm) cells.push(Math.round(p.stats.smashed));
     for (const v of cells) row.insertCell().textContent = v;
   });

@@ -534,6 +534,22 @@ export class Renderer {
         case 'barricadeBuilt':
           this.burst(this.smoke, 14, e.x, 0.5, e.z, 3, { color: [0.85, 0.75, 0.6], life: 0.5, size: 0.5, grow: 2, a: 0.6, drag: 3 });
           break;
+        case 'whistle':
+          // A note or two, floating up.
+          for (let i = 0; i < 6; i++) this.sparks.add({ x: e.x + (Math.random() - 0.5) * 0.5, y: 1.4 + i * 0.25, z: e.z + (Math.random() - 0.5) * 0.5, vy: 2.2, life: 0.9, size: 0.14, r: 1, g: 0.9, b: 0.4, a: 1 });
+          break;
+        case 'mount':
+          this.burst(this.sparks, 40, e.x, e.y + 1, e.z, 6, { rainbow: true, life: 1, size: 0.22, a: 1, gravity: 4, up: 3 });
+          break;
+        case 'blast':
+          for (let i = 0; i < 40; i++) {
+            const a = (i / 40) * TAU, c = rainbowAt(i / 40);
+            this.sparks.add({ x: e.x, y: e.y, z: e.z, vx: Math.cos(a) * 14, vy: 0, vz: Math.sin(a) * 14, life: 0.6, size: 0.5, grow: 0.5, r: c[0], g: c[1], b: c[2], a: 0.7 });
+          }
+          break;
+        case 'hopOff':
+          this.burst(this.smoke, 8, e.x, e.y, e.z, 2, { color: [1, 1, 1], life: 0.5, size: 0.35, grow: 2, a: 0.6, drag: 3 });
+          break;
         case 'siteStart':
         case 'trapSet':
         case 'palisadeBuilt':
@@ -879,7 +895,9 @@ export class Renderer {
     game.players.forEach((p, i) => {
       const look = this.playerLooks[i];
       if (!look) return;
-      this.place(p.x, p.y, p.z, p.yaw);
+      // An animal on a super dragon bobs up and down with it.
+      const bob = p.riding != null ? Math.sin(t * 1.6 + p.riding) * 0.25 : 0;
+      this.place(p.x, p.y + bob, p.z, p.yaw);
       const blink = p.invuln > 0 && Math.sin(t * 30) > 0 ? 0.35 : 0;
       this.add(M.animals[look.key], { t, walk: p.walk, speed: p.speedNow, throwing: p.throwAnim, dizzy: p.dizzy > 0, air: p.vy !== 0 },
         { hide: i, flash: Math.max(p.hurtFlash * 0.5, blink) });
@@ -986,7 +1004,8 @@ export class Renderer {
       this.place(sd.x, sd.y + Math.sin(t * 1.6 + sd.id) * 0.25, sd.z, sd.yaw);
       this.add(M.supers[key], {
         t, size: SUPER.size * pop * (1 + (1 - pop) * 0.5), aim: Math.max(-0.7, Math.min(0.7, aim)),
-        fire: sd.heads.map((h) => h.fireAnim), bank: sd.dir * -0.22 * pop, phase: sd.id,
+        // On its circle it leans into the turn. With a rider, it leans the way the rider steers.
+        fire: sd.heads.map((h) => h.fireAnim), bank: sd.rider != null ? Math.max(-0.4, Math.min(0.4, game.players[sd.rider].turnVel * 0.14)) : sd.dir * -0.22 * pop, phase: sd.id,
       });
       this.shadow(sd.x, sd.z, 3.2, 0.3);
     }

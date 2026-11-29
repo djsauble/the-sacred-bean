@@ -260,9 +260,10 @@ export class Game {
         prevSwap: false, prevBuild: false, buildHeld: false, preview: null,
         powerCd: 0, prevPower: false, powerAnim: 0, thump: false,
         trapped: 0, // seconds a bear trap will hold on for
+        riding: null, // the number of the super dragon this player is on
         voteFire: false, voteTurn: 0,
         walk: 0, speedNow: 0,
-        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, supers: 0, smashed: 0, powers: 0 },
+        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, supers: 0, smashed: 0, powers: 0, rides: 0 },
       };
     });
 
@@ -361,7 +362,30 @@ export class Game {
     const list = DRAGON_ORDER.filter((t) => START_DRAGONS.includes(t) || this.has(t));
     if (this.has('barricade')) list.push('barricade');
     if (p && this.canMerge(p)) list.push('super');
+    if (p && this.canRide(p)) list.push('ride');
     return list;
+  }
+
+  // The super dragon that would come if this player whistled: the nearest one with nobody on
+  // it and nobody waiting for it. Null when there is none, or the player is riding already.
+  freeSuper(p) {
+    if (p.riding != null) return null;
+    let best = null, bd = Infinity;
+    for (const s of this.supers) {
+      if (s.rider != null || s.fetch != null) continue;
+      const d = Math.hypot(s.x - p.x, s.z - p.z);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  canRide(p) {
+    return !!this.freeSuper(p);
+  }
+
+  // The super dragon a player is on, if any.
+  mount(p) {
+    return p.riding == null ? null : this.supers.find((s) => s.id === p.riding) || null;
   }
 
   // True when this player leads a full set of sidekicks, and the team has room for a super dragon.
@@ -753,6 +777,7 @@ export class Game {
     p.powerAnim = Math.max(0, p.powerAnim - dt * 3);
 
     if (p.dizzy > 0) {
+      if (p.riding != null) this.hopOff(p, true); // nobody stays on a dragon with stars going round their head
       let helper = null;
       for (const q of this.players) {
         if (q === p || q.dizzy > 0) continue;
@@ -785,6 +810,7 @@ export class Game {
       p.trapped = 0;
       return;
     }
+    if (p.riding != null) { this.ride(p, inp, dt); return; }
     // A bear trap holds an animal where it is. It can still turn, throw, and use its power.
     const stuck = p.trapped > 0;
     if (stuck) {
@@ -852,6 +878,136 @@ export class Game {
     if (!inp.build && p.prevBuild) this.tryBuild(p);
     p.buildHeld = !!inp.build;
     p.prevBuild = !!inp.build;
+  }
+
+  // ------------------------------------------------------- riding a super dragon
+
+  // The player wants a ride. The nearest super dragon with nobody on it comes to fetch them.
+  whistle(p) {
+    const s = this.freeSuper(p);
+    if (!s) return null;
+    s.fetch = p.index;
+    this.emit('whistle', { player: p.index, x: p.x, z: p.z, dragon: s.id });
+    return s;
+  }
+
+  // True over the fort's yard while the gate still stands. Nobody is set down in there: there
+  // would be no way out.
+  overYard(x, z) {
+    const gate = this.gate;
+    return !!gate && gate.hp > 0 && Math.hypot(x - FORT.keep.x, z - FORT.keep.z) < FORT.fence.ring + 1;
+  }
+
+  // Off the dragon. `fell` is for a rider who has been knocked dizzy and has no say in it.
+  hopOff(p, fell = false) {
+    const s = this.mount(p);
+    if (!fell && this.overYard(p.x, p.z)) {
+      this.emit('rideFail', { player: p.index });
+      return false;
+    }
+    if (fell && this.overYard(p.x, p.z)) {
+      // The dragon drops them outside the gate, not in with the orcs.
+      const g = gateSpot();
+      p.x = g.x; p.z = g.z + FORT.gate.radius + 2;
+    }
+    p.riding = null;
+    p.vy = fell ? 0 : 3;
+    p.jumpBuf = 0;
+    if (s) {
+      s.rider = null;
+      s.angle = Math.atan2(s.x - this.home.x, s.z - this.home.z); // back to its circle, from where it is
+    }
+    this.emit('hopOff', { player: p.index, x: p.x, y: p.y, z: p.z, fell });
+    return true;
+  }
+
+  // A player on a super dragon. It flies where they steer, faster than they could walk, over
+  // everything. They can still turn and throw. Their power button is a triple blast.
+  ride(p, inp, dt) {
+    const s = this.mount(p);
+    if (!s) { p.riding = null; return; }
+    const R = SUPER.ride;
+    p.turnVel = approach(p.turnVel, clamp1(inp.turn) * PLAYER.turnSpeed, PLAYER.turnAccel * dt);
+    p.yaw = wrapAngle(p.yaw - p.turnVel * dt);
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+    let mv = clamp1(inp.move), st = clamp1(inp.strafe);
+    const len = Math.hypot(mv, st);
+    if (len > 1) { mv /= len; st /= len; }
+    const fs = mv > 0 ? R.speed : R.speed * 0.55;
+    const tx = fx * mv * fs + rx * st * R.speed * 0.55;
+    const tz = fz * mv * fs + rz * st * R.speed * 0.55;
+    const k = 1 - Math.exp(-3 * dt); // a big dragon takes a moment to get going, and to stop
+    p.vx += (tx - p.vx) * k;
+    p.vz += (tz - p.vz) * k;
+    p.kx = 0; p.kz = 0;
+    p.x += p.vx * dt;
+    p.z += p.vz * dt;
+    const out = Math.hypot(p.x, p.z), max = ARENA.radius - 1;
+    if (out > max) { p.x *= max / out; p.z *= max / out; }
+    s.x = p.x; s.z = p.z;
+    s.y += (SUPER.height - s.y) * (1 - Math.exp(-1.5 * dt));
+    s.yaw = turnToward(s.yaw, p.yaw, 6 * dt);
+    s.speedNow = Math.hypot(p.vx, p.vz);
+    p.y = s.y + R.seat;
+    p.vy = 0;
+    p.speedNow = 0;
+    p.trapped = 0;
+    if (p.sinceHurt > PLAYER.regenDelay) p.hp = Math.min(p.maxHp, p.hp + PLAYER.regen * dt);
+
+    const target = this.findAimTarget(p);
+    p.aimLock = !!target;
+    p.aimTarget = target;
+    if (inp.fire && p.fireCd <= 0) {
+      this.firePuff(p, target);
+      p.fireCd = PUFF.interval;
+    }
+    if (inp.power && !p.prevPower) {
+      if (p.powerCd <= 0) this.tripleBlast(p, s);
+      else this.emit('powerFail', { player: p.index });
+    }
+    p.prevPower = !!inp.power;
+    // There is nothing to build from up here. Jump to hop off.
+    if (!inp.build && p.prevBuild) this.emit('buildFail', { player: p.index, reason: 'riding' });
+    p.preview = null;
+    p.buildHeld = false;
+    p.prevBuild = !!inp.build;
+    p.prevSwap = !!inp.swap;
+    const hop = inp.jump && !p.prevJump;
+    p.prevJump = !!inp.jump;
+    if (hop) this.hopOff(p);
+  }
+
+  // The rider's power: every head fires at once, right now, at whatever it can reach.
+  tripleBlast(p, s) {
+    const B = SUPER.ride.blast;
+    p.powerCd = B.cooldown * (this.has('wind') ? TRICKS.wind.cooldown : 1);
+    p.powerAnim = 1;
+    p.stats.powers++;
+    let count = 0;
+    for (const h of s.heads) {
+      const def = DRAGONS[h.type];
+      if (def.hatches) { h.cd = 0; this.tendBrood(h, SUPER.level, s.y - 1); count++; continue; }
+      const best = this.headTarget(s, def, p);
+      if (!best) continue;
+      h.fireAnim = 1;
+      this.dragonFire(h.type, SUPER.level, s.x - Math.sin(s.yaw) * 2, s.z - Math.cos(s.yaw) * 2, s.y - 0.4, best, h);
+      count++;
+    }
+    s.fireAnim = 1;
+    this.emit('blast', { player: p.index, x: s.x, y: s.y, z: s.z, count });
+  }
+
+  // What one head of a super dragon should attack. With a rider, it is what the rider is
+  // aiming at, if that is in reach.
+  headTarget(s, def, rider = null) {
+    const L = SUPER.level;
+    const aim = rider && rider.aimTarget;
+    if (aim && aim.hp > 0) {
+      const d = Math.hypot(aim.x - s.x, aim.z - s.z);
+      if (d <= def.range[L] * this.fx.dragonRange * SUPER.reach + aim.def.radius && !(def.minRange && d < def.minRange)) return aim;
+    }
+    return this.dragonTarget(s.x, s.z, def, L, false, SUPER.reach);
   }
 
   // How high the ground is under a player: the top of a stump or stone, or 0.
@@ -1147,6 +1303,11 @@ export class Game {
     }
     const type = p.pick;
     if (type === 'barricade') return this.barricadePreview(p, x, z);
+    if (type === 'ride') {
+      // Whistling for a ride is free.
+      const ok = this.canRide(p);
+      return { mode: 'ride', tower: null, type, x: p.x, z: p.z, ok, reason: ok ? null : 'taken', cost: 0, range: 0 };
+    }
     if (type === 'super') {
       // Merging costs beans, and it costs three sidekicks.
       const reason = !this.canMerge(p) ? 'pets' : this.bank < SUPER.cost ? 'beans' : null;
@@ -1191,6 +1352,11 @@ export class Game {
     if (!pv) return;
     if (!pv.ok) {
       this.emit('buildFail', { player: p.index, reason: pv.reason });
+      return;
+    }
+    if (pv.mode === 'ride') {
+      this.whistle(p);
+      p.preview = this.buildPreview(p);
       return;
     }
     this.bank -= pv.cost;
@@ -1654,6 +1820,7 @@ export class Game {
     const y = pets.reduce((a, s) => a + s.y, 0) / pets.length;
     const sup = {
       id: this.nextId++, owner: p.index, x, z, y, yaw: p.yaw, aimYaw: p.yaw, age: 0, fireAnim: 0, speedNow: 0,
+      rider: null, fetch: null, // the player on its back, and the player it is on its way to pick up
       ring: SUPER.rings[n % SUPER.rings.length], dir: n % 2 ? -1 : 1, angle: Math.atan2(x - this.home.x, z - this.home.z),
       // A head keeps its sidekick's number, so a mother dragon's babies still know her.
       heads: pets.map((s, i) => ({
@@ -1672,25 +1839,55 @@ export class Game {
   updateSupers(dt) {
     const L = SUPER.level;
     const H = this.home;
+    const R = SUPER.ride;
     for (const s of this.supers) {
       s.age += dt;
       s.fireAnim = Math.max(0, s.fireAnim - dt * 3);
-      s.angle += (s.dir * SUPER.speed * dt) / s.ring;
-      const tx = H.x + Math.sin(s.angle) * s.ring, tz = H.z + Math.cos(s.angle) * s.ring;
-      const dx = tx - s.x, dz = tz - s.z;
-      const d = Math.hypot(dx, dz);
-      // It keeps up with its place on the circle, and hurries to it when it has just been made.
-      s.speedNow = Math.min(SUPER.speed * 2.5, Math.max(SUPER.speed, d * 2));
-      if (d > 1e-4) {
-        const step = Math.min(d, s.speedNow * dt);
-        s.x += (dx / d) * step;
-        s.z += (dz / d) * step;
+      const rider = s.rider != null ? this.players[s.rider] : null;
+      const caller = s.fetch != null ? this.players[s.fetch] : null;
+      if (rider) {
+        // It goes where its rider steers: see ride().
+      } else if (caller && caller.dizzy <= 0 && caller.riding == null) {
+        // Somebody whistled. Swoop down to them, and pick them up.
+        const dx = caller.x - s.x, dz = caller.z - s.z;
+        const d = Math.hypot(dx, dz);
+        s.speedNow = Math.min(R.fetchSpeed, d * 3 + 2);
+        if (d > 1e-4) {
+          const step = Math.min(d, s.speedNow * dt);
+          s.x += (dx / d) * step;
+          s.z += (dz / d) * step;
+          if (d > 0.5) s.yaw = turnToward(s.yaw, yawTo(dx, dz), 5 * dt);
+        }
+        const low = caller.y + R.swoop;
+        s.y += ((d < 9 ? low : SUPER.height) - s.y) * (1 - Math.exp(-3.5 * dt));
+        if (d < R.reach && s.y < low + 1.2) {
+          s.fetch = null;
+          s.rider = caller.index;
+          caller.riding = s.id;
+          caller.vy = 0; caller.vx = 0; caller.vz = 0; caller.trapped = 0;
+          caller.y = s.y + R.seat;
+          caller.stats.rides++;
+          this.emit('mount', { player: caller.index, x: s.x, y: s.y, z: s.z, dragon: s.id });
+        }
+      } else {
+        s.fetch = null;
+        s.angle += (s.dir * SUPER.speed * dt) / s.ring;
+        const tx = H.x + Math.sin(s.angle) * s.ring, tz = H.z + Math.cos(s.angle) * s.ring;
+        const dx = tx - s.x, dz = tz - s.z;
+        const d = Math.hypot(dx, dz);
+        // It keeps up with its place on the circle, and hurries to it when it has just been made.
+        s.speedNow = Math.min(SUPER.speed * 2.5, Math.max(SUPER.speed, d * 2));
+        if (d > 1e-4) {
+          const step = Math.min(d, s.speedNow * dt);
+          s.x += (dx / d) * step;
+          s.z += (dz / d) * step;
+        }
+        s.y += (SUPER.height - s.y) * (1 - Math.exp(-1.2 * dt));
+        // It faces the way it flies: along the circle, once it is on it.
+        const along = s.angle + (s.dir * Math.PI) / 2;
+        const want = d > 2 ? yawTo(dx, dz) : yawTo(Math.sin(along), Math.cos(along));
+        s.yaw = turnToward(s.yaw, want, 2.5 * dt);
       }
-      s.y += (SUPER.height - s.y) * (1 - Math.exp(-1.2 * dt));
-      // It faces the way it flies: along the circle, once it is on it.
-      const along = s.angle + (s.dir * Math.PI) / 2;
-      const want = d > 2 ? yawTo(dx, dz) : yawTo(Math.sin(along), Math.cos(along));
-      s.yaw = turnToward(s.yaw, want, 2.5 * dt);
       let look = null;
       for (const h of s.heads) {
         h.x = s.x; h.z = s.z;
@@ -1698,7 +1895,7 @@ export class Game {
         h.fireAnim = Math.max(0, h.fireAnim - dt * 3);
         const def = DRAGONS[h.type];
         if (def.hatches) { this.tendBrood(h, L, s.y - 1); continue; }
-        const best = this.dragonTarget(s.x, s.z, def, L, false, SUPER.reach);
+        const best = this.headTarget(s, def, rider);
         if (best && !look) look = best;
         if (!best || h.cd > 0) continue;
         h.cd = def.cooldown[L];
@@ -2783,7 +2980,7 @@ export class Game {
         // Laser fluff does not stop. It hits everything in its way, once each.
         f.seen = f.seen || new Set();
         for (const o of [...this.orcs, ...this.forts]) {
-          if (o.hp <= 0 || f.seen.has(o.id)) continue;
+          if (o.hp <= 0 || f.seen.has(o.id) || (o.fort && !o.open)) continue;
           if (near(o.x, o.z) > o.def.radius + PUFF.radius) continue;
           f.seen.add(o.id);
           this.hit(o, damage, f.owner);
@@ -2800,7 +2997,7 @@ export class Game {
           if (d < hd) { hd = d; hit = o; }
         }
         for (const o of this.forts) {
-          if (o.hp <= 0) continue;
+          if (o.hp <= 0 || !o.open) continue; // not the keep, while the gate stands: not even from a dragon's back
           if (near(o.x, o.z) > o.def.radius + PUFF.radius) continue;
           const d = Math.hypot(o.x - x0, o.z - z0);
           if (d < hd) { hd = d; hit = o; }

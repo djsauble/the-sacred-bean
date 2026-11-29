@@ -2444,3 +2444,163 @@ test('in a raid, one engineer mends each part of the fort, and the rest lay trap
   for (const t of game.traps) assert.ok(t.z > gate.z + 4 && t.z < gate.z + 14 && Math.abs(t.x - gate.x) <= 10, 'in front of the gate');
   assert.ok(!game.walls.some((w) => w.kind === 'palisade'), 'no log walls in a raid');
 });
+
+// A game with a super dragon in it, made from three sidekicks of the first player.
+const superGame = (opts = {}, kinds = ['ember', 'frost', 'boom']) => {
+  const game = calm(opts);
+  kinds.forEach((type, i) => pet(game, type, i));
+  const sup = game.mergePets(game.players[0]);
+  run(game, 6, [idle]); // up to where it flies
+  return { game, sup, p: game.players[0] };
+};
+// Swap to Ride, whistle, and wait to be picked up.
+const mountUp = (game, p) => {
+  p.pick = 'ride';
+  game.step(DT, [{ ...idle, build: true }]);
+  game.step(DT, [idle]);
+  for (let i = 0; i < 60 * 12 && p.riding == null; i++) game.step(DT, [idle]);
+};
+
+test('a super dragon can be whistled for and ridden: it swoops down, and goes where its rider steers', () => {
+  const { game, sup, p } = superGame();
+  const R = SUPER.ride;
+  assert.ok(game.buildList(p).includes('ride'), 'ride is one of the things to swap to');
+  assert.ok(!openGame({ players: [{}], seed: 1 }).buildList().includes('ride'));
+  p.pick = 'ride';
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.mode, 'ride');
+  assert.equal(p.preview.cost, 0);
+  const bank = game.bank;
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  assert.ok(types(game).includes('whistle'));
+  assert.equal(sup.fetch, 0);
+  assert.equal(game.bank, bank, 'a ride is free');
+  assert.ok(!game.buildList(p).includes('ride'), 'it is on its way already');
+  for (let i = 0; i < 60 * 12 && p.riding == null; i++) game.step(DT, [idle]);
+  assert.equal(p.riding, sup.id);
+  assert.equal(sup.rider, 0);
+  assert.ok(types(game).includes('mount'));
+  assert.equal(p.stats.rides, 1);
+  // Up it goes, with the rider on its back.
+  run(game, 4, [idle]);
+  assert.ok(Math.abs(sup.y - SUPER.height) < 0.5);
+  assert.ok(Math.abs(p.y - (sup.y + R.seat)) < 1e-6);
+  const at = { x: sup.x, z: sup.z };
+  run(game, 2, [idle]);
+  assert.ok(Math.hypot(sup.x - at.x, sup.z - at.z) < 0.5, 'it hovers when nobody steers');
+  // It flies the way the rider faces, faster than an animal can walk, over anything.
+  p.yaw = yawTo(0, -1);
+  game.obstacles.push({ kind: 'tree', r: 0.8, h: 99, x: p.x, z: p.z - 6, rot: 0, size: 1 });
+  const z0 = p.z;
+  run(game, 2, [{ ...idle, move: 1 }]);
+  assert.ok(z0 - p.z > PLAYER.speed * 2 * 0.8, 'faster than walking');
+  assert.equal(sup.x, p.x);
+  assert.equal(sup.z, p.z);
+  // And not out of the clearing.
+  run(game, 12, [{ ...idle, move: 1 }]);
+  assert.ok(Math.hypot(p.x, p.z) <= ARENA.radius);
+  // There is nothing to build from up there.
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, build: true }]);
+  game.step(DT, [idle]);
+  assert.ok(game.events.some((e) => e.type === 'buildFail' && e.reason === 'riding'));
+  assert.equal(game.towers.length, 0);
+});
+
+test('a rider is out of reach of clubs and stomps, hops off with a jump, and falls off when dizzy', () => {
+  const { game, sup, p } = superGame();
+  mountUp(game, p);
+  run(game, 3, [idle]);
+  const grunt = game.spawnOrc({ type: 'grunt', x: p.x, z: p.z + 0.5 });
+  grunt.stun = 0;
+  run(game, 2, [idle]);
+  assert.equal(p.hp, p.maxHp, 'a club cannot reach');
+  // An arrow can.
+  grunt.hp = 0;
+  const archer = game.spawnOrc({ type: 'archer', x: p.x - 8, z: p.z - 1 }); // not with the unicorn in the way
+  archer.hp = archer.maxHp = 1e6; // never mind the dragon's three heads
+  archer.stun = 0;
+  game.events.length = 0;
+  run(game, 6, [idle]);
+  assert.ok(p.hp < p.maxHp || types(game).includes('playerHurt'), 'but an arrow can');
+  archer.hp = 0;
+  game.step(DT, [idle]);
+  // Jump to hop off. The dragon goes back to its circle.
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, jump: true }]);
+  assert.equal(p.riding, null);
+  assert.equal(sup.rider, null);
+  assert.ok(types(game).includes('hopOff'));
+  run(game, 3, [idle]);
+  assert.equal(p.y, game.groundAt(p), 'back on the ground');
+  run(game, 12, [idle]);
+  assert.ok(Math.abs(Math.hypot(sup.x - game.home.x, sup.z - game.home.z) - sup.ring) < 1.5, 'and the dragon is back on its circle');
+  assert.ok(game.buildList(p).includes('ride'), 'ready for the next rider');
+
+  // Knocked dizzy on a dragon, a rider falls off.
+  mountUp(game, p);
+  assert.equal(p.riding, sup.id);
+  game.hurtPlayer(p, 1e9, { x: p.x + 1, z: p.z });
+  game.step(DT, [idle]);
+  assert.equal(p.riding, null);
+  assert.equal(sup.rider, null);
+});
+
+test('the rider throws fluff from up there, and the power button is a triple blast', () => {
+  const { game, sup, p } = superGame({}, ['ember', 'boom', 'cyborg']);
+  mountUp(game, p);
+  run(game, 3, [idle]);
+  p.yaw = yawTo(0, -1);
+  const grunt = orcAt(game, 'grunt', p.x, p.z - 9);
+  grunt.hp = grunt.maxHp = 1000;
+  for (const h of sup.heads) h.cd = 1e9; // the heads hold their fire, so the fluff can be seen to land
+  run(game, 1.5, [{ ...idle, fire: true }]);
+  assert.ok(grunt.hp < 1000, 'fluff dives down onto the orc');
+  // The blast: every head at once, though none of them was ready.
+  const before = grunt.hp;
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, power: true }]);
+  const blast = game.events.find((e) => e.type === 'blast');
+  assert.ok(blast && blast.count === 3);
+  assert.ok(types(game).includes('laser') && types(game).includes('emberShot') && types(game).includes('bombShot'));
+  run(game, 1.5, [idle]);
+  assert.ok(grunt.hp < before);
+  assert.ok(p.powerCd > 0 && p.powerCd <= SUPER.ride.blast.cooldown);
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, power: true }]);
+  assert.ok(types(game).includes('powerFail'));
+});
+
+test('one rider to a dragon, anybody can ride, and nobody is set down in the orcs\u2019 yard', () => {
+  const game = calm({ players: [{}, {}], mode: 'storm' });
+  ['ember', 'frost', 'boom'].forEach((type, i) => pet(game, type, i));
+  const sup = game.mergePets(game.players[0]);
+  run(game, 6, [idle, idle]);
+  const [a, b] = game.players;
+  // The second player whistles, though the first one made the dragon.
+  b.pick = 'ride';
+  game.step(DT, [idle, { ...idle, build: true }]);
+  game.step(DT, [idle, idle]);
+  assert.equal(sup.fetch, 1);
+  assert.ok(!game.buildList(a).includes('ride'), 'it is spoken for');
+  for (let i = 0; i < 60 * 12 && b.riding == null; i++) game.step(DT, [idle, idle]);
+  assert.equal(b.riding, sup.id);
+  // Over the yard, with the gate still up, there is no getting off.
+  run(game, 3, [idle, idle]);
+  b.x = FORT.keep.x + 7; b.z = FORT.keep.z + 3;
+  game.step(DT, [idle, idle]);
+  game.events.length = 0;
+  game.step(DT, [idle, { ...idle, jump: true }]);
+  assert.equal(b.riding, sup.id);
+  assert.ok(types(game).includes('rideFail'));
+  // Fluff from up there does nothing to the keep while the gate stands.
+  b.yaw = yawTo(FORT.keep.x - b.x, FORT.keep.z - b.z);
+  run(game, 2, [idle, { ...idle, fire: true }]);
+  assert.equal(game.keep.hp, game.keep.maxHp);
+  // A rider knocked dizzy over the yard is dropped outside the gate.
+  game.hurtPlayer(b, 1e9, { x: b.x + 1, z: b.z });
+  game.step(DT, [idle, idle]);
+  assert.equal(b.riding, null);
+  assert.ok(b.z > gateSpot().z, 'outside');
+});

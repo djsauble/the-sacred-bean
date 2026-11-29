@@ -109,6 +109,13 @@ Both choices are remembered for next time.
   - Cyborg Dragon, Laser Fluff: goes straight through a whole line of orcs.
   - Mother Dragon, Egg Fluff: hatches a baby dragon where it lands.
 - **Super dragons.** When you lead three sidekicks, press swap until you see Super Dragon, then build. For 50 beans the three merge into one huge dragon with three heads and a crown. It flies in circles over the whole clearing, and each head still makes its own attack, harder and from farther off than before. Every super dragon gets a name, and wears it on a tag over its head for as long as it flies. When it is too high up to see, the tag waits at the top of your view and points at it. The pause card lists the names too. Your sidekicks are gone, so your fluff goes back to plain until you grow more. The team can have two super dragons.
+- **Riding.** Once the team has a super dragon, anybody can ride it, whoever made it. Press swap until you see Ride, then build, and you whistle. The nearest super dragon with nobody on it swoops down and picks you up. It has a saddle. Nobody knows who fitted it.
+  - It flies where you steer, half again as fast as you can walk, over walls, stones, and orcs. Let go of the stick and it hovers.
+  - Its three heads keep fighting, and they go for whatever you aim at. You can still throw fluff, and it dives down onto the orcs.
+  - Your power button is a **Triple Blast** while you ride: all three heads fire at once, right away.
+  - Clubs, teeth, and the chief's stomp cannot reach you up there. Arrows can.
+  - Jump to hop off. Get knocked dizzy and you fall off. Either way the dragon goes back to its circle, ready for the next rider.
+  - In a raid you can fly it to the fort. It will not set you down in the orcs' yard while the gate stands, and your fluff does nothing to the keep until then.
 - **Walls.** Every clearing has a few long, low walls. Orcs cannot climb them. Most walk around the ends, which bends their path and bunches them up. Brutes smash through. You can jump over a wall, or stand on top of one, and your fluff flies over it. Look at where the walls are before you choose where to hatch a dragon.
 - **Barricades** are an upgrade. Once you have it, swap to the barricade and build one like a dragon, for 10 beans. It lies across the way you are facing. Orcs walk around it or stop to smash it. Spiked Barricades are tougher and prick any orc that hits them.
 - **Jumping** gets you over walls, arrows, warg bites, and anything low: stumps, stones, tombstones, and bones. You can stand on those too. A warg cannot bite you while you stand on a wall.

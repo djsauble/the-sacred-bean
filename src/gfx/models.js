@@ -738,6 +738,12 @@ export function buildSuper(gl, kinds) {
     }
     b.frame = null;
   });
+  // A saddle, with a pink blanket under it and a gold knob to hold on to. Nobody knows who fitted it.
+  b.bone = 0;
+  b.ball(0xff8fc8, [0, 2.58, 0.14], [0.4, 0.07, 0.36]);
+  b.ball(0x8a5a34, [0, 2.65, 0.14], [0.27, 0.09, 0.3]);
+  b.ball(0x6a4a2a, [0, 2.72, 0.38], [0.2, 0.12, 0.08]);
+  b.ball(0xffd24a, [0, 2.76, -0.12], 0.06, [0, 0, 0], 6, 4);
   dragonWings(b, SUPER_LOOK, 4, 5);
   return {
     mesh: b.build(gl),

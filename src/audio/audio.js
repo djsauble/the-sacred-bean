@@ -558,6 +558,8 @@ export class GameAudio {
       // In a fit of hiccups, each one comes out a little higher than the last.
       case 'hic2': this.tone({ type: 'triangle', from: 620, to: 1480, dur: 0.07, vol: 0.14 }); this.tone({ type: 'sine', from: 1750, to: 2200, dur: 0.05, vol: 0.08, delay: 0.1 }); break;
       case 'hic3': this.tone({ type: 'triangle', from: 740, to: 1760, dur: 0.08, vol: 0.15 }); this.tone({ type: 'sine', from: 2100, to: 2700, dur: 0.06, vol: 0.09, delay: 0.1 }); break;
+      case 'whistle': this.tone({ from: 1500, to: 2300, dur: 0.16, vol: 0.14 }); this.tone({ from: 2300, to: 1800, dur: 0.22, vol: 0.14, delay: 0.17 }); break;
+      case 'blast': this.tone({ type: 'sawtooth', from: 160, to: 60, dur: 0.6, vol: 0.4 }); this.hiss({ kind: 'lowpass', from: 2400, to: 200, dur: 0.6, vol: 0.35 }); this.notes([72, 79, 84], 'triangle', 0.14, 0.03, 0.2); break;
       case 'snap': this.tone({ type: 'square', from: 1500, to: 260, dur: 0.05, vol: 0.2 }); this.hiss({ kind: 'highpass', from: 4000, dur: 0.05, vol: 0.2 }); this.tone({ type: 'triangle', from: 300, to: 180, dur: 0.12, vol: 0.2, delay: 0.04 }); break;
       case 'fireFluff': this.hiss({ kind: 'lowpass', from: 2000, to: 500, dur: 0.18, vol: 0.16 }); break;
       case 'iceFluff': this.notes([96, 100, 103], 'sine', 0.08, 0.03, 0.08); break;
@@ -583,6 +585,7 @@ export class GameAudio {
       barricadeBuilt: 'build', wallHurt: 'fortHurt', wallDown: 'wallDown', march: 'drum', charge: 'warcry', powerFail: 'fail',
       shield: 'shield', shieldHit: 'shieldHit', shieldPop: 'pop', warCry: 'warcry', stompStart: 'windup', stomp: 'thump',
       hammer: 'hammer', fortStart: 'build', fortBuilt: 'fortBuilt', superDragon: 'super',
+      whistle: 'whistle', mount: 'sidekick', hopOff: 'jump', blast: 'blast', rideFail: 'fail',
       trap: 'snap', trapSprung: 'snap', trapOrc: 'snap', trapSet: 'tick', palisadeBuilt: 'fortBuilt', trapFree: 'swap',
     };
     const fluff = { ember: 'fireFluff', frost: 'iceFluff', boom: 'boomFluff', cyborg: 'laser', mother: 'hatch' };
