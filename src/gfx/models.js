@@ -1081,36 +1081,65 @@ function addSkull(b, x, y, z, size) {
   });
 }
 
-// The keep: a fat tower of logs on a stone foot, with the orcs' spare bean in a cage on top.
+// How high the orcs' spare bean sits in its cage on top of the keep.
+export const KEEP_BEAN_Y = 12.6;
+
+// The keep: a great fat tower of logs on a stone foot, with a second tower on top of it, a
+// turret at each corner, and the orcs' spare bean in a cage on the very top. The orcs have hung
+// their washing out between the front turrets.
 export function buildKeep(gl) {
   const b = new MeshBuilder();
-  b.tube(FORT_STONE, [0, 0, 0], 1.5, 3.3, 3.0, [0, 0, 0], 14);
-  b.tube(LOG, [0, 1.5, 0], 3.6, 2.9, 2.6, [0, 0, 0], 14);
-  b.tube(LOG2, [0, 2.7, 0], 0.3, 2.86, 2.84, [0, 0, 0], 14);
-  b.tube(LOG2, [0, 4.1, 0], 0.3, 2.74, 2.72, [0, 0, 0], 14);
-  b.tube(LOG2, [0, 5.0, 0], 0.55, 2.75, 3.3, [0, 0, 0], 14);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * TAU;
-    b.tube(i % 2 ? LOG : PLANK, [Math.sin(a) * 3.05, 5.4, Math.cos(a) * 3.05], 1.25, 0.27, 0, [0, 0, 0], 6);
+  const ROOF = 0x8a2a22;
+  b.tube(FORT_STONE, [0, 0, 0], 2.0, 4.75, 4.4, [0, 0, 0], 16);
+  b.tube(LOG, [0, 2.0, 0], 5.0, 4.2, 3.8, [0, 0, 0], 16);
+  b.tube(LOG2, [0, 3.6, 0], 0.35, 4.12, 4.1, [0, 0, 0], 16);
+  b.tube(LOG2, [0, 5.4, 0], 0.35, 3.98, 3.96, [0, 0, 0], 16);
+  b.tube(LOG2, [0, 7.0, 0], 0.7, 3.85, 4.6, [0, 0, 0], 16);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU;
+    b.tube(i % 2 ? LOG : PLANK, [Math.sin(a) * 4.3, 7.5, Math.cos(a) * 4.3], 1.4, 0.3, 0, [0, 0, 0], 6);
   }
-  b.box(0x2a1a14, [0, 1.3, -3.05], [1.7, 2.6, 0.4]);
-  b.box(LOG2, [0, 2.7, -3.1], [2.1, 0.3, 0.4]);
-  addSkull(b, 0, 3.6, -2.95, 1.1);
+  // The upper tower.
+  b.tube(LOG, [0, 7.6, 0], 2.8, 2.6, 2.3, [0, 0, 0], 12);
+  b.tube(LOG2, [0, 9.0, 0], 0.3, 2.5, 2.48, [0, 0, 0], 12);
+  b.tube(LOG2, [0, 10.3, 0], 0.5, 2.35, 2.9, [0, 0, 0], 12);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU;
+    b.tube(i % 2 ? LOG : PLANK, [Math.sin(a) * 2.7, 10.7, Math.cos(a) * 2.7], 1.0, 0.22, 0, [0, 0, 0], 6);
+  }
+  // The door, with a skull over it and a banner on each side.
+  b.box(0x2a1a14, [0, 1.8, -4.4], [2.4, 3.6, 0.5]);
+  b.box(LOG2, [0, 3.75, -4.45], [3.0, 0.4, 0.5]);
+  addSkull(b, 0, 5.1, -4.2, 1.5);
   both((s) => {
-    b.box(BANNER, [s * 1.75, 3.2, -2.45], [0.8, 1.9, 0.07], [0, -s * 0.55, 0]);
-    b.ball(0xffd24a, [s * 1.75, 3.5, -2.52], [0.16, 0.16, 0.05], [0, -s * 0.55, 0], 8, 4);
+    b.box(BANNER, [s * 2.35, 4.7, -3.5], [1.0, 2.6, 0.08], [0, -s * 0.55, 0]);
+    b.ball(0xffd24a, [s * 2.35, 5.2, -3.6], [0.2, 0.2, 0.06], [0, -s * 0.55, 0], 8, 4);
   });
-  // The cage, and the bean in it.
-  b.tube(LOG2, [0, 5.5, 0], 1.0, 0.7, 0.5, [0, 0, 0], 8);
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * TAU;
-    b.tube(IRON, [Math.sin(a) * 0.95, 6.4, Math.cos(a) * 0.95], 1.7, 0.05, 0.05, [0, 0, 0], 4);
+  // A turret at each corner, with a pointed roof and a lit window.
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const x = sx * 3.0, z = sz * 3.0;
+    b.tube(LOG2, [x, 0, z], 8.9, 0.85, 0.75, [0, 0, 0], 8);
+    b.tube(ROOF, [x, 8.9, z], 2.0, 1.15, 0, [0, 0, 0], 8);
+    b.ball(0xffd24a, [x, 10.95, z], 0.13, [0, 0, 0], 6, 4);
+    b.glow = 0.85;
+    b.ball(0xffc04a, [x + sx * 0.56, 6.7, z + sz * 0.56], [0.17, 0.26, 0.17], [0, 0, 0], 6, 4);
+    b.glow = 0;
   }
-  b.ball(IRON, [0, 8.15, 0], [1.05, 0.13, 1.05], [0, 0, 0], 10, 4);
-  b.ball(IRON, [0, 6.42, 0], [1.05, 0.1, 1.05], [0, 0, 0], 10, 4);
+  // The washing line: socks, a vest, and a very large pair of pants.
+  b.tube(0xe9e2cf, [-3.0, 9.35, -3.05], 6.0, 0.025, 0.025, [0, 0, -Math.PI / 2], 4);
+  [[-2.1, 0.26, 0.5, 0xff8fc8], [-1.6, 0.26, 0.5, 0xffe14d], [-0.6, 0.7, 0.62, 0x4db8ff], [0.6, 0.55, 0.7, 0xfaf9f6], [1.6, 0.26, 0.5, 0x4dd964], [2.1, 0.26, 0.5, 0xff8fc8]]
+    .forEach(([x, w, h, color]) => b.box(color, [x, 9.33 - h / 2, -3.05], [w, h, 0.05], [0, 0, x * 0.03]));
+  // The cage, and the bean in it.
+  b.tube(LOG2, [0, 10.9, 0], 0.6, 1.0, 0.8, [0, 0, 0], 8);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    b.tube(IRON, [Math.sin(a) * 1.2, 11.5, Math.cos(a) * 1.2], 2.15, 0.06, 0.06, [0, 0, 0], 4);
+  }
+  b.ball(IRON, [0, 13.7, 0], [1.32, 0.15, 1.32], [0, 0, 0], 10, 4);
+  b.ball(IRON, [0, 11.5, 0], [1.32, 0.12, 1.32], [0, 0, 0], 10, 4);
   b.glow = 0.9;
-  b.ball(0x9dff5a, [-0.2, 7.25, 0], [0.55, 0.47, 0.42], [0, 0, 0.5]);
-  b.ball(0x9dff5a, [0.2, 7.25, 0], [0.55, 0.47, 0.42], [0, 0, -0.5]);
+  b.ball(0x9dff5a, [-0.26, KEEP_BEAN_Y, 0], [0.68, 0.58, 0.52], [0, 0, 0.5]);
+  b.ball(0x9dff5a, [0.26, KEEP_BEAN_Y, 0], [0.68, 0.58, 0.52], [0, 0, -0.5]);
   b.glow = 0;
   return { mesh: b.build(gl), bones: 1 };
 }
@@ -1133,18 +1162,23 @@ export function buildWatchtower(gl) {
   return { mesh: b.build(gl), bones: 1 };
 }
 
-// The gate: two great posts, a beam across the top, and a pair of doors.
+// The gate: two great posts, a beam across the top, and a pair of doors tall enough for the
+// chief to walk through with his crown on. The sign over the doors shows a unicorn's horn with a
+// red line through it.
 export function buildGate(gl) {
   const b = new MeshBuilder();
   both((s) => {
-    b.tube(LOG, [s * 1.85, 0, 0], 4.6, 0.42, 0.36, [0, 0, 0], 9);
-    b.tube(LOG2, [s * 1.85, 4.6, 0], 0.7, 0.36, 0, [0, 0, 0], 9);
-    b.box(PLANK, [s * 0.8, 1.75, 0], [1.55, 3.5, 0.22]);
-    for (const y of [0.7, 2.6]) b.box(IRON, [s * 0.8, y, -0.03], [1.5, 0.2, 0.26]);
-    b.ball(IRON, [s * 0.2, 1.7, -0.16], 0.12, [0, 0, 0], 6, 4);
+    b.tube(LOG, [s * 2.6, 0, 0], 6.2, 0.55, 0.46, [0, 0, 0], 9);
+    b.tube(LOG2, [s * 2.6, 6.2, 0], 0.9, 0.46, 0, [0, 0, 0], 9);
+    b.box(PLANK, [s * 1.1, 2.4, 0], [2.15, 4.8, 0.28]);
+    for (const y of [0.9, 3.5]) b.box(IRON, [s * 1.1, y, -0.04], [2.1, 0.26, 0.34]);
+    b.ball(IRON, [s * 0.3, 2.3, -0.2], 0.16, [0, 0, 0], 6, 4);
   });
-  b.box(LOG2, [0, 3.85, 0], [4.3, 0.5, 0.55]);
-  addSkull(b, 0, 4.5, -0.2, 0.8);
+  b.box(LOG2, [0, 5.25, 0], [6.0, 0.65, 0.7]);
+  addSkull(b, 0, 6.3, -0.25, 1.05);
+  b.box(PLANK, [0, 4.25, -0.34], [1.5, 1.25, 0.1]);
+  b.tube(WHITE, [0, 3.85, -0.44], 0.8, 0.17, 0, [0, 0, 0], 6);
+  b.box(0xd6402f, [0, 4.25, -0.47], [1.45, 0.16, 0.05], [0, 0, 0.7]);
   return { mesh: b.build(gl), bones: 1 };
 }
 

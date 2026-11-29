@@ -388,8 +388,8 @@ function briefCam(game, t) {
   // Both cameras look down past their subject, which lifts it clear of the card.
   if (!game.storm) return orbitCam(t * 3, 8.5, 3.2, game.home.x, game.home.z, -1.5);
   const a = Math.sin(t * 0.25) * 0.7;
-  const x = Math.sin(a) * 24, z = Math.cos(a) * 24;
-  return { x: FORT.keep.x + x, y: 7, z: FORT.keep.z + z, yaw: yawTo(-x, -z), pitch: -0.3, roll: 0 };
+  const x = Math.sin(a) * 34, z = Math.cos(a) * 34;
+  return { x: FORT.keep.x + x, y: 9, z: FORT.keep.z + z, yaw: yawTo(-x, -z), pitch: -0.2, roll: 0 };
 }
 
 // ------------------------------------------------------------------- play

@@ -486,24 +486,28 @@ export const MODES = {
   storm: { name: 'Storm the Fortress', goal: 'Knock down the orc keep. Keep the unicorn safe while you do.' },
 };
 
-// Storm the Fortress. The orcs have a fort at the north edge of the clearing: a keep behind a
-// tall fence of logs, a gate, and watchtowers. War parties come out of the gate and go for the
-// unicorn until the keep falls.
+// Storm the Fortress. The orcs have a fort at the north end of the clearing, and it takes up a
+// good part of it: a great keep in a wide yard, a tall fence of logs around the yard, a gate,
+// watchtowers out in front, and two more inside to guard the keep. War parties come out of the
+// gate and go for the unicorn until the keep falls.
 export const FORT = {
-  keep: { name: 'Keep', x: 0, z: -28.5, radius: 3.2, hp: 450, scale: 3.2, score: 1000, beans: 0 },
-  gate: { name: 'Gate', radius: 1.9, hp: 200, scale: 1.7, score: 300, beans: 20 },
+  keep: { name: 'Keep', x: 0, z: -25.5, radius: 4.6, hp: 450, scale: 4.8, score: 1000, beans: 0 },
+  gate: { name: 'Gate', radius: 2.7, hp: 200, scale: 2.4, score: 300, beans: 20 },
   watch: {
     name: 'Watchtower', radius: 1.25, hp: 60, scale: 2.4, score: 150, beans: 12,
-    spots: [[-8, -16.5], [8, -16.5], [-17.5, -21], [17.5, -21]],
+    spots: [[-10, -8.5], [10, -8.5], [-20, -15], [20, -15]], // out in front of the fence
+    // Two more stand in the yard, either side of the way to the keep. Nothing can reach them
+    // until the gate is down, and they shoot at nobody outside.
+    yard: [[-7.5, -21], [7.5, -21]],
     range: 15, // the archer on top shoots at players this close
     every: 2.8,
     height: 4.1,
   },
   // The fence of logs stands this far from the middle of the keep. It runs from one side of the
   // gate, around the front, and off into the trees. `from` and `to` are angles.
-  fence: { ring: 8.6, from: 0.22, to: 2.62, steps: 6, radius: 0.6, height: 99 },
+  fence: { ring: 13.5, from: 0.2, to: 2.62, steps: 9, radius: 0.6, height: 99 },
   // In a raid the unicorn stands well back from the fort, on the far side of the clearing's middle.
-  home: { x: 0, z: 12 },
+  home: { x: 0, z: 15 },
   keepOut: 15, // nothing else stands this close to the gate
   firstParty: 6, // seconds after the horn
   partyEvery: 36,

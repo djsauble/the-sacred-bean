@@ -114,11 +114,11 @@ Both choices are remembered for next time.
 
 ### Storm the Fortress
 
-- **Upgrades** come from the fort. Every watchtower you knock down, and the gate, lets the team pick one.
+- **Upgrades** come from the fort. Every watchtower you knock down, and the gate, lets the team pick one. That is seven in all.
 - **The unicorn stands back.** In this game it is not in the middle. It stands well back on the side away from the fort, so the orcs have a long march and you have a long walk. A dragon or two out in front, where the war parties form up, is worth having.
-- **The fort** stands at the far end of the clearing. It shows as red squares on your radar. The keep has a green bean glowing in a cage on top. Around it is a fence of logs that nothing gets over or through.
-- **Watchtowers** stand in front. The archer on each one shoots at any player who comes close. Sidestep the arrows, or knock the tower down.
-- **The gate** is the only way in. Throw fluff at it until it falls. Then you can reach the keep.
+- **The fort** fills the far end of the clearing. It shows as red squares on your radar. The keep is the biggest thing there is: a tower on a tower, with a turret at each corner, the orcs' washing on a line, and a green bean glowing in a cage on top. Around it is a wide yard, and around the yard a tall fence of logs that nothing gets over or through.
+- **Watchtowers.** Four stand out in front. The archer on each one shoots at any player who comes close. Sidestep the arrows, or knock the tower down. Two more stand inside the yard, either side of the way to the keep. Nothing can touch those until the gate is down, and they shoot at nobody outside.
+- **The gate** is the only way in. It has a sign over it with a unicorn's horn crossed out. Throw fluff at it until it falls. Then you can walk into the yard, and reach the keep and the two towers that guard it.
 - **The keep** is what you came for. When it is half knocked down, the chief storms out. Knock it down all the way and you win.
 - **Engineers** look after the fort. One will mend a watchtower or the gate that has been hit. One will put a fallen watchtower back up, where it stood. A tower can be put back up only once, it is flimsier the second time, and knocking it down again wins no second upgrade.
 - **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, so do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.

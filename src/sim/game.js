@@ -106,6 +106,7 @@ function makeWalls(rng, storm, home) {
     };
     if (Math.max(Math.hypot(w.ax, w.az), Math.hypot(w.bx, w.bz)) > ARENA.radius - 5) continue;
     if (storm && wallDist(w, gate.x, gate.z) < FORT.keepOut) continue;
+    if (storm && wallDist(w, FORT.keep.x, FORT.keep.z) < FORT.fence.ring + 3) continue; // not in the yard, or through the fence
     if (storm && FORT.watch.spots.some(([x, z]) => wallDist(w, x, z) < 6)) continue;
     if (wallDist(w, home.x, home.z) < 9) continue; // room around the unicorn
     if (list.some((o) => segSeg(w.ax, w.az, w.bx, w.bz, o.ax, o.az, o.bx, o.bz) < WALL.apart)) continue;
@@ -139,7 +140,7 @@ function makeFort(game, kind, x, z, hpScale) {
   return {
     id: game.nextId++, fort: true, kind, x, z, vx: 0, vz: 0, hp, maxHp: hp, flash: 0,
     def: { name: spec.name, radius: spec.radius, scale: spec.scale, score: spec.score, beans: spec.beans, hit: 2 },
-    open: kind !== 'keep', // the keep cannot be reached until the gate is down
+    open: kind !== 'keep', // the keep, and the towers in the yard, cannot be reached until the gate is down
     yaw: yawTo(-x, -z), cd: (spec.every || 0) * game.rng.range(0.4, 1), draw: 0, aimAnim: 0,
   };
 }
@@ -148,8 +149,15 @@ function makeFort(game, kind, x, z, hpScale) {
 function makeForts(game, hpScale) {
   const make = (kind, x, z) => makeFort(game, kind, x, z, hpScale);
   const gate = gateSpot();
+  const inYard = ([x, z]) => {
+    const f = make('watch', x, z);
+    f.yard = true;
+    f.open = false;
+    return f;
+  };
   return [
     ...FORT.watch.spots.map(([x, z]) => make('watch', x, z)),
+    ...FORT.watch.yard.map(inYard),
     make('gate', gate.x, gate.z),
     make('keep', FORT.keep.x, FORT.keep.z),
   ];
@@ -168,6 +176,7 @@ function makeObstacles(rng, kinds, walls, storm, home) {
     if (list.some((o) => Math.hypot(o.x - x, o.z - z) < 7)) continue;
     if (walls.some((w) => wallDist(w, x, z) < WALL.clear + k.r)) continue;
     if (storm && Math.hypot(x - gate.x, z - gate.z) < FORT.keepOut) continue;
+    if (storm && Math.hypot(x - FORT.keep.x, z - FORT.keep.z) < FORT.fence.ring + 2 + k.r) continue;
     if (storm && FORT.watch.spots.some(([wx, wz]) => Math.hypot(x - wx, z - wz) < 6)) continue;
     if (Math.hypot(x - home.x, z - home.z) < 10) continue;
     list.push({ kind: k.kind, r: k.r, h: k.h, x, z, rot: rng.range(0, TAU), size: rng.range(0.9, 1.2) });
@@ -487,8 +496,8 @@ export class Game {
           t: this.waveClock + group.at + i * every,
           type: group.type,
           gate: 0,
-          x: gate.x + this.rng.range(-1.3, 1.3),
-          z: gate.z + 2.6 + this.rng.range(0, 1.6),
+          x: gate.x + this.rng.range(-1.6, 1.6),
+          z: gate.z + FORT.gate.radius + 0.7 + this.rng.range(0, 1.6),
         });
       }
     }
@@ -2200,9 +2209,10 @@ export class Game {
   // What an engineer should work on: a tower or gate that needs mending, a fallen tower of the
   // fort, or a spot for a new tower. Null when there is nothing to do.
   engineerJob(o) {
-    const mendable = (f) => (f.kind === 'watch' || f.kind === 'gate') && f.hp > 0 && f.hp < f.maxHp;
+    // The towers in the yard are left as they are. Nobody can get a ladder in there.
+    const mendable = (f) => (f.kind === 'watch' || f.kind === 'gate') && !f.yard && f.hp > 0 && f.hp < f.maxHp;
     // A tower of the fort can be put back up once. After that the orcs are out of logs.
-    const fallen = (f) => f.kind === 'watch' && f.hp <= 0 && !f.built && !f.rebuilt;
+    const fallen = (f) => f.kind === 'watch' && !f.yard && f.hp <= 0 && !f.built && !f.rebuilt;
     const j = o.job;
     if (j && (j.fort ? mendable(j) || fallen(j) : true)) return j;
     o.job = null;
@@ -2485,7 +2495,7 @@ export class Game {
     if (f.kind !== 'keep' && !f.built && !f.rebuilt) this.pendingChoice++;
     if (f.built) this.forts = this.forts.filter((o) => o !== f);
     if (f.kind === 'gate') {
-      this.keep.open = true; // the way to the keep is clear
+      for (const o of this.forts) o.open = true; // the way to the keep, and to the towers in the yard, is clear
     } else if (f.kind === 'keep') {
       this.score += Math.round(this.unicorn.hp) * 10 + this.bank * 2;
       this.phase = 'won';
@@ -2499,7 +2509,7 @@ export class Game {
     const u = this.unicorn;
     for (const f of this.forts) {
       f.flash = Math.max(0, f.flash - dt);
-      if (f.kind !== 'watch' || f.hp <= 0 || f.rising) continue;
+      if (f.kind !== 'watch' || f.hp <= 0 || f.rising || !f.open) continue; // behind a shut gate, there is nobody to shoot at
       f.cd -= dt;
       f.aimAnim = Math.max(0, f.aimAnim - dt * 2.5);
       let prey = null, pd = FORT.watch.range;

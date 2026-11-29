@@ -28,7 +28,7 @@ function buildSpots(home) {
 }
 // In a raid the unicorn is a long way from the fort. After the first few dragons at home, the
 // builder puts a pair out in front, where they can reach the war parties as they form up.
-const FORWARD = [{ x: -5.5, z: -6.5 }, { x: 5.5, z: -6.5 }, { x: 0, z: -2 }];
+const FORWARD = [{ x: -5.5, z: 1 }, { x: 5.5, z: 1 }, { x: 0, z: 5 }];
 const stormSpots = buildSpots(FORT.home);
 const SPOTS = { guard: buildSpots({ x: 0, z: 0 }), storm: [...stormSpots.slice(0, 3), ...FORWARD, ...stormSpots.slice(3)] };
 
@@ -66,13 +66,13 @@ function nextBuild(game) {
   return null;
 }
 
-// What a bot should knock down next: the nearest watchtower, then the gate, then the keep.
-// A tower the engineers have put back up is left alone once the gate is down.
+// What a bot should knock down next: the nearest watchtower, then the gate, then the towers in
+// the yard, then the keep. A tower the engineers have put back up is left alone once the gate is down.
 function siegeTarget(game, p) {
   const gateDown = game.gate && game.gate.hp <= 0;
   let best = null, bd = Infinity;
   for (const f of game.forts) {
-    if (f.hp <= 0 || f.kind !== 'watch' || (f.rebuilt && gateDown)) continue;
+    if (f.hp <= 0 || f.kind !== 'watch' || !f.open || (f.rebuilt && gateDown)) continue;
     const d = Math.hypot(f.x - p.x, f.z - p.z);
     if (d < bd) { bd = d; best = f; }
   }
@@ -240,9 +240,10 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     if (close) { foe = close; fd = 0; }
     const target = pressed || close ? null : siegeTarget(game, p);
     if (target) {
-      // Shoot the keep from just outside the gate, where there is a clear line to it.
+      // Shoot the keep, and the towers in the yard, from the gap where the gate was. From there
+      // there is a clear line to all of them.
       const gate = gateSpot();
-      const from = target.kind === 'keep' ? { x: gate.x, z: gate.z + 4.5 } : null;
+      const from = target.kind === 'keep' || target.yard ? { x: gate.x, z: gate.z + 1.8 } : null;
       if (from && Math.hypot(from.x - p.x, from.z - p.z) > 1.2) {
         goTo(from.x, from.z, 0.6);
         return finish();

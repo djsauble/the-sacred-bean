@@ -777,9 +777,18 @@ const stormGame = (opts = {}) => {
 test('storming the fortress: there is a keep, a gate, watchtowers, and a fence, and no waves', () => {
   const game = new Game({ players: [{}, {}], seed: 4, mode: 'storm' });
   assert.equal(game.mode, 'storm');
-  assert.equal(game.forts.filter((f) => f.kind === 'watch').length, FORT.watch.spots.length);
+  assert.equal(game.forts.filter((f) => f.kind === 'watch').length, FORT.watch.spots.length + FORT.watch.yard.length);
   assert.ok(game.keep && game.gate);
   assert.equal(game.keep.open, false, 'the keep cannot be reached at first');
+  // It is a big fort: the yard is wide enough to walk around in, and the keep is the biggest thing in the clearing.
+  assert.ok(FORT.fence.ring - FORT.keep.radius > 7 && FORT.keep.radius > 4 && FORT.gate.radius > 2.5);
+  const yard = game.forts.filter((f) => f.yard);
+  assert.equal(yard.length, 2);
+  for (const f of yard) {
+    assert.equal(f.open, false, 'the towers in the yard are out of reach too');
+    assert.ok(Math.hypot(f.x - game.keep.x, f.z - game.keep.z) < FORT.fence.ring - 3, 'inside the fence');
+  }
+  for (const w of game.walls) if (w.kind === 'wall') assert.ok(wallDist(w, game.keep.x, game.keep.z) > FORT.fence.ring, 'no stone wall crosses the fence');
   assert.ok(game.walls.some((w) => w.kind === 'fence' && w.h > 3));
   for (const f of game.forts) assert.ok(Math.hypot(f.x, f.z) < ARENA.radius, 'the whole fort is in the clearing');
   for (const o of game.obstacles) for (const f of game.forts) assert.ok(Math.hypot(o.x - f.x, o.z - f.z) > o.r + f.def.radius);
@@ -876,8 +885,16 @@ test('the gate falls, the keep opens, the chief comes out, and knocking down the
   p.invuln = 1e9;
   const keep = game.keep, gate = game.gate;
   assert.equal(game.dragonTarget(gate.x, gate.z + 6, DRAGONS.ember, 0), gate, 'with no orcs about, a dragon turns on the fort');
+  // The towers in the yard hold their fire while the gate is shut, and nothing can aim at them.
+  const guard = game.forts.find((f) => f.yard);
+  p.x = gate.x; p.z = gate.z + 6; p.yaw = yawTo(guard.x - p.x, guard.z - p.z);
+  game.events.length = 0;
+  run(game, 6, [idle]);
+  assert.notEqual(p.aimTarget, guard);
+  assert.equal(guard.draw, 0);
   game.damageFort(gate, gate.maxHp, 0);
   assert.equal(keep.open, true);
+  assert.equal(guard.open, true, 'and the towers in the yard with it');
   game.step(DT, [idle]);
   assert.ok(game.choice, 'the gate is worth an upgrade too');
   game.resolveChoice();
@@ -1641,7 +1658,7 @@ test('bots vote, and a whole game of ten waves can be won with what they pick', 
   for (const p of game.players) assert.ok(p.stats.powers > 0, `the ${p.animal} used its power`);
   const storm = runBots(new Game({ players: [{}, {}], difficulty: 'easy', seed: 11, mode: 'storm' }));
   assert.equal(storm.phase, 'won');
-  assert.ok(storm.upgrades.length >= 1 && storm.upgrades.length <= FORT.watch.spots.length + 1, 'one upgrade for each part of the fort they knocked down');
+  assert.ok(storm.upgrades.length >= 1 && storm.upgrades.length <= FORT.watch.spots.length + FORT.watch.yard.length + 1, 'one upgrade for each part of the fort they knocked down');
 });
 
 // ------------------------------------------------------------ the newest rules
@@ -1678,7 +1695,7 @@ test('in a raid the unicorn stands well back from the fort, and the game is play
   assert.deepEqual(game.home, FORT.home);
   assert.equal(u.x, FORT.home.x);
   assert.equal(u.z, FORT.home.z);
-  assert.ok(Math.hypot(u.x - gate.x, u.z - gate.z) > 28, 'a long march from the gate');
+  assert.ok(Math.hypot(u.x - gate.x, u.z - gate.z) > 25, 'a long march from the gate');
   assert.ok(Math.hypot(u.x, u.z) + 13 < ARENA.radius, 'with room to fight behind it');
   for (const p of game.players) assert.ok(Math.hypot(p.x - u.x, p.z - u.z) < 8, 'the animals start beside it');
   for (const o of game.obstacles) assert.ok(Math.hypot(o.x - u.x, o.z - u.z) >= 10, 'nothing solid on top of it');
@@ -2068,7 +2085,7 @@ test('in a raid an engineer mends the fort, and puts a fallen watchtower back up
   assert.equal(watch.rising, false);
   assert.equal(watch.hp, watch.maxHp, 'the tower stands again');
   assert.ok(watch.maxHp < full, 'though it is flimsier than it was');
-  assert.equal(game.forts.filter((f) => f.kind === 'watch').length, FORT.watch.spots.length, 'in the same place, not a new one');
+  assert.equal(game.forts.filter((f) => f.kind === 'watch').length, FORT.watch.spots.length + FORT.watch.yard.length, 'in the same place, not a new one');
 
   // Mending: a scratched tower gets its health back.
   game.damageFort(watch, watch.maxHp * 0.5, 0);

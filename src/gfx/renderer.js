@@ -11,7 +11,7 @@ import {
   buildFireball, buildBomb, buildArrow, buildYarn, buildBareTree, buildPine, buildTomb, buildRock, buildStump,
   buildMushroom, buildTuft, buildPumpkin, buildSpire, buildBones, buildSnowman, buildCrystal,
   buildKeep, buildWatchtower, buildGate, buildRubble, buildWall, buildWallEnd, buildFence, buildBarricade,
-  RAINBOW, DRAGON_COLORS,
+  RAINBOW, DRAGON_COLORS, KEEP_BEAN_Y,
 } from './models.js';
 import { PLACE_LOOKS, DAWN } from './places.js';
 import { Particles } from './particles.js';
@@ -297,8 +297,8 @@ export class Renderer {
     const lists = new Map(this.wallMeshes.map((mesh) => [mesh, []]));
     const decals = [];
     const m = new Float32Array(16);
-    const put = (mesh, x, z, rot, sx, tint) => {
-      ident(m); translate(m, 0, x, 0, z); rotY(m, 0, rot); scale(m, 0, sx, 1, 1);
+    const put = (mesh, x, z, rot, sx, tint, sy = 1) => {
+      ident(m); translate(m, 0, x, 0, z); rotY(m, 0, rot); scale(m, 0, sx, sy, 1);
       lists.get(mesh).push(...m, ...tint);
     };
     for (const w of game.walls) {
@@ -315,7 +315,7 @@ export class Renderer {
         const f = (i + 0.5) / n;
         const x = w.ax + ux * len * f, z = w.az + uz * len * f;
         const mesh = fence ? E.fence : wood ? (w.spiked ? E.spiked : E.barricade) : E.wall[(i + Math.floor(w.seed)) % 2];
-        put(mesh, x, z, turn, len / n, tint);
+        put(mesh, x, z, turn, len / n, tint, fence ? 1.35 : 1); // the fort's fence is taller than it used to be
         decals.push(x, z, fence ? 1.3 : wood ? 0.95 : 1.15, 0, 0.02, 0.02, 0.06, 0.38);
       }
       if (!fence && !wood) {
@@ -679,7 +679,7 @@ export class Renderer {
             this.burst(this.smoke, 12, e.x, 0.6 + (i / 5) * tall, e.z, 3 + r, { color: [0.6, 0.5, 0.4], life: 1.3, size: 0.9 * r, grow: 2.2, a: 0.7, drag: 2, up: 1 });
           }
           this.burst(this.sparks, 40, e.x, 1.5, e.z, 8, { color: [1, 0.8, 0.4], life: 0.9, size: 0.18, a: 1, gravity: 9, up: 6 });
-          if (e.kind === 'keep') this.burst(this.sparks, 60, e.x, 7, e.z, 9, { color: [0.6, 1, 0.35], life: 1.6, size: 0.3, a: 1, gravity: 4, up: 4 });
+          if (e.kind === 'keep') this.burst(this.sparks, 60, e.x, KEEP_BEAN_Y, e.z, 9, { color: [0.6, 1, 0.35], life: 1.6, size: 0.3, a: 1, gravity: 4, up: 4 });
           break;
         }
         case 'lastStand':
@@ -1024,7 +1024,7 @@ export class Renderer {
     }
     // The orcs' spare bean glows on top of the keep, where everyone can see what they came for.
     const keep = game.keep;
-    if (keep && keep.hp > 0) this.sparks.sprite(keep.x, 7.25, keep.z, 2.6 + Math.sin(t * 2.5) * 0.3, 0.5, 1, 0.3, 0.3);
+    if (keep && keep.hp > 0) this.sparks.sprite(keep.x, KEEP_BEAN_Y, keep.z, 3.4 + Math.sin(t * 2.5) * 0.4, 0.5, 1, 0.3, 0.3);
     // Laser beams: a bright core in a red glow, fading fast.
     for (const b of this.beams) {
       const k = 1 - b.t / 0.22;
