@@ -220,6 +220,7 @@ export const FACTS = [
   'Dragon fact: a super dragon has three heads, and they do not always agree about lunch.',
   'Dragon fact: baby dragons nip ankles because that is as high as they can reach.',
   'Dragon fact: a Cyborg Dragon is half machine. Nobody knows which half is in charge.',
+  'Dragon fact: the Ember Dragon used to be red. It was mistaken for an orc once, and went yellow with rage.',
   'Warg fact: a warg will chase anything fluffy. It is nothing personal.',
   'Bean fact: only the unicorn knows what a sacred bean tastes like, and it is not telling.',
   'Unicorn fact: it would do it again.',

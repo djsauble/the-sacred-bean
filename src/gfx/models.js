@@ -522,14 +522,15 @@ export function buildUnicorn(gl) {
 
 // ------------------------------------------------------------- dragon towers
 
+// No dragon is red. Red is the orcs' color, on the radar and off it.
 const DRAGON_LOOKS = {
-  ember: { body: 0xff6a3d, belly: 0xffd98a, wing: 0xd9412a, mane: 0xffe9b0 },
+  ember: { body: 0xffdc3c, belly: 0xfff6cf, wing: 0xff9d2e, mane: 0xffffff }, // the yellow of a candle flame
   frost: { body: 0x62c8ff, belly: 0xe9fbff, wing: 0x3a8fe0, mane: 0xffffff },
   boom: { body: 0xa070ff, belly: 0xffd3f4, wing: 0x7040d0, mane: 0xffe6fb },
   cyborg: { body: 0x35c9a8, belly: 0xd5fff2, wing: 0x56627a, mane: 0xf2fffb, cyborg: true },
   mother: { body: 0xf2b632, belly: 0xfff3c9, wing: 0xe07f2a, mane: 0xffffff, mother: true },
 };
-export const DRAGON_COLORS = { ember: 0xff6a3d, frost: 0x62c8ff, boom: 0xa070ff, cyborg: 0x2ee6c0, mother: 0xf2b632 };
+export const DRAGON_COLORS = { ember: 0xffdc3c, frost: 0x62c8ff, boom: 0xa070ff, cyborg: 0x2ee6c0, mother: 0xf2b632 };
 const BABY_LOOK = { body: 0xffd766, belly: 0xfff8dc, wing: 0xf09a3e, mane: 0xffffff };
 const EGG = 0xfff3dc;
 const STEEL = 0x6b7686, IRON = 0x2a3038, NEON = 0x2ee6c0, LASER = 0xff3b5c;
