@@ -89,6 +89,8 @@ export class Input {
       back: now.back && !before.back,
       left: now.turn < -0.5 && !(before.turn < -0.5),
       right: now.turn > 0.5 && !(before.turn > 0.5),
+      up: now.move > 0.5 && !(before.move > 0.5), // for the menus
+      down: now.move < -0.5 && !(before.move < -0.5),
     };
     this.prev.set(id, now);
     return { now, edge };

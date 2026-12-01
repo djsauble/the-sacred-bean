@@ -42,6 +42,10 @@ const app = {
   steady: false, // no camera bob, shake, or sway
   views: {}, // each device's last choice of view: 'eyes' or 'behind'
   countdown: 0,
+  screen: 'players', // the title page's screens: 'players', then 'level'
+  row: 1, // which row of choices on the level screen the players' buttons are on: place, part, or orcs
+  help: false, // the controls and settings are showing
+  chosen: false, // somebody has picked a place or a part by hand, so the story does not pick for them
   game: null,
   players: [], // seats in play: { device, animal, color, view, bot }
   paused: false,
@@ -142,7 +146,7 @@ function buildLobby() {
     b.type = 'button';
     b.textContent = MODES[key].name;
     b.dataset.key = key;
-    b.addEventListener('click', () => { setQuest(key); b.blur(); });
+    b.addEventListener('click', () => { app.chosen = true; setQuest(key); b.blur(); });
     quests.appendChild(b);
   }
   const places = $('place');
@@ -150,7 +154,7 @@ function buildLobby() {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.key = key;
-    b.addEventListener('click', () => { setPlace(key); b.blur(); });
+    b.addEventListener('click', () => { app.chosen = true; setPlace(key); b.blur(); });
     places.appendChild(b);
   }
   setPlace(app.place, false);
@@ -159,10 +163,64 @@ function buildLobby() {
   $('opt-steady').addEventListener('change', (e) => { app.steady = e.target.checked; savePrefs(); e.target.blur(); });
   $('opt-music').addEventListener('change', (e) => { audio.setMusic(e.target.checked); e.target.blur(); });
   $('opt-sfx').addEventListener('change', (e) => { audio.setSfx(e.target.checked); e.target.blur(); });
-  // Drop focus here too, or Space would fold the controls away as well as throwing fluff.
-  $('help').addEventListener('toggle', () => document.activeElement && document.activeElement.blur());
+  $('help-toggle').addEventListener('click', (e) => { toggleHelp(); e.target.blur(); });
+  $('btn-back').addEventListener('click', (e) => { backToPlayers(); e.target.blur(); });
+  $('btn-start').addEventListener('click', (e) => { if (app.countdown <= 0) app.countdown = 3; e.target.blur(); });
   showBest();
   drawSeats();
+  showScreen();
+}
+
+// Which of the title page's screens is showing.
+function showScreen() {
+  $('screen-players').hidden = app.help || app.screen !== 'players';
+  $('screen-level').hidden = app.help || app.screen !== 'level';
+  $('screen-help').hidden = !app.help;
+  for (const li of $('steps').children) {
+    if (!app.help && li.dataset.screen === app.screen) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  }
+  $('help-toggle').textContent = app.help ? 'Back to the game' : 'Controls and settings';
+  $('help-toggle').setAttribute('aria-pressed', String(app.help));
+  $('help-hint').hidden = app.help;
+  [...document.querySelectorAll('#screen-level .pick-row')].forEach((row, i) => row.classList.toggle('on', i === app.row));
+}
+
+function toggleHelp() {
+  app.help = !app.help;
+  app.countdown = 0;
+  showScreen();
+}
+
+function backToPlayers() {
+  app.screen = 'players';
+  app.countdown = 0;
+  for (const s of app.seats) if (s) s.ready = false;
+  drawSeats();
+  showScreen();
+}
+
+// Everybody is ready. On to the screen where the team picks its level. Unless somebody has
+// picked by hand already, the story picks: the first part that has not been won yet.
+function toLevelScreen() {
+  app.screen = 'level';
+  app.row = 1;
+  app.countdown = 0;
+  if (!app.chosen && !params.has('place') && !params.has('mode')) {
+    const done = loadStory();
+    const next = CHAPTERS.find((c) => !done[`${c.place}:${c.mode}`]);
+    if (next) { setPlace(next.place); setQuest(next.mode); }
+  }
+  drawTale();
+  showScreen();
+}
+
+// The players' buttons change one of the rows on the level screen: the place, the part, or the orcs.
+function changeRow(row, step) {
+  const turn = (list, now) => list[(list.indexOf(now) + step + list.length) % list.length];
+  app.chosen = true;
+  if (row === 0) setPlace(turn(PLACE_ORDER, app.place));
+  else if (row === 1) setQuest(turn(MODE_ORDER, app.quest));
+  else setDifficulty(turn(Object.keys(DIFFICULTY), app.difficulty));
 }
 
 function setDifficulty(key) {
@@ -194,7 +252,19 @@ function setQuest(key, restart = true) {
 // The goal, the story for the place and game that are picked, and which parts have been won.
 function drawTale() {
   const done = loadStory();
-  for (const b of $('mode').children) b.setAttribute('aria-pressed', String(b.dataset.key === app.quest));
+  // The parts of this place's story, in order. The first one not yet won is marked as next.
+  const nextHere = MODE_ORDER.find((m) => !done[`${app.place}:${m}`]);
+  [...$('mode').children].forEach((b, i) => {
+    const key = b.dataset.key;
+    b.setAttribute('aria-pressed', String(key === app.quest));
+    b.textContent = `${i + 1}. ${MODES[key].name}${done[`${app.place}:${key}`] ? ' ★' : ''}`;
+    if (key === nextHere) {
+      const tag = document.createElement('span');
+      tag.className = 'next';
+      tag.textContent = 'next';
+      b.appendChild(tag);
+    }
+  });
   for (const b of $('place').children) {
     const key = b.dataset.key;
     b.setAttribute('aria-pressed', String(key === app.place));
@@ -208,7 +278,7 @@ function drawTale() {
   }
   const tale = STORY[app.place][app.quest];
   $('goal').textContent = MODES[app.quest].goal;
-  $('tale-title').textContent = `${PART_NAMES[MODE_ORDER.indexOf(app.quest)]}: ${tale.title}${done[`${app.place}:${app.quest}`] ? ' ★' : ''}`;
+  $('tale-title').textContent = `${PLACES[app.place].name}, ${PART_NAMES[MODE_ORDER.indexOf(app.quest)].toLowerCase()} of three: ${tale.title}${done[`${app.place}:${app.quest}`] ? ' ★' : ''}`;
   $('tale-text').textContent = tale.intro[0];
   drawEffects($('place-effects'), app.place);
   $('tune').textContent = `The music here is called “${THEMES[app.place].name}”.`;
@@ -287,7 +357,11 @@ function enterLobby() {
   app.game = null;
   app.paused = false;
   app.countdown = 0;
-  for (const s of app.seats) if (s) s.ready = false;
+  // Back from a game, the team is still sitting down, so it goes straight to picking a level.
+  const seated = app.seats.some(Boolean);
+  for (const s of app.seats) if (s) s.ready = seated;
+  app.screen = seated ? 'level' : 'players';
+  app.help = false;
   $('lobby').hidden = false;
   $('hud').hidden = true;
   $('pause').hidden = true;
@@ -299,68 +373,95 @@ function enterLobby() {
   showBest();
   drawTale();
   drawSeats();
+  showScreen();
   startDemo();
 }
 
 function updateLobby(dt) {
   let changed = false;
-  for (const device of input.devices()) {
-    const { edge } = input.poll(device);
-    const index = app.seats.findIndex((s) => s && s.device === device);
-    const seat = index >= 0 ? app.seats[index] : null;
-    if (!seat) {
-      if (edge.fire) {
-        const free = app.seats.findIndex((s) => !s);
-        if (free >= 0) {
-          app.seats[free] = { device, animal: ANIMALS[free], view: app.views[device] || 'eyes', ready: false };
-          audio.resume();
-          audio.play('join');
-          changed = true;
-        }
-      }
-      continue;
-    }
-    if (edge.fire && !seat.ready) { seat.ready = true; audio.play('ready'); changed = true; }
-    else if ((edge.build || edge.back) && seat.ready) { seat.ready = false; changed = true; }
-    else if (edge.build || edge.back) { app.seats[index] = null; changed = true; }
-    else if (!seat.ready && (edge.left || edge.right)) {
-      const n = ANIMALS.length;
-      seat.animal = ANIMALS[(ANIMALS.indexOf(seat.animal) + (edge.right ? 1 : n - 1)) % n];
-      audio.play('swap');
-      changed = true;
-    } else if (!seat.ready && edge.jump) {
-      seat.view = seat.view === 'eyes' ? 'behind' : 'eyes';
-      app.views[device] = seat.view;
-      savePrefs();
-      audio.play('swap');
-      changed = true;
-    } else if (!seat.ready && edge.swap) {
-      setPlace(PLACE_ORDER[(PLACE_ORDER.indexOf(app.place) + 1) % PLACE_ORDER.length]);
-      audio.play('swap');
-    }
-  }
-  if (input.keyPressed('Digit1')) setDifficulty('easy');
-  if (input.keyPressed('Digit2')) setDifficulty('normal');
-  if (input.keyPressed('Digit3')) setDifficulty('hard');
+  let helpPressed = input.keyPressed('KeyH');
+  const polls = input.devices().map((device) => ({ device, edge: input.poll(device).edge }));
+  for (const { edge } of polls) if (edge.pause) helpPressed = true;
+  if (helpPressed) toggleHelp();
+  else if (app.help && polls.some(({ edge }) => edge.back || edge.build)) toggleHelp();
 
-  const joined = app.seats.filter(Boolean);
-  const allReady = joined.length > 0 && joined.every((s) => s.ready);
-  const status = $('lobby-status');
-  if (allReady) {
-    if (app.countdown <= 0) app.countdown = 3;
-    const before = Math.ceil(app.countdown);
-    app.countdown -= dt;
-    if (Math.ceil(app.countdown) !== before) audio.play('tick');
-    status.textContent = `Off to the ${PLACES[app.place].name} in ${Math.max(1, Math.ceil(app.countdown))}…`;
-    if (app.countdown <= 0) {
-      startGame(app.seats.map((s, i) => s && { device: s.device, animal: s.animal, view: s.view, color: PLAYER_COLORS[i] }).filter(Boolean));
-      return;
+  if (app.help) {
+    // The controls are showing. Nothing else happens until they are put away.
+  } else if (app.screen === 'players') {
+    for (const { device, edge } of polls) {
+      const index = app.seats.findIndex((s) => s && s.device === device);
+      const seat = index >= 0 ? app.seats[index] : null;
+      if (!seat) {
+        if (edge.fire) {
+          const free = app.seats.findIndex((s) => !s);
+          if (free >= 0) {
+            app.seats[free] = { device, animal: ANIMALS[free], view: app.views[device] || 'eyes', ready: false };
+            audio.resume();
+            audio.play('join');
+            changed = true;
+          }
+        }
+        continue;
+      }
+      if (edge.fire && !seat.ready) { seat.ready = true; audio.play('ready'); changed = true; }
+      else if ((edge.build || edge.back) && seat.ready) { seat.ready = false; changed = true; }
+      else if (edge.build || edge.back) { app.seats[index] = null; changed = true; }
+      else if (!seat.ready && (edge.left || edge.right)) {
+        const n = ANIMALS.length;
+        seat.animal = ANIMALS[(ANIMALS.indexOf(seat.animal) + (edge.right ? 1 : n - 1)) % n];
+        audio.play('swap');
+        changed = true;
+      } else if (!seat.ready && edge.jump) {
+        seat.view = seat.view === 'eyes' ? 'behind' : 'eyes';
+        app.views[device] = seat.view;
+        savePrefs();
+        audio.play('swap');
+        changed = true;
+      }
     }
-  } else {
-    app.countdown = 0;
-    status.textContent = joined.length
-      ? 'Press throw again when you are ready.'
+    const joined = app.seats.filter(Boolean);
+    $('lobby-status').textContent = joined.length
+      ? 'Press throw again when you are ready. When everybody is, you pick where to go.'
       : 'Press Space, Enter, or A on a gamepad to join. Up to four can play.';
+    if (joined.length > 0 && joined.every((s) => s.ready)) { toLevelScreen(); changed = true; }
+  } else {
+    // Picking a level. Anybody who has joined can change it, start the game, or go back.
+    for (const { device, edge } of polls) {
+      if (!app.seats.some((s) => s && s.device === device)) continue;
+      if (edge.back || edge.build) {
+        if (app.countdown > 0) app.countdown = 0; else backToPlayers();
+        changed = true;
+      } else if (edge.fire) {
+        if (app.countdown <= 0) { app.countdown = 3; audio.play('ready'); }
+      } else if (app.countdown > 0) {
+        // Too late to change anything now.
+      } else if (edge.up || edge.down) {
+        app.row = (app.row + (edge.down ? 1 : 2)) % 3;
+        audio.play('swap');
+        showScreen();
+      } else if (edge.left || edge.right) {
+        changeRow(app.row, edge.right ? 1 : -1);
+        audio.play('swap');
+      }
+    }
+    if (input.keyPressed('Digit1')) setDifficulty('easy');
+    if (input.keyPressed('Digit2')) setDifficulty('normal');
+    if (input.keyPressed('Digit3')) setDifficulty('hard');
+    const status = $('level-status');
+    if (app.screen !== 'level') {
+      // Somebody went back.
+    } else if (app.countdown > 0) {
+      const before = Math.ceil(app.countdown);
+      app.countdown -= dt;
+      if (Math.ceil(app.countdown) !== before) audio.play('tick');
+      status.textContent = `Off to the ${PLACES[app.place].name} in ${Math.max(1, Math.ceil(app.countdown))}…`;
+      if (app.countdown <= 0) {
+        startGame(app.seats.map((s, i) => s && { device: s.device, animal: s.animal, view: s.view, color: PLAYER_COLORS[i] }).filter(Boolean));
+        return;
+      }
+    } else {
+      status.textContent = 'Walk forward or back to pick a row, and turn to change it. Throw to start. Build to go back.';
+    }
   }
   if (changed) drawSeats();
 
@@ -437,6 +538,22 @@ const GOALS = {
   storm: 'Your job: get inside the keep, where the green bean glows. Knock down the gate, break down the keep\u2019s door, and walk in. Orcs will march out of the gate to get the unicorn, so somebody has to guard it. If the unicorn runs out of health, you lose.',
 };
 
+// The parts of a place's story, in a row, with the one being played marked. It goes on the
+// story card before a game and on the card after it, so that it is always plain where the
+// team is in the story and what comes next.
+function drawPath(box, place, here) {
+  const done = loadStory();
+  box.textContent = '';
+  MODE_ORDER.forEach((mode, i) => {
+    const li = document.createElement('li');
+    const won = !!done[`${place}:${mode}`];
+    li.className = mode === here ? 'here' : won ? 'done' : '';
+    li.textContent = `${i + 1}. ${MODES[mode].name}${won ? ' \u2605' : ''}`;
+    if (mode === here) li.setAttribute('aria-current', 'step');
+    box.appendChild(li);
+  });
+}
+
 // The story card: what has happened, what to do about it, and which buttons do what.
 function showBrief() {
   const tale = STORY[app.place][app.quest];
@@ -444,6 +561,7 @@ function showBrief() {
   app.briefTime = 0;
   $('hud').hidden = true;
   $('brief-part').textContent = `${PLACES[app.place].name}. ${PART_NAMES[MODE_ORDER.indexOf(app.quest)]} of ${['none', 'one', 'two', 'three'][MODE_ORDER.length]}.`;
+  drawPath($('brief-path'), app.place, app.quest);
   $('brief-title').textContent = tale.title;
   $('brief-text').textContent = tale.intro.join(' ');
   $('brief-goal').textContent = GOALS[app.quest];
@@ -582,7 +700,11 @@ function updatePlaying(dt) {
   if (game.over) {
     app.overTimer += dt;
     if (app.overTimer > 2.4 && $('over').hidden) showOver(game);
-    if (app.overTimer > 3.4 && firePressed) enterLobby();
+    if (app.overTimer > 3.4 && quitPressed) enterLobby();
+    else if (app.overTimer > 3.4 && firePressed) {
+      // On with the story: the next part after a win, and the same part again after a loss.
+      if (app.after === 'camp') enterLobby(); else startGame(app.players);
+    }
   }
 }
 
@@ -597,7 +719,9 @@ function showOver(game) {
   // Winning a part of the story marks it, and lines up the next part.
   const next = won ? nextChapter(game.place, game.mode) : null;
   if (won) saveChapter(game.place, game.mode);
+  drawPath($('over-path'), game.place, game.mode);
   if (next) { app.place = next.place; app.quest = next.mode; savePrefs(); }
+  app.after = next ? 'next' : won ? 'camp' : 'again';
   const table = $('over-stats');
   table.textContent = '';
   const head = table.insertRow();
@@ -621,10 +745,11 @@ function showOver(game) {
     if (game.storm) cells.push(Math.round(p.stats.smashed));
     for (const v of cells) row.insertCell().textContent = v;
   });
+  const where = next ? `${next.place === game.place ? '' : `the ${PLACES[next.place].name}, `}part ${['one', 'two', 'three'][MODE_ORDER.indexOf(next.mode)]} of three, ${MODES[next.mode].name}` : '';
   $('over-prompt').textContent = next
-    ? `Press your throw button to go back to camp. Next in the story: ${STORY[next.place][next.mode].title}, in the ${PLACES[next.place].name}.`
-    : won && !next ? 'That is the whole story. Press your throw button to go back to camp.'
-      : 'Press your throw button to go back to camp.';
+    ? `Next in the story: ${where}. Press your throw button to go on. Press Backspace or B to go back to camp.`
+    : won ? 'That is the whole story. Press your throw button to go back to camp.'
+      : 'Press your throw button to try again. Press Backspace or B to go back to camp.';
   $('over').hidden = false;
 }
 

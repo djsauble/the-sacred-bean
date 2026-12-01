@@ -32,7 +32,15 @@ Each player joins with their own throw button. Up to four can play: two share th
 | Swap what you build | R   | /           | Y            |
 | Use your power | X        | N           | LB           |
 
-Esc pauses, and the pause card lists the upgrades you have, with an orc fact to read while you rest. On the title screen, turn left or right to pick your animal, and press 1, 2, or 3 to set how angry the orcs are. Each seat shows what its animal can do. The controls and the options are folded away under "Controls and options".
+Esc pauses, and the pause card lists the upgrades you have, with an orc fact to read while you rest.
+
+### Getting started
+
+The title page comes in screens, one at a time, so that there is never much to read.
+
+1. **Who is playing.** Press your throw button to join. Turn left or right to pick your animal, and press jump (LT on a gamepad) to switch between looking through your animal's eyes and following it from behind. Each seat shows what its animal can do. Press throw again when you are ready. Build, or B, takes you back a step.
+2. **Where to.** When everybody is ready, the team picks its level: the place, the part of the story, and how angry the orcs are. Walk forward or back to pick a row, and turn to change it. Anybody can. The story picks for you to begin with: the first part you have not won yet, marked "next". Throw starts the game, after a count of three. Build goes back. The keys 1, 2, and 3 set the orcs too, and everything can be clicked.
+3. **Controls and settings.** Press H, or Start on a gamepad, at any time on the title page. It shows the buttons, and the settings for the camera, the music, and the sound. Press it again to go back to where you were.
 
 ### The animals
 
@@ -45,11 +53,11 @@ Every animal has a power, on its own button, and one thing it is always good at.
 | Bear Cub | Big Swipe | A mighty swipe that sends the orcs in front flying.                      | Has half again as much health, and bear traps do not catch it. |
 | Fox Kit  | Decoy     | Leaves a fake fox behind. Orcs close by go for it and not the unicorn.   | Sniffs out beans from twice as far. |
 
-Before the game starts you also choose:
+On the second screen you choose:
 
-- **Which game.** Guard the Unicorn, or Storm the Fortress.
-- **Where to play.** Haunted Forest, Barren Wasteland, Frozen Tundra, or Smoking Volcano. Click one, or press your swap button to step through them. The game behind the title moves there, so you can look before you pick. Every place helps you in one way and hinders you in another, and the title screen says how.
-- **Your view.** Press your jump button (LT on a gamepad) to switch between looking through your animal's eyes and following it from behind. Each player chooses their own.
+- **The place.** Haunted Forest, Barren Wasteland, Frozen Tundra, or Smoking Volcano. The game behind the title moves there, so you can look before you pick. Every place helps you in one way and hinders you in another, and the screen says how.
+- **The part.** Guard the Unicorn, Storm the Fortress, or Inside the Keep. They are the three parts of each place's story, in that order.
+- **The orcs.** Gentle, Normal, or Grim.
 
 ### The places
 
@@ -66,13 +74,15 @@ Every place has its own music, too. The Haunted Forest keeps the tune the game h
 
 Every place has its own tale, in three parts. In part one you guard the unicorn. In part two you storm that place's fortress. In part three you go inside its keep. A card before each game tells the story so far, says what your job is, and lists everyone's buttons. Press throw to begin.
 
-Win a part and it earns a star on the title screen, and the next part is picked for you. Nothing is locked, so you can play the parts in any order. The ending card says something different each time.
+The story goes in a line. Each place has three parts, and after the third comes the next place. The card before a game shows the three parts of the place you are in, with the one you are about to play picked out, so you always know where you are. The card after a game shows them again, and says what comes next.
+
+Win a part, and pressing throw on the ending card takes you straight on to the next one, with the same team. Lose, and throw lets you try again. Backspace, or B on a gamepad, goes back to camp from either. Winning a part earns a star, which shows on the title page. Nothing is locked, so you can still jump into any part of any place.
 
 ### If first-person games make you queasy
 
 Two settings help, and they work together:
 
-- **Steady camera**, a checkbox on the title screen. It removes the head bob, the shake when you are hurt, and the sway when you are dizzy. A jump lifts the camera only a little.
+- **Steady camera**, a checkbox on the controls and settings screen. It removes the head bob, the shake when you are hurt, and the sway when you are dizzy. A jump lifts the camera only a little.
 - **The view from behind.** It is always steady, and your animal stays on screen as a fixed point to look at.
 
 Both choices are remembered for next time.

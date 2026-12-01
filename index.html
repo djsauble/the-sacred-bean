@@ -16,27 +16,42 @@
     <div class="sheet">
       <header>
         <h1>The Sacred Bean</h1>
-        <p id="goal" class="lede"></p>
+        <ol id="steps" class="steps" aria-label="Getting ready">
+          <li data-screen="players">1. Who is playing</li>
+          <li data-screen="level">2. Where to</li>
+        </ol>
       </header>
 
-      <ol id="seats" class="seats" aria-label="Who is playing"></ol>
-      <p id="lobby-status" class="status" role="status"></p>
-
-      <div class="picks">
-        <div class="pick-row"><span class="pick-name" id="mode-name">Game</span><div id="mode" class="choices" role="group" aria-labelledby="mode-name"></div></div>
-        <div class="pick-row"><span class="pick-name" id="place-name">Place</span><div id="place" class="choices" role="group" aria-labelledby="place-name"></div></div>
-        <div class="pick-row"><span class="pick-name" id="difficulty-name">Orcs</span><div id="difficulty" class="choices" role="group" aria-labelledby="difficulty-name"></div></div>
-      </div>
-
-      <section class="tale" aria-live="polite">
-        <h2 id="tale-title"></h2>
-        <p id="tale-text"></p>
-        <p id="place-effects" class="effects small"></p>
-        <p id="tune" class="small"></p>
+      <section id="screen-players" aria-labelledby="players-title">
+        <h2 id="players-title">Who is playing?</h2>
+        <ol id="seats" class="seats" aria-label="Who is playing"></ol>
+        <p id="lobby-status" class="status" role="status"></p>
       </section>
 
-      <details id="help">
-        <summary>Controls and options</summary>
+      <section id="screen-level" aria-labelledby="level-title" hidden>
+        <h2 id="level-title">Where to?</h2>
+        <div class="picks">
+          <div class="pick-row"><span class="pick-name" id="place-name">Place</span><div id="place" class="choices" role="group" aria-labelledby="place-name"></div></div>
+          <div class="pick-row"><span class="pick-name" id="mode-name">Part</span><div id="mode" class="choices" role="group" aria-labelledby="mode-name"></div></div>
+          <div class="pick-row"><span class="pick-name" id="difficulty-name">Orcs</span><div id="difficulty" class="choices" role="group" aria-labelledby="difficulty-name"></div></div>
+        </div>
+        <section class="tale" aria-live="polite">
+          <h2 id="tale-title"></h2>
+          <p id="goal"></p>
+          <p id="tale-text"></p>
+          <p id="place-effects" class="effects small"></p>
+          <p id="tune" class="small"></p>
+          <p id="best" class="small"></p>
+        </section>
+        <p id="level-status" class="status" role="status"></p>
+        <p class="nav">
+          <button type="button" id="btn-back">Back</button>
+          <button type="button" id="btn-start">Start</button>
+        </p>
+      </section>
+
+      <section id="screen-help" aria-labelledby="help-title" hidden>
+        <h2 id="help-title">Controls and settings</h2>
         <table class="keys">
           <thead>
             <tr><th scope="col"></th><th scope="col">Left keys</th><th scope="col">Right keys</th><th scope="col">Gamepad</th></tr>
@@ -57,14 +72,19 @@
           <label><input type="checkbox" id="opt-music" checked> Techno</label>
           <label><input type="checkbox" id="opt-sfx" checked> Sound effects</label>
         </p>
-        <p id="best" class="small"></p>
-      </details>
+      </section>
+
+      <p class="foot">
+        <button type="button" id="help-toggle" aria-pressed="false">Controls and settings</button>
+        <span class="small" id="help-hint">Press <kbd>H</kbd> or <kbd>Start</kbd> to see them at any time.</span>
+      </p>
     </div>
   </main>
 
   <div id="brief" class="overlay low" hidden>
     <div class="card">
       <p id="brief-part" class="small"></p>
+      <ol id="brief-path" class="path" aria-label="The story so far"></ol>
       <h2 id="brief-title"></h2>
       <p id="brief-text"></p>
       <p id="brief-goal" class="goal"></p>
@@ -88,6 +108,7 @@
 
   <div id="over" class="overlay" hidden>
     <div class="card">
+      <ol id="over-path" class="path" aria-label="The story so far"></ol>
       <h2 id="over-title"></h2>
       <p id="over-text" class="lede"></p>
       <p id="over-score"></p>

@@ -94,9 +94,27 @@ kbd {
 
 .status { font-weight: 700; min-height: 1.5em; margin: 0.4rem 0; }
 
-.picks { display: grid; gap: 0.35rem; }
+/* The title page comes in screens: who is playing, where to, and the controls. One shows at a time. */
+.steps { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; gap: 0.5rem; }
+.steps li { border: 2px solid var(--paper); padding: 0.05rem 0.6rem; font-weight: 700; opacity: 0.55; }
+.steps li[aria-current="step"] { opacity: 1; background: var(--lime); color: var(--ink); border-color: var(--lime); }
+.sheet section > h2 { font-size: 1.5rem; margin-bottom: 0.5rem; }
+.sheet .foot { margin: 0.8rem 0 0; display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+.sheet .nav { margin: 0.3rem 0 0; display: flex; gap: 0.6rem; }
+/* The row of choices that the players' buttons are on. */
+.pick-row.on { outline: 3px solid var(--lime); outline-offset: 3px; }
+.pick-row.on .pick-name::before { content: "\25B8 "; color: var(--lime); }
+.picks button[aria-pressed="true"] .next { background: var(--ink); color: var(--lime); }
+.picks button .next { margin-left: 0.4em; padding: 0 0.3em; background: var(--lime); color: var(--ink); font-size: 0.8em; font-weight: 700; }
+/* The parts of a place's story, in order, on the card before a game and on the card after it. */
+.path { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; font-size: 0.9rem; }
+.path li { border: 2px solid var(--paper); padding: 0.05rem 0.5rem; opacity: 0.6; }
+.path li.done { opacity: 0.9; }
+.path li.here { opacity: 1; background: var(--lime); color: var(--ink); border-color: var(--lime); font-weight: 700; }
+
+.picks { display: grid; gap: 0.6rem; }
 .pick-row { display: flex; align-items: center; gap: 0.6rem; }
-.pick-name { flex: 0 0 3.2rem; font-weight: 700; }
+.pick-name { flex: 0 0 4.2rem; font-weight: 700; }
 .picks button { font-size: 0.9rem; padding: 0.15rem 0.45rem; }
 .pips { margin-left: 0.35em; font-size: 0.85em; }
 
