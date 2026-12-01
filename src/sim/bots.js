@@ -14,6 +14,10 @@ const WISHES = [
   'sticky', 'bouncy', 'brave', 'whisperer', 'flock', 'hiccups', 'piggy', 'wind', 'encore', 'barricade', 'spikes',
 ];
 
+// A bot that is not the builder starts to build too when the team has this many beans saved
+// for each bot that is building ahead of it.
+const HELP_BUILD = 70;
+
 // Where the builder puts dragons: two rings around the unicorn.
 function buildSpots(home) {
   const spots = [];
@@ -36,8 +40,14 @@ const SPOTS = { guard: buildSpots({ x: 0, z: 0 }), storm: [...stormSpots.slice(0
 // `rush` makes a bot play a raid the way a team in a hurry does: it goes for the fort and stays
 // there, and leaves the unicorn to the dragons and to whoever is building them, until the
 // unicorn is in real trouble.
-export function makeBot({ rush = false } = {}) {
-  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false, voteTick: 0, rush };
+// The rest are for trying out other ways to play, to see how the game holds up: see tools/balance.mjs.
+//   order   which dragons the builder hatches, in turn
+//   wishes  which upgrades the bots vote for, best first
+//   grow    how many times the builder grows each dragon: 0, 1, or 2
+//   merge   false for a team that never makes a super dragon
+//   ride    true for bots that ride a super dragon whenever one is free
+export function makeBot({ rush = false, order = BUILD_ORDER, wishes = WISHES, grow = 2, merge = true, ride = false } = {}) {
+  return { hold: 0, stuckT: 0, lx: 0, lz: 0, dodge: 0, dodgeDir: 1, swapTick: 0, hop: false, voteTick: 0, building: false, rush, order, wishes, grow, merge, ride };
 }
 
 function spotFree(game, s) {
@@ -49,16 +59,18 @@ function spotFree(game, s) {
   return true;
 }
 
-// Decide what the team's builder should do next, or null to save up.
-function nextBuild(game) {
+// Decide what a builder should do next, or null to save up. `skip` is how many other bots are
+// building ahead of this one: it leaves the first few jobs to them, and takes the next.
+function nextBuild(game, mem, skip = 0) {
   const towers = game.towers;
   const spot = towers.length < TOWER.max && towers.length < BUILD_ORDER.length
-    ? SPOTS[game.mode].find((s) => spotFree(game, s)) : null;
-  const upgradable = towers.filter((t) => t.level < 2)
-    .sort((a, b) => DRAGONS[a.type].cost[a.level + 1] - DRAGONS[b.type].cost[b.level + 1])[0];
+    ? SPOTS[game.mode].filter((s) => spotFree(game, s))[skip] : null;
+  const upgradable = towers.filter((t) => t.level < mem.grow)
+    .sort((a, b) => DRAGONS[a.type].cost[a.level + 1] - DRAGONS[b.type].cost[b.level + 1])[skip];
   // Only the dragons the team has unlocked.
   const can = game.buildList();
-  const order = BUILD_ORDER.filter((t) => can.includes(t));
+  const wanted = mem.order.filter((t) => can.includes(t));
+  const order = wanted.length ? wanted : BUILD_ORDER.filter((t) => can.includes(t));
   const type = order[towers.length % order.length];
   const placeCost = DRAGONS[type].cost[0];
   const wantPlace = spot && (towers.length < 4 || !upgradable || placeCost <= DRAGONS[upgradable.type].cost[upgradable.level + 1]);
@@ -97,8 +109,10 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     if (c.locked[index]) return inp;
     let want = 0, rank = Infinity;
     c.options.forEach((id, i) => {
-      const r = WISHES.indexOf(id);
-      if (r >= 0 && r < rank) { rank = r; want = i; }
+      // An upgrade the bots have no opinion about comes after every one they do.
+      const wish = mem.wishes.indexOf(id);
+      const r = wish >= 0 ? wish : mem.wishes.length + WISHES.indexOf(id);
+      if (r < rank) { rank = r; want = i; }
     });
     const tap = mem.voteTick++ % 2 === 0;
     if (c.picks[index] !== want) inp.turn = tap ? 1 : 0;
@@ -179,6 +193,44 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     return inp;
   };
 
+  // On a super dragon: fly at the orc nearest the unicorn, keep the aim on it, and let it have everything.
+  if (p.riding != null) {
+    let foe = null, fd = Infinity;
+    for (const o of game.orcs) {
+      if (o.def.flies) continue;
+      const d = Math.hypot(o.x - H.x, o.z - H.z);
+      if (d < fd) { fd = d; foe = o; }
+    }
+    if (!foe) {
+      // Nothing to fight: hover over the unicorn.
+      const d = Math.hypot(H.x - p.x, H.z - p.z);
+      if (d > 4) { const err = face(yawTo(H.x - p.x, H.z - p.z)); inp.move = err < 0.6 ? 1 : 0; }
+      return inp;
+    }
+    const dx = foe.x - p.x, dz = foe.z - p.z;
+    const d = Math.hypot(dx, dz);
+    const err = face(yawTo(dx, dz));
+    const ahead = SUPER.ride.aim.ahead;
+    if (err < 0.5) inp.move = d > ahead + 2 ? 1 : d < ahead - 3 ? -1 : 0;
+    inp.fire = !!p.aimTarget;
+    inp.power = p.powerCd <= 0 && !!p.aimTarget;
+    return inp;
+  }
+  // A bot that likes to ride whistles for a super dragon when one is free. The builder stays on the ground.
+  if (mem.ride && game.canRide(p) && game.phase === 'wave' && (game.players.length < 2 || game.players.find((q) => q.dizzy <= 0) !== p)) {
+    mem.swapTick++;
+    if (p.pick !== 'ride') {
+      inp.swap = mem.swapTick % 2 === 0;
+    } else if (p.preview && p.preview.mode === 'ride') {
+      mem.hold++;
+      inp.build = mem.hold < 4;
+      if (mem.hold >= 4) mem.hold = 0;
+    } else {
+      inp.turn = 1; // looking at a dragon on its roost: look somewhere else
+    }
+    return finish();
+  }
+
   // 1. Help a dizzy friend.
   const friend = game.players.find((q) => q !== p && q.dizzy > 0);
   if (friend && goTo(friend.x, friend.z, 1.6) >= 0) {
@@ -187,8 +239,9 @@ export function botInput(game, index, mem, dt = 1 / 60) {
 
   // 2. A bot with a full set of sidekicks merges them into a super dragon, if the team has room.
   // One that is short of beans saves up for it.
-  const saving = game.canMerge(p) && game.bank < SUPER.cost;
-  if (game.canMerge(p) && !saving) {
+  const canMerge = mem.merge && game.canMerge(p);
+  const saving = canMerge && game.bank < SUPER.cost;
+  if (canMerge && !saving) {
     mem.swapTick++;
     if (p.pick !== 'super') {
       inp.swap = mem.swapTick % 2 === 0;
@@ -203,8 +256,13 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   }
 
   // 3. The builder builds. The lowest-numbered player who is on their feet has the job.
+  // When beans pile up faster than one builder can walk about and spend them, the next bot
+  // along lends a hand, and the next after that. People all build at once, after all.
   const builder = game.players.find((q) => q.dizzy <= 0);
-  const plan = builder === p && !saving ? nextBuild(game) : null;
+  const rank = game.players.filter((q) => q.dizzy <= 0 && q.riding == null).indexOf(p);
+  if (rank > 0 && game.bank >= HELP_BUILD * rank) mem.building = true;
+  else if (rank <= 0 || game.bank < HELP_BUILD * 0.4) mem.building = false;
+  const plan = (builder === p || mem.building) && !saving ? nextBuild(game, mem, Math.max(0, rank)) : null;
   if (plan) {
     const out = Math.hypot(plan.x - H.x, plan.z - H.z) || 1;
     const sx = plan.x - ((plan.x - H.x) / out) * TOWER.reach;
@@ -321,8 +379,9 @@ export function botInput(game, index, mem, dt = 1 / 60) {
 // `idle` is the share of the time each bot spends doing nothing, from 0 to 1.
 // It stands in for people who are still learning the game.
 // `rush` has every bot but the builder go for the fort and stay there: see makeBot.
-export function runBots(game, { maxSeconds = 1500, dt = 1 / 60, onStep, idle = 0, rush = false } = {}) {
-  const mems = game.players.map(() => makeBot({ rush }));
+// `bot` is passed on to makeBot, for bots that play some other way.
+export function runBots(game, { maxSeconds = 1500, dt = 1 / 60, onStep, idle = 0, rush = false, bot = {} } = {}) {
+  const mems = game.players.map(() => makeBot({ rush, ...bot }));
   const rng = makeRng(game.seed + 99);
   const nap = game.players.map(() => ({ until: 0, off: false }));
   const none = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false, power: false };

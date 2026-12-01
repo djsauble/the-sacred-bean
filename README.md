@@ -79,7 +79,7 @@ Both choices are remembered for next time.
 ## How it works
 
 - **The unicorn** stands in the middle. It zaps orcs with rainbow lightning, and rams any that get close. If its health runs out, the orcs take their bean and you lose. It also has the hiccups, every few seconds, and now and then a fit of three in a row. They do nothing, unless the team picks Mighty Hiccups.
-- **Orcs** come in waves from the tree line. A red glow shows where. Grunts are plain, Sneaks are fast, Brutes are tough, and Chief Grumblegut leads the last wave.
+- **Orcs** come in waves from the tree line. A red glow shows where. Grunts are plain, Sneaks are fast, Brutes are tough, and Chief Grumblegut leads the last wave. The orcs of each wave are tougher than the last. From the sixth wave on they toughen faster, and faster still for a bigger team, so the end of a game is as hard as the middle.
   - **Leaders have powers.** A Captain wears a tall pink feather and carries a flag. Every so often he bellows, and the orcs who hear him go into a rage: they turn red, walk faster, and hit harder for a few seconds. Fluff him first. The chief stomps when you come close. He lifts his foot, a red ring closes in on him, and then anyone standing on the ground nearby is knocked flying. Jump as the ring closes and you feel nothing.
   - **Squads.** Orcs do not run straight at the unicorn. They gather at the edge of the clearing, form up in a wedge, a line, or a column, and march in together. Brutes take the front and spell casters the back. The first squad comes straight in. The next ones swing left and right, so the unicorn is hit from three sides. Sneaks go in single file and come around the back. Close to the unicorn, a squad breaks ranks and charges.
   - Warg Riders are orcs on wolves. They hunt the nearest player instead of the unicorn. Jump as one lunges and its teeth miss. A warg that cannot catch you gives up after a while. When the wolf has had enough fluff it runs off, and its rider falls off and fights on foot.
@@ -171,7 +171,7 @@ In each row, an upgrade leads to the one after it. You cannot be offered one unt
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
+Every number that shapes the game lives in `src/sim/config.js`: waves and how tough the orcs of each one are, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
 
 ```sh
 npm test                # checks the rules of the game
@@ -179,7 +179,11 @@ npm run balance         # bots play many games and report how they went
 npm run balance storm   # the same, for Storm the Fortress
 ```
 
+For Guard the Unicorn the report has a second table, wave by wave: how much harm the unicorn took in each wave, and how far from the unicorn the orcs were when they fell. A game that is as hard at the end as in the middle has numbers that stay level from the third wave on. If the harm drops to nothing, or the orcs fall farther and farther out, the late waves are too easy.
+
 In a raid the bots are tried two ways: playing as usual, and in a rush, where everyone but the builder goes for the fort and stays there. Bots are slow at knocking a fort down, and they do not plan around super dragons the way people do, so their minutes are a rough guide and no more.
+
+The bots can be told to play other ways, to see what each does to the game: `runBots(game, { bot: { order, wishes, grow, merge, ride } })`. `order` is which dragons to hatch, `wishes` is which upgrades to vote for, `grow` is how many times to grow each dragon, `merge: false` is a team that makes no super dragons, and `ride: true` is a team that rides them. When beans pile up, more than one bot builds, the way people do.
 
 Two links help when testing by eye:
 

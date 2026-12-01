@@ -8,7 +8,7 @@ import { makeRng } from './rng.js';
 import {
   TAU, ARENA, TIMING, CHOICE, UNICORN, PLAYER, POWERS, PUFF, PET_FLUFF, ORCS, RIDER, ARROW, MAGE, NECRO, LEADER,
   ENGINEER, FORMATION, DRAGONS, DRAGON_ORDER, START_DRAGONS, BABY, BARRICADE, UPGRADES, UPGRADE_ORDER, TRICKS, TOWER,
-  SIDEKICK, SUPER, WAVES, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM,
+  SIDEKICK, SUPER, WAVES, WAVE_HP, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM,
 } from './config.js';
 
 export function wrapAngle(a) {
@@ -597,7 +597,10 @@ export class Game {
   // One that comes with a `gate` number joins a squad there. The rest make their own way.
   spawnOrc({ type, angle, x, z, gate }) {
     const def = ORCS[type];
-    const hpScale = this.diff.hp * this.fx.orcHp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : 1) : 1 + 0.1 * Math.max(0, this.storm ? Math.min(this.wave, FORT.toughest) : this.wave));
+    // Orcs get tougher as the game goes on: see WAVE_HP. In a raid it is a little with every war party.
+    const w = Math.max(0, Math.min(this.wave, WAVE_HP.each.length - 1));
+    const tough = this.storm ? 1 + 0.1 * Math.max(0, Math.min(this.wave, FORT.toughest)) : WAVE_HP.each[w] * (1 + WAVE_HP.team[w] * Math.sqrt(this.players.length - 1));
+    const hpScale = this.diff.hp * this.fx.orcHp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : 1) : tough);
     if (x == null) {
       const rad = ARENA.spawnRadius + this.rng.range(0, 3);
       x = Math.sin(angle) * rad;

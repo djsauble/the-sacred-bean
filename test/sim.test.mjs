@@ -6,7 +6,7 @@ import { runBots, botInput, makeBot } from '../src/sim/bots.js';
 import {
   ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, ENGINEER, FORMATION, FORT, LEADER, MAGE, NECRO, ORCS, PET_FLUFF,
   PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, STAGES, START_DRAGONS, SUPER, TEAM, TOWER, TRICKS, UNICORN, UPGRADES,
-  UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, DIFFICULTY,
+  UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, WAVE_HP, DIFFICULTY,
 } from '../src/sim/config.js';
 
 import { BUBBLES } from '../src/story.js';
@@ -1931,8 +1931,8 @@ test('every place helps in one way and hinders in another', () => {
 
   // Frozen Tundra: slows last longer, and the orcs are tougher.
   const cold = at('tundra'), warm = at('wasteland');
-  const a = still(cold, 'grunt', 0, 20), b = still(warm, 'grunt', 0, 20);
-  assert.ok(a.maxHp > b.maxHp);
+  const a = still(cold, 'brute', 0, 20), b = still(warm, 'brute', 0, 20);
+  assert.ok(a.maxHp > b.maxHp, 'a little tougher: it shows on the big ones');
   cold.chill(a, 0.5, 2); warm.chill(b, 0.5, 2);
   assert.ok(Math.abs(a.slowT - b.slowT * 1.5) < 1e-9);
 
@@ -2967,4 +2967,38 @@ test('a dragon on a roost has three stages, one for each level, and each has a n
   for (const d of Object.values(DRAGONS)) assert.equal(d.cost.length, STAGES.length);
   for (const s of STAGES) assert.ok(s.name && s.looks);
   assert.equal(new Set(STAGES.map((s) => s.name)).size, STAGES.length);
+});
+
+// ------------------------------------------------------------------ balance
+
+test('orcs get tougher wave by wave, faster in the second half, and tougher still for a team', () => {
+  assert.equal(WAVE_HP.each.length, WAVES.length);
+  assert.equal(WAVE_HP.team.length, WAVES.length);
+  for (let w = 1; w < WAVES.length; w++) {
+    assert.ok(WAVE_HP.each[w] > WAVE_HP.each[w - 1], 'every wave is tougher than the last');
+    assert.ok(WAVE_HP.team[w] >= WAVE_HP.team[w - 1]);
+  }
+  const early = WAVE_HP.each[4] - WAVE_HP.each[3], late = WAVE_HP.each[8] - WAVE_HP.each[7];
+  assert.ok(late > early, 'the steps get bigger');
+  const grunt = (players, wave) => {
+    const game = openGame({ players: Array.from({ length: players }, () => ({})), seed: 1 });
+    game.wave = wave;
+    return game.spawnOrc({ type: 'grunt', x: 0, z: 20 }).maxHp;
+  };
+  const last = WAVES.length - 1;
+  assert.equal(grunt(1, 0), grunt(4, 0), 'a team is not picked on to begin with');
+  assert.ok(grunt(1, last) > grunt(1, 0) * 2);
+  assert.ok(grunt(2, last) > grunt(1, last));
+  assert.ok(grunt(4, last) > grunt(2, last));
+  assert.ok(grunt(4, last) - grunt(2, last) < 2 * (grunt(2, last) - grunt(1, last)), 'each extra player adds less than the one before');
+});
+
+test('bots can be told how to play: which dragons, how far to grow them, and whether to merge', () => {
+  const play = (bot) => runBots(new Game({ players: [{}, {}], seed: 7 }), { maxSeconds: 200, bot });
+  const usual = play({});
+  assert.ok(usual.towers.some((t) => t.level > 0) || usual.sidekicks.length > 0, 'the usual bots grow their dragons');
+  const small = play({ grow: 0 });
+  assert.ok(small.towers.length > 0 && small.towers.every((t) => t.level === 0) && small.sidekicks.length === 0, 'these never do');
+  const embers = play({ order: ['ember'] });
+  assert.ok(embers.towers.every((t) => t.type === 'ember'));
 });

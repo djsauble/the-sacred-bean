@@ -131,7 +131,7 @@ export const ORCS = {
   runner: { name: 'Sneak', hp: 4, speed: 4.5, radius: 0.42, hit: 2, hitEvery: 0.8, bonk: 5, beans: 1, score: 15, scale: 0.75 },
   // Brutes and the chief are too big to bother with walking around a wall. They smash through.
   brute: { name: 'Brute', hp: 46, speed: 1.45, radius: 1.0, hit: 10, hitEvery: 1.6, bonk: 18, beans: 8, score: 60, scale: 1.6, smashes: true },
-  chief: { name: 'Chief Grumblegut', hp: 460, speed: 1.05, radius: 1.5, hit: 12, hitEvery: 1.8, bonk: 25, beans: 0, score: 500, scale: 2.2, boss: true, smashes: true },
+  chief: { name: 'Chief Grumblegut', hp: 736, speed: 1.05, radius: 1.5, hit: 12, hitEvery: 1.8, bonk: 25, beans: 0, score: 500, scale: 2.2, boss: true, smashes: true },
   // A warg is a wolf with an orc on its back. It hunts any player it can smell. When the wolf
   // has had enough fluff it runs off, and its rider falls off and fights on foot.
   warg: { name: 'Warg Rider', hp: 6, speed: 5.0, radius: 0.6, hit: 3, hitEvery: 1.0, bonk: 9, beans: 0, score: 10, scale: 1.0, sniff: 13, patience: 9, rest: 7, low: true, rider: 'grunt' },
@@ -311,7 +311,7 @@ export const DRAGONS = {
     blurb: 'Lobs a bomb that blasts a crowd.',
     cost: [35, 40, 60],
     range: [14, 15.5, 17],
-    damage: [4, 6.5, 10],
+    damage: [3.6, 5.8, 9],
     cooldown: [2.6, 2.4, 2.1],
     splash: [2.6, 2.9, 3.3],
     minRange: 3,
@@ -333,9 +333,9 @@ export const DRAGONS = {
     blurb: 'Hatches baby dragons that run out and nip the orcs. An orc can bonk a baby.',
     cost: [35, 40, 60],
     range: [13, 14.5, 16], // how far from her the babies will chase an orc
-    damage: [1.5, 2, 2.6], // one nip from a baby
-    cooldown: [7, 6, 5], // seconds between hatchings
-    brood: [2, 3, 4], // how many babies she keeps at once
+    damage: [2, 2.6, 3.3], // one nip from a baby
+    cooldown: [6, 5, 4], // seconds between hatchings
+    brood: [3, 4, 5], // how many babies she keeps at once
     babyHp: [10, 14, 18],
     hatches: true,
   },
@@ -504,6 +504,19 @@ export const SUPER = {
   },
 };
 
+// How tough the orcs of each wave are, next to those of the first wave. The team gets stronger
+// all game long: more dragons, more upgrades, sidekicks, super dragons. The waves have to keep
+// up, or the second half of the game is a stroll. So the orcs toughen faster from the sixth
+// wave on. And a bigger team gets stronger faster than a small one, because bombs, frost,
+// and lasers all do more to a bigger crowd: `team` is how much tougher the orcs are for a
+// team of two. A third and a fourth player each add less than the one before: it goes by the
+// square root of how many players there are after the first.
+// `npm run balance` shows how hard each wave is, one after another.
+export const WAVE_HP = {
+  each: [1, 1.1, 1.2, 1.3, 1.4, 1.55, 1.7, 1.85, 2.0, 2.3],
+  team: [0, 0, 0, 0, 0, 0.05, 0.09, 0.13, 0.19, 0.26],
+};
+
 // A wave is a list of groups. Each group sends `count` orcs of one `type`,
 // starting `at` seconds into the wave, one `every` seconds, from gate number `gate`.
 export const WAVES = [
@@ -513,16 +526,16 @@ export const WAVES = [
     { type: 'runner', count: 5, at: 6, every: 1.2, gate: 0 },
   ] },
   { gates: 2, groups: [
-    { type: 'grunt', count: 12, at: 0, every: 1.4, gate: 0 },
-    { type: 'runner', count: 6, at: 4, every: 1.0, gate: 1 },
+    { type: 'grunt', count: 11, at: 0, every: 1.4, gate: 0 },
+    { type: 'runner', count: 5, at: 4, every: 1.0, gate: 1 },
     { type: 'warg', count: 3, at: 9, every: 2.5, gate: 1 },
   ] },
   { gates: 2, groups: [
-    { type: 'grunt', count: 13, at: 0, every: 1.3, gate: 0 },
-    { type: 'archer', count: 4, at: 5, every: 2.2, gate: 0 },
+    { type: 'grunt', count: 11, at: 0, every: 1.3, gate: 0 },
+    { type: 'archer', count: 3, at: 5, every: 2.2, gate: 0 },
     { type: 'captain', count: 1, at: 2, every: 1, gate: 0 },
     { type: 'brute', count: 2, at: 8, every: 7, gate: 1 },
-    { type: 'runner', count: 6, at: 10, every: 0.9, gate: 1 },
+    { type: 'runner', count: 5, at: 10, every: 0.9, gate: 1 },
   ] },
   { gates: 2, groups: [
     { type: 'runner', count: 14, at: 0, every: 0.7, gate: 0 },
@@ -658,7 +671,7 @@ export const FORT = {
   ],
   // When the keep is half knocked down, the chief comes out with a guard. He has not had
   // eight waves to work himself up, so he is not as tough as usual.
-  chiefHp: 0.6,
+  chiefHp: 0.375,
   lastStand: [{ type: 'chief', count: 1, at: 1.5, every: 1 }, { type: 'grunt', count: 5, at: 0, every: 0.8 }],
 };
 
@@ -667,7 +680,7 @@ export const FORT = {
 export const DIFFICULTY = {
   easy: { label: 'Gentle', count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70, raid: { fort: 0.8, every: 38, dogs: 0 } },
   normal: { label: 'Normal', count: 1.0, hp: 1.0, damage: 1.0, speed: 1.0, startBeans: 40, raid: { fort: 0.9, every: 36, dogs: 0 } },
-  hard: { label: 'Grim', count: 1.2, hp: 1.2, damage: 1.25, speed: 1.05, startBeans: 35, raid: { fort: 1.0, every: 36, dogs: 1 } },
+  hard: { label: 'Grim', count: 1.1, hp: 1.1, damage: 1.25, speed: 1.05, startBeans: 35, raid: { fort: 1.0, every: 36, dogs: 1 } },
 };
 
 // Where the game is played. `obstacles` are the solid things in the clearing: `r` is how wide
@@ -711,7 +724,7 @@ export const PLACES = {
     name: 'Frozen Tundra',
     blurb: 'Snow, ice, and northern lights.',
     buff: { name: 'Bitter Cold', text: 'An orc that is slowed stays slowed for half again as long.', chillTime: 1.5 },
-    debuff: { name: 'Thick Furs', text: 'The orcs are wrapped up warm, and have a little more health.', orcHp: 1.15 },
+    debuff: { name: 'Thick Furs', text: 'The orcs are wrapped up warm, and have a little more health.', orcHp: 1.06 },
     obstacles: [
       { kind: 'snowman', r: 0.8, h: 99 }, { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'stump', r: 0.85, h: 0.75 },
       { kind: 'crystal', r: 0.8, h: 99 }, { kind: 'tree', r: 0.8, h: 99 },
