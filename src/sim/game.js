@@ -648,7 +648,7 @@ export class Game {
       castCd: def.summons ? NECRO.firstCast : MAGE.firstCast, casting: 0, spell: 'fog', // mages and necromancers
       master: 0, // bats: the necromancer that called them
       shield: 0, shieldMax: 0, shieldT: 0, shieldBy: 0, // a mage's magic shield
-      rage: 0, cryCd: LEADER.cryFirst, // captains, and the orcs they shout at
+      rage: this.diff.rage ? Infinity : 0, cryCd: LEADER.cryFirst, // captains, and the orcs they shout at. Grim orcs are always in a rage.
       stomp: 0, stompCd: LEADER.stompEvery * 0.5, // the chief
       job: null, site: null, hammer: 0, // engineers
     };
@@ -2497,8 +2497,9 @@ export class Game {
           }
         }
       }
-      if (def.leads && o.stun <= 0 && inside && !o.asleep) {
-        // A captain bellows, and every orc that hears him goes into a rage.
+      if (def.leads && o.stun <= 0 && inside && !o.asleep && !this.diff.rage) {
+        // A captain bellows, and every orc that hears him goes into a rage. Grim orcs are in one
+        // already, so a Grim captain saves his breath.
         o.cryCd -= dt;
         if (o.cryCd <= 0) this.warCry(o);
       }
@@ -3021,7 +3022,7 @@ export class Game {
     if (!near.length) { o.cryCd = 1; return; }
     o.cryCd = LEADER.cryEvery;
     o.attackAnim = 1;
-    for (const b of [o, ...near]) b.rage = LEADER.rageTime;
+    for (const b of [o, ...near]) b.rage = Math.max(b.rage, LEADER.rageTime);
     this.emit('warCry', { x: o.x, z: o.z, radius: LEADER.cryRadius, count: near.length });
   }
 

@@ -1338,7 +1338,8 @@ test('a warg is an orc on a wolf: when the wolf has had enough, the rider fights
   const rider = game.orcs[0];
   assert.equal(rider.type, 'grunt');
   assert.ok(rider.stun > 0, 'he lands in a heap');
-  assert.ok(rider.maxHp < ORCS.grunt.hp && rider.maxHp === Math.max(1, Math.round(ORCS.grunt.hp * RIDER.hp)));
+  const grunt = Math.round(ORCS.grunt.hp * DIFFICULTY.normal.hp);
+  assert.ok(rider.maxHp < grunt && rider.maxHp === Math.max(1, Math.round(grunt * RIDER.hp)));
   run(game, 30, [idle]);
   assert.ok(game.unicorn.hp < game.unicorn.maxHp, 'he gets up and walks to the unicorn');
 });
@@ -2002,6 +2003,42 @@ test('every place helps in one way and hinders in another', () => {
   assert.ok(hot.shots[0].damage > warm.shots[0].damage);
 });
 
+test('Grim orcs are in a rage from the start, and it never wears off', () => {
+  assert.ok(DIFFICULTY.hard.rage && !DIFFICULTY.normal.rage && !DIFFICULTY.easy.rage);
+  const walk = (difficulty) => {
+    const game = calm({ difficulty });
+    const o = game.spawnOrc({ type: 'grunt', angle: 0 });
+    o.x = 0; o.z = 30;
+    run(game, 3, [idle]);
+    return { game, o, went: 30 - o.z };
+  };
+  const grim = walk('hard'), plain = walk('normal');
+  assert.ok(grim.o.rage > 0, 'still in a rage after a while');
+  assert.equal(plain.o.rage, 0);
+  assert.equal(grim.game.hitOf(grim.o), ORCS.grunt.hit * LEADER.rageHit, 'it hits as hard as an orc a captain has shouted at');
+  // And walks as fast as one, whatever else the two kinds of orc have for speed.
+  const pace = (DIFFICULTY.hard.speed * LEADER.rageSpeed) / DIFFICULTY.normal.speed;
+  assert.ok(Math.abs(grim.went / plain.went - pace) < 0.05, `${grim.went} against ${plain.went}`);
+  // Every kind of orc is in one: the chief, the bats, and a rider who has lost his wolf.
+  for (const type of Object.keys(ORCS)) assert.ok(grim.game.spawnOrc({ type, angle: 1 }).rage > 0, type);
+  run(grim.game, 60, [idle]);
+  assert.ok(grim.game.orcs.length > 0 && grim.game.orcs.every((o) => o.rage > 0), 'a minute on, they are all still furious');
+
+  // Nobody can get any crosser, so a Grim captain saves his breath.
+  const game = calm({ difficulty: 'hard' });
+  const cap = game.spawnOrc({ type: 'captain', angle: 0 });
+  cap.x = 0; cap.z = 28;
+  const near = game.spawnOrc({ type: 'grunt', angle: 0 });
+  near.x = 2; near.z = 28;
+  let cried = false;
+  for (let i = 0; i < 60 * (LEADER.cryFirst + LEADER.cryEvery) && !cried; i++) {
+    game.step(DT, [idle]);
+    cried = types(game).includes('warCry');
+    game.events.length = 0;
+  }
+  assert.ok(!cried);
+});
+
 test("a captain's war cry puts the orcs around him in a rage", () => {
   const game = calm();
   const cap = game.spawnOrc({ type: 'captain', angle: 0 });
@@ -2374,7 +2411,7 @@ test('a bear trap catches an animal that walks onto it, and lets go after a whil
   run(game, 0.6, [{ ...idle, move: 1 }]);
   assert.ok(types(game).includes('trap'));
   assert.ok(p.trapped > 0);
-  assert.ok(Math.abs(p.hp - (p.maxHp - T.damage)) < 0.01);
+  assert.ok(Math.abs(p.hp - (p.maxHp - T.damage * DIFFICULTY.normal.damage)) < 0.01);
   const held = { x: p.x, z: p.z };
   run(game, 1, [{ ...idle, move: 1, jump: true }]);
   assert.deepEqual({ x: p.x, z: p.z }, held, 'it cannot walk or jump away');

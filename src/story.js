@@ -260,6 +260,11 @@ export const QUIPS = {
   wallBuilt: ['A log wall is up. Throw enough fluff at it and it comes down.', 'The Engineer has built a wall. You cannot jump it, but you can knock it over.'],
   wallOwnGoal: ['A Brute walked straight through the log wall. The Engineer is not speaking to it.', 'The orcs knocked down their own wall. Nobody explained it to the Brute.'],
   wallFluffed: ['The log wall is firewood.', 'Down comes the log wall.', 'Timber!'],
+  grim: [
+    'The orcs are in a rage today, every one of them. They are faster, and they hit harder.',
+    'Grim orcs. They got out of bed furious, and they will stay that way.',
+    'Every orc out there is seeing red. They run, and they hit hard.',
+  ],
   dogs: ['The orcs have let the wargs out.', 'Somebody opened the kennel. Jump!', 'Wargs! The orcs were saving those.'],
   dizzy: ['Dizzy!', 'Bonk!', 'Seeing stars!', 'Whoops!', 'Oof!', 'Wobbly!'],
 };

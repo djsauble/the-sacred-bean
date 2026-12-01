@@ -735,12 +735,33 @@ export const DELVE = {
   bash: { name: 'Bash a Wall', blurb: 'Your super dragon knocks a hole in the wall in front of you.', cooldown: 25, reach: 5.5 },
 };
 
+// How angry the orcs are. `count`, `hp`, `damage`, and `speed` are things to multiply by: how
+// many orcs there are, how much health they have, how hard they hit, and how fast they walk.
+// `text` tells the players what they are in for.
+// `rage` is what Grim orcs have and the others do not: every one of them is in a rage from the
+// moment it turns up, as if a captain had just shouted at it, and the rage never wears off.
+// See LEADER for what a rage does. It goes on top of `damage` and `speed`, which is why Grim's
+// are no more than Normal's. Orcs that fast are on the unicorn before a team has saved up for
+// its second dragon, so a Grim game starts with enough beans for two.
 // `raid` is for Storm the Fortress: `fort` is how sturdy the fort is, on top of `hp`. `every` is
 // the seconds between war parties. `dogs` is how many wargs are let out when a watchtower falls.
+// Normal used to be a stroll, and Grim was not much more: a team that knew the game won nearly
+// every time, and so did the bots. `npm run balance` shows what a change here does. With these
+// numbers, bots that never stop to rest win a little over half their games of Guard the Unicorn
+// on Normal, and about one in four on Grim. Bots that dawdle lose most of both.
 export const DIFFICULTY = {
-  easy: { label: 'Gentle', count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70, raid: { fort: 0.8, every: 38, dogs: 0 } },
-  normal: { label: 'Normal', count: 1.0, hp: 1.0, damage: 1.0, speed: 1.0, startBeans: 40, raid: { fort: 0.9, every: 36, dogs: 0 } },
-  hard: { label: 'Grim', count: 1.1, hp: 1.1, damage: 1.25, speed: 1.05, startBeans: 35, raid: { fort: 1.0, every: 36, dogs: 1 } },
+  easy: {
+    label: 'Gentle', text: 'Fewer orcs, and softer ones. A good first game.',
+    count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70, raid: { fort: 0.8, every: 38, dogs: 0 },
+  },
+  normal: {
+    label: 'Normal', text: 'A proper fight. There are plenty of orcs, and they are tough.',
+    count: 1.15, hp: 1.2, damage: 1.25, speed: 1.05, startBeans: 35, raid: { fort: 1.0, every: 34, dogs: 0 },
+  },
+  hard: {
+    label: 'Grim', text: 'Every orc is in a rage from the start, and it never wears off. They are much faster, and they hit much harder. A warg can outrun you.',
+    count: 1.15, hp: 1.2, damage: 1.25, speed: 1.0, startBeans: 40, rage: true, raid: { fort: 1.1, every: 31, dogs: 2 },
+  },
 };
 
 // Where the game is played. `obstacles` are the solid things in the clearing: `r` is how wide

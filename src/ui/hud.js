@@ -98,7 +98,7 @@ export class Hud {
     if (o.frozen > 0) return pickOne(B.frozen);
     if (o.stun > 0) return pickOne(B.stun);
     if (o.shield > 0 && maybe(0.6)) return pickOne(B.shield);
-    if (o.rage > 0 && maybe(0.6)) return pickOne(B.rage);
+    if (o.rage > 0 && maybe(game.diff.rage ? 0.15 : 0.6)) return pickOne(B.rage); // on Grim they are all in one
     if (o.slowT > 0 && maybe(0.6)) return pickOne(B.slow);
     if (game.supers.some((sd) => sd.rider != null) && maybe(0.2)) return pickOne(B.rider);
     if (game.supers.length && maybe(0.25)) return pickOne(B.dragon);
@@ -406,6 +406,8 @@ export class Hud {
       const tale = STORY[game.place];
       this.remark(game, e);
       if (e.type === 'waveStart' || e.type === 'party') this.said.clear();
+      // Grim orcs are in a rage all game long. The team is told once, when the first of them turn up.
+      if (game.diff.rage && ((e.type === 'waveStart' && e.wave === 0) || e.type === 'raidStart')) this.flashAll(pickOne(QUIPS.grim), true);
       if (e.type === 'waveStart') this.announce(`Wave ${e.wave + 1} of ${game.waveCount}`, WAVE_HINTS[e.wave] || '', 4.2, tale.guard.beats[e.wave] || '');
       else if (e.type === 'raidStart') this.announce('Storm the fortress', 'Break down the keep\u2019s door and get inside. Do not leave the unicorn alone.', 4.2);
       else if (e.type === 'party' && e.wave < PARTY_HINTS.length) this.announce(`War party ${e.wave + 1}`, PARTY_HINTS[e.wave], 3);
@@ -437,7 +439,7 @@ export class Hud {
       else if (e.type === 'key') this.announce('You have the key', 'Now find the door of the throne room. It is at the far end, in the middle.', 5);
       else if (e.type === 'doorOpen') this.announce('The throne room is open', `${tale.chief} is in there, sitting on the bean.`, 4.5);
       else if (e.type === 'bash') this.flash(e.player, pickOne(QUIPS.bash), false, 2.4);
-      else if (e.type === 'alarm') { if (this.first('alarm')) this.flashAll('The orcs have seen you. When one shouts, the rest come running. Half of them go for the unicorn.', true); }
+      else if (e.type === 'alarm') { if (this.first('alarm')) this.flashAll(game.diff.rage ? 'The orcs have seen you, and they are in a rage. They run, and they hit hard. Half of them go for the unicorn.' : 'The orcs have seen you. When one shouts, the rest come running. Half of them go for the unicorn.', true); }
       else if (e.type === 'teamFluff') { if (this.first('teamFluff')) this.flashAll(pickOne(QUIPS.teamFluff), false); }
       else if (e.type === 'friendFluff') { if (this.first(`friendFluff${e.player}`)) this.flash(e.player, pickOne(QUIPS.friendFluff), false, 2.5); }
       else if (e.type === 'trapSprung') { if (e.player >= 0) this.flash(e.player, pickOne(e.proof ? QUIPS.trapBear : QUIPS.trapSprung)); }

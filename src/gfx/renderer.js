@@ -925,7 +925,8 @@ export class Renderer {
       for (const o of game.orcs) {
         if (o.frozen > 0 && Math.random() < 0.3) this.sparks.add({ x: o.x + (Math.random() - 0.5) * 0.6, y: Math.random() * 1.6 * o.def.scale, z: o.z + (Math.random() - 0.5) * 0.6, vy: 0.3, life: 0.5, size: 0.09, r: 0.85, g: 0.95, b: 1, a: 0.9 });
         // An orc in a rage has steam coming out of its ears.
-        if (o.rage > 0 && Math.random() < 0.35) {
+        // On Grim they all do, all the time, so each one makes less of it.
+        if (o.rage > 0 && Math.random() < (game.diff.rage ? 0.1 : 0.35)) {
           const side = Math.random() < 0.5 ? -1 : 1, hs = o.def.scale;
           this.smoke.add({ x: o.x + Math.cos(o.yaw) * side * 0.4 * hs, y: 1.65 * hs, z: o.z - Math.sin(o.yaw) * side * 0.4 * hs, vx: Math.cos(o.yaw) * side * 1.2, vy: 1.2, vz: -Math.sin(o.yaw) * side * 1.2, life: 0.45, size: 0.16, grow: 2.4, r: 1, g: 0.95, b: 0.95, a: 0.6 });
         }

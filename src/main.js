@@ -240,6 +240,7 @@ function changeRow(row, step) {
 function setDifficulty(key) {
   app.difficulty = key;
   for (const b of $('difficulty').children) b.setAttribute('aria-pressed', String(b.dataset.key === key));
+  drawOrcs();
   showBest();
 }
 
@@ -295,7 +296,16 @@ function drawTale() {
   $('tale-title').textContent = `${PLACES[app.place].name}, ${PART_NAMES[MODE_ORDER.indexOf(app.quest)].toLowerCase()} of three: ${tale.title}${done[`${app.place}:${app.quest}`] ? ' ★' : ''}`;
   $('tale-text').textContent = tale.intro[0];
   drawEffects($('place-effects'), app.place);
+  drawOrcs();
   $('tune').textContent = `The music here is called “${THEMES[app.place].name}”.`;
+}
+
+// How angry the orcs are, in a line.
+function drawOrcs() {
+  const d = DIFFICULTY[app.difficulty];
+  const b = document.createElement('b');
+  b.textContent = `${d.label} orcs.`;
+  $('orcs-text').replaceChildren(b, ` ${d.text}`);
 }
 
 // What a place does for the team, and what it does to it.
