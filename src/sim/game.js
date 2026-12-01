@@ -8,7 +8,7 @@ import { makeRng } from './rng.js';
 import {
   TAU, ARENA, TIMING, CHOICE, UNICORN, PLAYER, POWERS, PUFF, PET_FLUFF, ORCS, RIDER, ARROW, MAGE, NECRO, LEADER,
   ENGINEER, FORMATION, DRAGONS, DRAGON_ORDER, START_DRAGONS, BABY, BARRICADE, UPGRADES, UPGRADE_ORDER, TRICKS, TOWER,
-  SIDEKICK, SUPER, WAVES, WAVE_HP, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM, DELVE,
+  SIDEKICK, SUPER, WAVES, WAVE_HP, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM, DELVE, CAMERA,
 } from './config.js';
 import { Maze } from './maze.js';
 
@@ -2328,6 +2328,38 @@ export class Game {
   // True when a wall too tall to see over stands between two spots.
   fenceBetween(x0, z0, x1, z1) {
     return !!this.tallWall(x0, z0, x1, z1);
+  }
+
+  // How far a straight line from (x, z) runs, in the direction (dx, dz), before it meets a wall
+  // too tall to see over: `max` if it meets none that soon. The answer changes smoothly as the
+  // line swings round, which is what a camera needs. It is found by halving, to within a
+  // hair: a longer line meets every wall a shorter one does, so there is one place to find.
+  roomTo(x, z, dx, dz, max) {
+    if (!this.fenceBetween(x, z, x + dx * max, z + dz * max)) return max;
+    let lo = 0, hi = max;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2;
+      if (this.fenceBetween(x, z, x + dx * mid, z + dz * mid)) hi = mid; else lo = mid;
+    }
+    return lo;
+  }
+
+  // How far behind animal `p` a camera can sit, inside the keep: see CAMERA. `was` is the answer
+  // from the frame before, or null if there was none, and `dt` is how long ago that was.
+  // The camera used to come in by steps, straight to wherever it fitted. In a passage it moves
+  // whenever the animal turns, and steps made that look like the game stuttering. So now it
+  // glides. It is never on the far side of the wall right behind the animal: that part is not
+  // eased. But it feels to each side too, so by the time a corner swings round behind the
+  // animal, the camera is most of the way in already.
+  followRoom(p, was, dt) {
+    const C = CAMERA, reach = C.back + C.gap;
+    const roomAt = (turn) => Math.max(C.near, this.roomTo(p.x, p.z, Math.sin(p.yaw + turn), Math.cos(p.yaw + turn), reach) - C.gap);
+    const hard = roomAt(0);
+    let soft = hard;
+    for (const turn of C.feel) soft = Math.min(soft, roomAt(turn));
+    if (was == null) return soft;
+    const eased = was + (soft - was) * (1 - Math.exp(-(soft < was ? C.in : C.out) * dt));
+    return Math.min(hard, eased);
   }
 
   updateOrcs(dt) {

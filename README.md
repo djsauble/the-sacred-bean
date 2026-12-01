@@ -86,7 +86,7 @@ Win a part, and pressing throw on the ending card takes you straight on to the n
 Two settings help, and they work together:
 
 - **Steady camera**, a checkbox on the controls and settings screen. It removes the head bob, the shake when you are hurt, and the sway when you are dizzy. A jump lifts the camera only a little.
-- **The view from behind.** It is always steady, and your animal stays on screen as a fixed point to look at.
+- **The view from behind.** It is always steady, and your animal stays on screen as a fixed point to look at. Inside the keep the camera comes in closer when there is a wall behind you, and glides there and back.
 
 Both choices are remembered for next time.
 
@@ -207,7 +207,7 @@ The third game is indoors. The keep is a maze of stone passages, lit by torches 
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: how angry the orcs are on Gentle, Normal, and Grim, waves and how tough the orcs of each one are, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, what the signposts inside the keep say, and the orc facts on the pause card.
+Every number that shapes the game lives in `src/sim/config.js`: how angry the orcs are on Gentle, Normal, and Grim, waves and how tough the orcs of each one are, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, the camera that follows from behind, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, what the signposts inside the keep say, and the orc facts on the pause card.
 
 ```sh
 npm test                # checks the rules of the game

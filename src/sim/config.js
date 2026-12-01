@@ -613,6 +613,14 @@ export const WALL = {
   clear: 4.2, // stones and stumps keep this far from a wall
 };
 
+// The view from behind. The camera sits `back` from its animal. Inside the keep there are walls
+// in the way, so it comes in closer rather than end up on the far side of one: no closer than
+// `near`, and it stops `gap` short of the wall. It feels for walls a little to each side as
+// well, at the angles in `feel`, and starts to come `in` before one of them is right behind
+// the animal. When the wall is gone it eases back `out`. `in` and `out` are how fast, as shares
+// of the way each second, more or less.
+export const CAMERA = { back: 3.6, near: 0.5, gap: 0.5, feel: [-0.5, -0.25, 0.25, 0.5], in: 9, out: 5 };
+
 // The two ways to play. The story for each lives in src/story.js.
 export const MODE_ORDER = ['guard', 'storm', 'delve'];
 export const MODES = {

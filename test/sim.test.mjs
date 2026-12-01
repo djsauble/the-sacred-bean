@@ -6,7 +6,7 @@ import { runBots, botInput, makeBot } from '../src/sim/bots.js';
 import {
   ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, ENGINEER, FORMATION, FORT, LEADER, MAGE, NECRO, ORCS, PET_FLUFF,
   PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, STAGES, START_DRAGONS, SUPER, TEAM, TOWER, TRICKS, UNICORN, UPGRADES,
-  UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, WAVE_HP, DIFFICULTY, DELVE,
+  UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, WAVE_HP, DIFFICULTY, DELVE, CAMERA,
 } from '../src/sim/config.js';
 import { Maze } from '../src/sim/maze.js';
 import { makeRng } from '../src/sim/rng.js';
@@ -3129,6 +3129,70 @@ const emptyKeep = (opts = {}) => {
   game.orcs.length = 0;
   return game;
 };
+
+test('the room behind an animal in the keep is measured smoothly, for the camera that follows it', () => {
+  const game = emptyKeep();
+  // One stone wall, four steps north, and a low one to the south that anybody can see over.
+  game.walls = [
+    { kind: 'stone', r: 0.5, h: 6, ax: -5, az: -4, bx: 5, bz: -4 },
+    { kind: 'wall', r: WALL.radius, h: WALL.height, ax: -5, az: 4, bx: 5, bz: 4 },
+  ];
+  assert.ok(Math.abs(game.roomTo(0, 0, 0, -1, 10) - 3.5) < 0.01, 'up to the face of the wall');
+  assert.equal(game.roomTo(0, 0, 0, 1, 10), 10, 'a low wall is no wall');
+  assert.equal(game.roomTo(0, 0, 0, -1, 3), 3, 'no farther than was asked');
+  assert.equal(game.roomTo(0, 0, 1, 0, 10), 10);
+  // Swing the line round a little at a time. The room changes a little at a time too: no steps.
+  let last = game.roomTo(0, 0, 0, -1, 4.1), most = 0;
+  for (let a = 0; a < 0.7; a += 0.01) {
+    const room = game.roomTo(0, 0, Math.sin(a), -Math.cos(a), 4.1);
+    assert.ok(!game.fenceBetween(0, 0, Math.sin(a) * (room - 0.01), -Math.cos(a) * (room - 0.01)));
+    most = Math.max(most, Math.abs(room - last));
+    last = room;
+  }
+  assert.ok(most < 0.05, `the biggest step was ${most}`);
+});
+
+test('the camera behind an animal in the keep glides in front of a wall, and is never on the far side of one', () => {
+  const game = emptyKeep();
+  const p = game.players[0];
+  const C = CAMERA;
+  // In the open it sits all the way back.
+  game.walls = [];
+  p.x = 0; p.z = 0; p.yaw = 0; // facing north, so the camera is to the south
+  assert.ok(Math.abs(game.followRoom(p, null, DT) - C.back) < 1e-9);
+  // A wall close behind, and it is in front of the wall from the very first frame.
+  game.walls = [{ kind: 'stone', r: 0.5, h: 6, ax: -9, az: 2.5, bx: 9, bz: 2.5 }];
+  const tight = game.followRoom(p, null, DT);
+  assert.ok(Math.abs(tight - (2 - C.gap)) < 0.02, `${tight}`);
+  assert.ok(game.followRoom(p, C.back, DT) <= tight + 0.02, 'it does not take its time about a wall right behind');
+  // The wall goes away. The camera eases back out: not all at once, but it gets there.
+  game.walls = [];
+  let back = tight;
+  const first = game.followRoom(p, back, DT);
+  assert.ok(first > back && first - back < 0.3);
+  for (let i = 0; i < 60 * 3; i++) back = game.followRoom(p, back, DT);
+  assert.ok(Math.abs(back - C.back) < 0.01);
+
+  // Turn on the spot in a real passage, and walk a real keep. The camera is never past a
+  // wall, and it never leaps: the old one, which went by steps, hopped in one frame in ten
+  // while its animal turned, and now and then by a yard or two at once.
+  for (const seed of [4, 5, 6]) {
+    const keep = emptyKeep({ seed });
+    const q = keep.players[0];
+    let cam = null, hops = 0, frames = 0;
+    for (let i = 0; i < 60 * 12; i++) {
+      keep.step(DT, [{ ...idle, turn: 1, move: i > 60 * 6 ? 1 : 0 }]);
+      const next = keep.followRoom(q, cam, DT);
+      assert.ok(next >= C.near - 1e-9 && next <= C.back + 1e-9);
+      assert.ok(!keep.fenceBetween(q.x, q.z, q.x + Math.sin(q.yaw) * next, q.z + Math.cos(q.yaw) * next), 'not through a wall');
+      if (cam != null) assert.ok(Math.abs(next - cam) < 0.6, `it leapt ${Math.abs(next - cam)}, seed ${seed}`);
+      if (cam != null && Math.abs(next - cam) > 0.3) hops++;
+      cam = next;
+      frames++;
+    }
+    assert.ok(hops <= frames * 0.01, `${hops} hops in ${frames} frames, seed ${seed}`);
+  }
+});
 
 test('inside the keep: stone walls, the unicorn at the way in, orcs that sleep, chests, and a captain with the key', () => {
   const game = new Game({ players: [{}, {}], seed: 4, mode: 'delve' });

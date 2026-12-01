@@ -3,7 +3,7 @@
 import { Game, yawTo } from './sim/game.js';
 import { botInput, makeBot } from './sim/bots.js';
 import {
-  ANIMALS, ANIMAL_NAMES, ARENA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
+  ANIMALS, ANIMAL_NAMES, ARENA, CAMERA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
   POWERS, SUPER, UPGRADES, UPGRADE_ORDER,
 } from './sim/config.js';
 import { STORY, FACTS, ending, chapters, pickOne } from './story.js';
@@ -680,9 +680,10 @@ function playerCam(game, p, seat, t, dt) {
   const lift = seat.camY;
 
   if (behind) {
-    // Inside the keep, the camera comes in closer rather than end up on the far side of a wall.
-    let back = 3.6;
-    if (game.delve) while (back > 0.5 && game.fenceBetween(p.x, p.z, p.x + Math.sin(p.yaw) * (back + 0.5), p.z + Math.cos(p.yaw) * (back + 0.5))) back -= 0.3;
+    // Inside the keep, the camera comes in closer rather than end up on the far side of a wall,
+    // and it glides there: see followRoom.
+    seat.camBack = game.delve ? game.followRoom(p, seat.camBack, dt) : null;
+    const back = seat.camBack ?? CAMERA.back;
     let x = p.x + Math.sin(p.yaw) * back, z = p.z + Math.cos(p.yaw) * back;
     const d = Math.hypot(x, z), max = ARENA.radius + 2.2; // stay out of the tree trunks
     if (d > max) { x *= max / d; z *= max / d; }
