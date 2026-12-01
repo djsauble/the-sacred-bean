@@ -267,6 +267,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 /* A caption bubble: paper, with a little tail that points down at whoever is talking. */
 .wl.bubble { margin-top: -9px; padding: 0.1rem 0.55rem 0.15rem; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 0.8rem; font-weight: 700; font-size: 0.95rem; }
 .wl.bubble::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top: 8px solid var(--paper); border-bottom: 0; }
+/* What a signpost says, inside the keep: a board of the same wood. */
+.wl.sign { padding: 0.1rem 0.5rem; background: #8d6a45; color: var(--ink); border: 2px solid var(--ink); font-weight: 700; font-size: 0.9rem; }
+.wl.sign.mid { font-size: 0.8rem; }
 .wl.bubble.mid { font-size: 0.82rem; }
 .wl.bubble.far { font-size: 0.7rem; padding: 0 0.4rem 0.05rem; }
 /* The upgrade cards. They sit over every view while the team votes. */

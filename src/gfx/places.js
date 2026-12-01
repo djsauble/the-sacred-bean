@@ -154,6 +154,27 @@ PLACE_LOOKS.keep = {
   weather: 'none',
 };
 
+// Every keep is stone inside, but each has something of the place it stands in: the color of the
+// stone, of the dark, and of the cracks in the floor. `hang` is what the orcs have on the walls.
+const KEEP_PLACES = {
+  forest: { stone: [0.92, 1.0, 0.94, 1], hang: 'banner' },
+  wasteland: { stone: [1.06, 0.98, 0.86, 1], hang: 'onions' },
+  tundra: { stone: [0.82, 0.98, 1.22, 1], fog: [0.035, 0.05, 0.075], ambSky: [0.36, 0.4, 0.48], crackColor: [0.5, 0.7, 0.9], hang: 'icicles' },
+  volcano: { stone: [1.12, 0.86, 0.78, 1], fog: [0.085, 0.03, 0.015], crackColor: [1.5, 0.5, 0.1], crackGlow: 1, hang: 'banner' },
+};
+
+export function keepLook(place) {
+  const K = KEEP_PLACES[place] || KEEP_PLACES.forest, base = PLACE_LOOKS.keep;
+  return {
+    ...base,
+    fog: K.fog || base.fog,
+    ambSky: K.ambSky || base.ambSky,
+    ground: { ...base.ground, crackColor: K.crackColor || base.ground.crackColor, crackGlow: K.crackGlow || 0 },
+    stoneTint: K.stone,
+    hang: K.hang,
+  };
+}
+
 // What every place turns into when the game is won: a warm sunrise.
 export const DAWN = {
   fog: [0.98, 0.8, 0.68],

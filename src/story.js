@@ -345,6 +345,29 @@ export const FACTS = [
 
 export const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 
+// What the signposts inside the keep say. Orcs are not good at signs. Every keep has some of
+// the first lot, and each place has a few of its own.
+export const SIGNS = {
+  any: [
+    'Throne room. Not this way.',
+    'Mind your head.',
+    'No fluff beyond this point.',
+    'Wipe your feet.',
+    'Lost? So are we.',
+    'Staff only.',
+    'This way to that way.',
+    'Do not feed the wargs.',
+    'Bean inspection in progress.',
+    'Whoever took my club, give it back.',
+    'Wet floor. Probably.',
+    'Washing day is cancelled.',
+  ],
+  forest: ['Crypt 3. Quiet, please.', 'Beware of the cobwebs. They were here first.', 'Pumpkins are not for kicking.'],
+  wasteland: ['Larder. Hands off the onions.', 'One ham each. That means you.', 'Count the sacks. Count them again.'],
+  tundra: ['Shut the door. You are letting the cold out.', 'Do not lick the walls.', 'The snowman is not a guard. Stop saluting it.'],
+  volcano: ['Caution: hot bean.', 'Oven gloves must be worn.', 'If you can read this, you are too warm.'],
+};
+
 // A super dragon gets a name, made from the dragons that went into it.
 const NAME_BITS = {
   ember: ['Scorch', 'Toasty', 'Sizzle'],

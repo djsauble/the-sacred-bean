@@ -1427,6 +1427,221 @@ export function buildKey(gl) {
   return { mesh: b.build(gl), bones: 1 };
 }
 
+// ---------------------------------------------------- what is in the keep, for show
+//
+// None of these is solid, and none of them changes the game. They are there so that the
+// inside of the keep looks as if orcs live in it. For meshes like these, `bone` picks how the
+// surface is grained: 0 for wood, 1 for cloth and leaves, 2 for stone.
+
+// A torch in an iron bracket, on the side of a wall that faces +z. The glow around it is drawn separately.
+export function buildTorch(gl) {
+  const b = new MeshBuilder();
+  b.bone = 2;
+  b.box(IRON, [0, 2.75, 0.56], [0.16, 0.5, 0.16]);
+  b.box(IRON, [0, 2.6, 0.7], [0.1, 0.1, 0.34]);
+  b.bone = 0;
+  b.tube(LOG2, [0, 2.6, 0.86], 0.75, 0.06, 0.09, [0.25, 0, 0], 6);
+  b.glow = 1;
+  b.tube(0xff9a3d, [0, 3.3, 1.04], 0.5, 0.15, 0, [0.12, 0, 0], 6);
+  b.tube(0xffe98a, [0, 3.3, 1.04], 0.3, 0.08, 0, [0.12, 0, 0], 5);
+  b.glow = 0;
+  return b.build(gl);
+}
+
+// An orc banner, hanging flat against a wall: red, with a gold blob that is meant to be a bean,
+// and a ragged bottom edge.
+export function buildBanner(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(LOG2, [-0.75, 4.75, 0.58], 1.5, 0.05, 0.05, [0, 0, -Math.PI / 2], 5);
+  b.bone = 1;
+  b.box(BANNER, [0, 3.55, 0.57], [1.2, 2.3, 0.06]);
+  for (let i = 0; i < 3; i++) b.box(BANNER, [(i - 1) * 0.4, 2.2, 0.57], [0.3, 0.5, 0.06], [0, 0, 0.78]);
+  b.glow = 0.35;
+  b.ball(0xffd24a, [-0.1, 3.75, 0.61], [0.26, 0.2, 0.03], [0, 0, 0.5], 8, 4);
+  b.ball(0xffd24a, [0.12, 3.75, 0.61], [0.26, 0.2, 0.03], [0, 0, -0.5], 8, 4);
+  b.glow = 0;
+  return b.build(gl);
+}
+
+// A row of icicles under the top of a wall, for the keep in the Frozen Tundra.
+export function buildIcicles(gl) {
+  const b = new MeshBuilder();
+  b.bone = 2;
+  b.glow = 0.35;
+  [[-0.38, 0.9], [-0.15, 0.5], [0.08, 1.2], [0.3, 0.65], [0.44, 0.4]].forEach(([x, len], i) => {
+    b.tube(i % 2 ? 0xcfeeff : 0xa6dcff, [x, 5.6, 0.6], len, 0.085, 0, [Math.PI, 0, 0], 5);
+  });
+  b.glow = 0;
+  return b.build(gl);
+}
+
+// A string of onions and a ham, hung on a wall: the keep in the Barren Wasteland is a larder.
+export function buildOnions(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(0xc9b48a, [0, 2.6, 0.56], 1.7, 0.025, 0.025, [0, 0, 0], 4);
+  b.box(IRON, [0, 4.32, 0.56], [0.14, 0.08, 0.14]);
+  b.bone = 1;
+  [[-0.1, 4.0], [0.11, 3.75], [-0.09, 3.5], [0.1, 3.25], [-0.07, 3.0], [0.08, 2.76]].forEach(([x, y], i) => {
+    b.ball(i % 2 ? 0xe9d9a8 : 0xd9a55a, [x, y, 0.64], [0.17, 0.15, 0.17], [0, 0, 0], 7, 5);
+    b.tube(0x9bbf5a, [x, y + 0.13, 0.64], 0.12, 0.03, 0, [0, 0, x * 3], 4);
+  });
+  b.ball(0xc96a5a, [0.62, 3.45, 0.62], [0.24, 0.42, 0.2], [0, 0, 0.2], 8, 6);
+  b.tube(TUSK, [0.69, 3.82, 0.62], 0.3, 0.05, 0.07, [0, 0, 0.2], 5);
+  b.tube(0xc9b48a, [0.75, 4.1, 0.6], 0.3, 0.02, 0.02, [0, 0, 0.2], 4);
+  return b.build(gl);
+}
+
+export function buildBarrel(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(PLANK, [0, 0, 0], 0.55, 0.36, 0.45, [0, 0, 0], 10);
+  b.tube(PLANK, [0, 0.55, 0], 0.55, 0.45, 0.36, [0, 0, 0], 10);
+  b.bone = 2;
+  for (const y of [0.16, 0.5, 0.86]) b.tube(IRON, [0, y, 0], 0.07, 0.455, 0.455, [0, 0, 0], 10);
+  b.bone = 0;
+  b.ball(LOG2, [0, 1.09, 0], [0.33, 0.03, 0.33], [0, 0, 0], 10, 3);
+  return b.build(gl);
+}
+
+export function buildCrate(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.box(PLANK, [0, 0.42, 0], [0.84, 0.84, 0.84]);
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.box(LOG2, [x * 0.4, 0.42, z * 0.4], [0.1, 0.9, 0.1]);
+  both((s) => {
+    b.box(LOG2, [0, 0.42, s * 0.43], [0.9, 0.09, 0.04], [0, 0, 0.78]);
+    b.box(LOG2, [s * 0.43, 0.42, 0], [0.04, 0.09, 0.9], [0.78, 0, 0]);
+  });
+  // A smaller one on top, askew.
+  b.box(0x9a7650, [0.08, 1.1, -0.05], [0.52, 0.52, 0.52], [0, 0.5, 0]);
+  return b.build(gl);
+}
+
+// A sack of beans. Not that kind of bean. One has spilled.
+export function buildSack(gl) {
+  const b = new MeshBuilder();
+  b.bone = 1;
+  b.ball(0xb89a6a, [0, 0.42, 0], [0.42, 0.46, 0.38], [0, 0, 0.1], 9, 7);
+  b.ball(0xb89a6a, [0.06, 0.88, 0], [0.16, 0.14, 0.15], [0, 0, 0.3], 7, 5);
+  b.tube(0x6a4a2a, [0.02, 0.78, 0], 0.06, 0.15, 0.13, [0, 0, 0.3], 7);
+  b.ball(0xa88a5a, [0.55, 0.2, 0.3], [0.36, 0.2, 0.3], [0, 0.6, 0], 8, 6);
+  for (const [x, z] of [[0.95, 0.55], [1.05, 0.3], [0.85, 0.75], [1.15, 0.6]]) b.ball(0x6f8f3a, [x, 0.05, z], [0.07, 0.05, 0.05], [0, x * 4, 0], 5, 4);
+  return b.build(gl);
+}
+
+// A cobweb for the top corner of a room: a fan of threads, with rings across them, and a spider
+// minding its own business. It spreads out along +x and +z from the corner it is put in.
+export function buildCobweb(gl) {
+  const b = new MeshBuilder();
+  b.bone = 1;
+  b.glow = 0.55;
+  const WEB = 0xe9e6f2;
+  const top = 5.6, spokes = 5;
+  const dir = (k) => { const a = (k / (spokes - 1)) * (Math.PI / 2); return [Math.cos(a), Math.sin(a)]; };
+  for (let k = 0; k < spokes; k++) {
+    const [dx, dz] = dir(k);
+    const len = 1.9 - Math.abs(k - 2) * 0.2;
+    // Each thread runs out from the corner and droops.
+    b.limb(WEB, xf([0.1, top, 0.1], [Math.PI / 2 + 0.35, Math.atan2(dx, dz), 0]), len, 0.014, 0.01, 3);
+  }
+  for (const r of [0.55, 1.0, 1.45]) {
+    for (let k = 0; k < spokes - 1; k++) {
+      const [ax, az] = dir(k), [bx, bz] = dir(k + 1);
+      const y = top - r * 0.36;
+      const x0 = 0.1 + ax * r * 0.94, z0 = 0.1 + az * r * 0.94, x1 = 0.1 + bx * r * 0.94, z1 = 0.1 + bz * r * 0.94;
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      b.limb(WEB, xf([x0, y - 0.03, z0], [Math.PI / 2, Math.atan2(x1 - x0, z1 - z0), 0]), len, 0.01, 0.01, 3);
+    }
+  }
+  b.glow = 0;
+  b.ball(0x2a2430, [0.72, top - 0.75, 0.6], [0.09, 0.07, 0.09], [0, 0, 0], 6, 4);
+  b.tube(WEB, [0.72, top - 0.7, 0.6], 0.42, 0.006, 0.006, [0, 0, 0], 3);
+  return b.build(gl);
+}
+
+// A rug, for the middle of a room. It is striped, and somebody has spilled something on it.
+export function buildRug(gl) {
+  const b = new MeshBuilder();
+  b.bone = 1;
+  b.box(0x8a2a22, [0, 0.03, 0], [5.2, 0.05, 3.4]);
+  for (const x of [-2.1, -1.4, 1.4, 2.1]) b.box(0xffd24a, [x, 0.04, 0], [0.22, 0.055, 3.4]);
+  b.box(0x5c3f2a, [0, 0.04, 0], [1.8, 0.055, 2.2]);
+  b.box(0xb3262e, [0, 0.045, 0], [1.3, 0.06, 1.7]);
+  for (let i = 0; i < 9; i++) both((s) => b.box(0xe9e2cf, [s * 2.72, 0.03, -1.5 + i * 0.375], [0.26, 0.04, 0.07]));
+  b.ball(0x4a6a2a, [1.0, 0.05, 0.9], [0.4, 0.02, 0.3], [0, 0.4, 0], 8, 3);
+  return b.build(gl);
+}
+
+// A length of red carpet, for the way to the throne.
+export function buildCarpet(gl) {
+  const b = new MeshBuilder();
+  b.bone = 1;
+  b.box(0xb3262e, [0, 0.03, 0], [2.2, 0.05, 1.02]);
+  both((s) => b.box(0xffd24a, [s * 0.98, 0.04, 0], [0.16, 0.055, 1.02]));
+  return b.build(gl);
+}
+
+// A signpost. What it says is drawn over it as words: see the HUD.
+export function buildSign(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(LOG2, [0, 0, 0], 2.1, 0.09, 0.07, [0, 0, 0.04], 6);
+  b.box(PLANK, [0.1, 1.75, 0], [1.5, 0.5, 0.08], [0, 0, 0.05]);
+  b.box(PLANK, [0.85, 1.79, 0], [0.36, 0.36, 0.08], [0, 0, 0.83]); // the point of the arrow
+  b.box(0x9a7650, [-0.12, 1.2, 0], [1.2, 0.36, 0.07], [0, 0, -0.07]);
+  return b.build(gl);
+}
+
+// The washing line, strung across a passage from wall to wall: socks, a vest, and the same very
+// large pair of pants that hangs on the roof outside. It runs along x, six long.
+export function buildWashing(gl) {
+  const b = new MeshBuilder();
+  b.bone = 1;
+  b.tube(0xe9e2cf, [-3.0, 3.9, 0], 6.0, 0.022, 0.022, [0, 0, -Math.PI / 2], 4);
+  [[-2.2, 0.26, 0.5, 0xff8fc8], [-1.7, 0.26, 0.5, 0xffe14d], [-0.7, 0.75, 0.66, 0x4db8ff], [0.6, 0.6, 0.75, 0xfaf9f6], [1.6, 0.26, 0.5, 0x4dd964], [2.1, 0.26, 0.5, 0xff8fc8]]
+    .forEach(([x, w, h, color]) => b.box(color, [x, 3.88 - h / 2, 0], [w, h, 0.05], [0, 0, x * 0.03]));
+  // The pants have two legs.
+  both((s) => b.box(0xfaf9f6, [0.6 + s * 0.17, 2.95, 0], [0.24, 0.4, 0.05]));
+  return b.build(gl);
+}
+
+// The chief's throne: logs, tusks, a skull on the back, and a cushion. It stands on four legs,
+// because the bean is kept underneath, where the chief can sit on it without squashing it.
+export function buildThrone(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.tube(LOG, [x * 1.25, 0, z * 0.95], 1.5, 0.2, 0.17, [0, 0, 0], 7);
+  b.box(LOG2, [0, 1.55, 0], [3.0, 0.3, 2.4]);
+  b.bone = 1;
+  b.ball(0xb3262e, [0, 1.8, -0.1], [1.15, 0.2, 0.9], [0, 0, 0], 10, 5);
+  b.bone = 0;
+  for (let i = 0; i < 5; i++) {
+    const x = (i - 2) * 0.62, h = 3.6 - Math.abs(i - 2) * 0.55;
+    b.tube(i % 2 ? LOG : PLANK, [x, 1.6, 1.05], h, 0.26, 0.2, [0, 0, 0], 7);
+    b.tube(LOG2, [x, 1.6 + h, 1.05], 0.5, 0.2, 0, [0, 0, 0], 7);
+  }
+  both((s) => {
+    b.box(LOG, [s * 1.4, 2.25, 0], [0.3, 0.3, 2.3]);
+    b.tube(LOG, [s * 1.4, 1.6, -1.0], 0.65, 0.14, 0.14, [0, 0, 0], 6);
+    b.bone = 2;
+    b.tube(TUSK, [s * 1.4, 2.35, -1.1], 0.9, 0.13, 0, [-0.5, 0, s * 0.25], 6);
+    b.bone = 0;
+    b.box(BANNER, [s * 2.3, 2.9, 1.2], [0.9, 2.6, 0.07]);
+  });
+  b.bone = 2;
+  addSkull(b, 0, 5.75, 0.9, 1.5);
+  // The bean, on a cushion of its own, under the seat.
+  b.bone = 1;
+  b.ball(0xffd24a, [0, 0.14, 0], [0.9, 0.14, 0.7], [0, 0, 0], 10, 4);
+  b.glow = 0.9;
+  b.ball(0x9dff5a, [-0.2, 0.62, 0], [0.5, 0.42, 0.38], [0, 0, 0.5]);
+  b.ball(0x9dff5a, [0.2, 0.62, 0], [0.5, 0.42, 0.38], [0, 0, -0.5]);
+  b.glow = 0;
+  return b.build(gl);
+}
+
 // A bear trap: a plate, two jaws full of teeth, and a cupcake for bait. It is not a real cupcake.
 // Bones: the plate, and one for each jaw.
 export function buildTrap(gl) {

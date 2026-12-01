@@ -186,6 +186,9 @@ In each row, an upgrade leads to the one after it. You cannot be offered one unt
 
 The third game is indoors. The keep is a maze of stone passages, lit by torches and by the lamp you carry, and it is different every time.
 
+- **Orcs live here.** There are torches in brackets on the walls, banners, rugs in the rooms, cobwebs in the corners, and barrels, crates, and sacks wherever an orc put them down. Somebody has strung the washing across a passage. The chief has a throne at the end of a red carpet, with the bean glowing underneath it. None of this is solid, and none of it changes the game.
+- **Every keep is different inside.** The one in the Haunted Forest is a crypt, with tombstones, pumpkins, and glowing mushrooms. The one in the Barren Wasteland is a larder, with onions and hams on the walls. The one in the Frozen Tundra is an icehouse, blue and hung with icicles, and somebody has built a snowman. The one on the Smoking Volcano is an oven, with a floor that glows through the cracks.
+- **Signposts.** They stand where passages meet. Walk up to one to read it. They are no help at all.
 - **What you are after.** The spare bean is in the throne room, at the far end, in the middle. The chief is sitting on it, and the door is locked. One of the captains has the key. So: find the captain, take the key, find the door, and beat the chief. The strip across the top says which of those you are doing.
 - **The map.** The radar is a map in here. It draws the passages you have been down or looked into, and nothing else, so it fills in as you explore. Chests are gold squares. The key is a gold ring, on the captain who carries it or on the floor where he dropped it. The throne room's door is a gold line.
 - **Orcs stand guard.** They do not come in waves. They stand about in the passages and rooms until one of them sees you. Then it shouts, the orcs near it come too, and they follow you through the maze, round every corner. Fluff an orc from far off and it wakes up all the same. The deeper into the keep, the tougher the orcs.
@@ -200,7 +203,7 @@ The third game is indoors. The keep is a maze of stone passages, lit by torches 
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves and how tough the orcs of each one are, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
+Every number that shapes the game lives in `src/sim/config.js`: waves and how tough the orcs of each one are, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, what the signposts inside the keep say, and the orc facts on the pause card.
 
 ```sh
 npm test                # checks the rules of the game
@@ -235,6 +238,7 @@ src/sim/                 the rules, with no graphics, so tests and bots can run 
 src/sim/maze.js          the maze inside the keep
 src/gfx/                 the WebGL renderer, shaders, and models
 src/gfx/places.js        the sky, light, ground, and scenery of each place
+src/gfx/decor.js         what stands about inside the keep, for show
 src/audio/audio.js       the techno, with a tune for each place, and every sound effect, made from scratch in code
 src/ui/hud.js            health bars, radar, and prompts
 test/                    tests for the rules

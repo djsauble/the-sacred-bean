@@ -4,6 +4,7 @@ import { DRAGONS, STAGES, BARRICADE, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWE
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
 import { STORY, WAVE_HINTS, PARTY_HINTS, QUIPS, BUBBLES, pickOne, superName } from '../story.js';
+import { keepDecor } from '../gfx/decor.js';
 
 const FAIL_TEXT = {
   beans: 'Not enough beans.',
@@ -319,6 +320,8 @@ export class Hud {
       const aboard = sd.rider != null && game.players[sd.rider] ? ` · ${ANIMAL_NAMES[game.players[sd.rider].animal]} aboard` : '';
       list.push({ key: `super${sd.id}`, x: sd.x, y: sd.y + 3.3, z: sd.z, text: this.nameOf(sd) + aboard, cls: 'nametag', pin: true, not: sd.rider });
     }
+    // The signposts inside the keep. What a sign says shows when somebody is close enough to read it.
+    if (game.delve) keepDecor(game).signs.forEach((s, i) => list.push({ key: `sign${i}`, x: s.x, y: 2.45, z: s.z, text: s.text, cls: 'sign', far: 9, wall: true }));
     // Caption bubbles. One over an orc goes where the orc goes.
     for (const b of this.bubbles) {
       const o = b.orc;
@@ -360,6 +363,8 @@ export class Hud {
         if (at.y < top && !L.pin) continue;
         if (L.far && at.w > L.far) continue; // too far off to read
         if (L.orc && game.hiddenInFog(L.orc, game.players[i])) continue; // fog hides what an orc says, too
+        // Inside the keep, nobody reads a sign, or hears an orc, through a wall.
+        if (game.delve && (L.wall || L.orc) && game.players[i] && game.fenceBetween(game.players[i].x, game.players[i].z, L.x, L.z)) continue;
         let e = v.tags.get(L.key);
         if (!e) { e = el('div', '', v.labels); v.tags.set(L.key, e); }
         const above = at.y < top;

@@ -12,9 +12,11 @@ import {
   buildMushroom, buildTuft, buildPumpkin, buildSpire, buildBones, buildSnowman, buildCrystal,
   buildKeep, buildWatchtower, buildGate, buildRubble, buildWall, buildWallEnd, buildFence, buildBarricade, buildPalisade, buildTrap,
   buildStone, buildDoorPiece, buildChest, buildKey,
+  buildTorch, buildBanner, buildIcicles, buildOnions, buildBarrel, buildCrate, buildSack, buildCobweb, buildRug, buildCarpet, buildSign, buildWashing, buildThrone,
   RAINBOW, DRAGON_COLORS, KEEP_BEAN_Y,
 } from './models.js';
-import { PLACE_LOOKS, DAWN } from './places.js';
+import { PLACE_LOOKS, DAWN, keepLook } from './places.js';
+import { keepDecor } from './decor.js';
 import { Particles } from './particles.js';
 import { makeRng } from '../sim/rng.js';
 import { ARENA, BARRICADE, DELVE, DRAGON_ORDER, FORT, PLAYER, PLAYER_COLORS, SUPER } from '../sim/config.js';
@@ -117,11 +119,26 @@ export class Renderer {
       palisade: buildPalisade(gl),
       stone: buildStone(gl),
       door: buildDoorPiece(gl),
+      // What is in the keep for show: see decor.js.
+      torch: buildTorch(gl),
+      banner: buildBanner(gl),
+      icicles: buildIcicles(gl),
+      onions: buildOnions(gl),
+      barrel: buildBarrel(gl),
+      crate: buildCrate(gl),
+      sack: buildSack(gl),
+      cobweb: buildCobweb(gl),
+      rug: buildRug(gl),
+      carpet: buildCarpet(gl),
+      sign: buildSign(gl),
+      washing: buildWashing(gl),
+      throne: buildThrone(gl),
     };
     this.look = PLACE_LOOKS.forest;
     this.envList = [];
     // Walls and barricades can change in the middle of a game, so they are laid out on their own.
-    this.wallMeshes = [...this.envMeshes.wall, this.envMeshes.wallEnd, this.envMeshes.fence, this.envMeshes.barricade, this.envMeshes.spiked, this.envMeshes.palisade, this.envMeshes.stone, this.envMeshes.door];
+    this.wallMeshes = [...this.envMeshes.wall, this.envMeshes.wallEnd, this.envMeshes.fence, this.envMeshes.barricade, this.envMeshes.spiked, this.envMeshes.palisade, this.envMeshes.stone, this.envMeshes.door,
+      this.envMeshes.torch, this.envMeshes.banner, this.envMeshes.icicles, this.envMeshes.onions];
     this.wallDecals = new Float32Array(0);
     this.wallsOf = null;
     this.wallsVersion = -1;
@@ -188,7 +205,7 @@ export class Renderer {
     this.dawn = 0;
     this.zapFlash = 0;
 
-    const L = this.look = (game.delve ? PLACE_LOOKS.keep : PLACE_LOOKS[game.place]) || PLACE_LOOKS.forest;
+    const L = this.look = (game.delve ? keepLook(game.place) : PLACE_LOOKS[game.place]) || PLACE_LOOKS.forest;
     const rng = makeRng(7);
     const lists = new Map();
     const decals = [];
@@ -288,6 +305,25 @@ export class Renderer {
       const s = rng.range(0.16, 0.5);
       put(E.rock, Math.sin(ang) * rad, Math.cos(ang) * rad, rng.range(0, TAU), s, L.rockTint, s * rng.range(0.5, 0.9));
     }
+    // Inside the keep: clutter, cobwebs, rugs, washing, signposts, and the throne. All for show.
+    if (game.delve) {
+      const D = keepDecor(game);
+      for (const p of D.props) {
+        if (p.kind === 'tomb') put(p.rot > Math.PI ? E.cross : E.tomb, p.x, p.z, p.rot, p.size);
+        else if (p.kind === 'mushroom') for (let k = 0; k < 3; k++) put(E.mushroom, p.x + Math.sin(p.rot + k * 2.1) * 0.45, p.z + Math.cos(p.rot + k * 2.1) * 0.45, p.rot * k, p.size * (0.7 + k * 0.25), [[0.45, 1, 0.95, 1], [1, 0.5, 0.85, 1], [0.65, 1, 0.4, 1]][k]);
+        else if (p.kind === 'crystal') put(E.crystal, p.x, p.z, p.rot, p.size * 0.6, game.place === 'volcano' ? [1.0, 0.45, 0.15, 1] : [0.7, 0.95, 1.3, 1]);
+        else if (p.kind === 'bones') put(E.bones, p.x, p.z, p.rot, p.size * 0.8);
+        else put(E[p.kind], p.x, p.z, p.rot, p.size);
+        shade(p.x, p.z, 0.9, 0.35);
+      }
+      for (const w of D.webs) put(E.cobweb, w.x, w.z, w.yaw, 1);
+      for (const r of D.rugs) put(E.rug, r.x, r.z, r.yaw, 1);
+      for (const l of D.lines) put(E.washing, l.x, l.z, l.yaw, 1);
+      for (const s of D.signs) { put(E.sign, s.x, s.z, s.yaw, 1); shade(s.x, s.z, 0.5, 0.3); }
+      for (const c of D.carpet) put(E.carpet, c.x, c.z, 0, 1);
+      put(E.throne, D.throne.x, D.throne.z, D.throne.yaw, 1);
+      shade(D.throne.x, D.throne.z, 2.6, 0.45);
+    }
     this.envList = [];
     for (const [mesh, data] of lists) {
       mesh.setInstances(new Float32Array(data));
@@ -327,10 +363,29 @@ export class Renderer {
         const from = door ? 0 : -w.r, to = door ? len : len + w.r;
         const count = Math.max(1, Math.round((to - from) / 1.0));
         const turn = Math.atan2(-uz, ux);
+        const st = L.stoneTint || [1, 1, 1, 1];
         for (let i = 0; i < count; i++) {
           const at = from + ((i + 0.5) / count) * (to - from);
           const k = 0.9 + ((i * 7 + Math.floor(w.seed) * 3) % 5) * 0.035; // no two blocks quite the same grey
-          put(door ? E.door : E.stone, w.ax + ux * at, w.az + uz * at, turn, (to - from) / count, door ? [1, 1, 1, 1] : [k, k, k * 1.03, 1]);
+          put(door ? E.door : E.stone, w.ax + ux * at, w.az + uz * at, turn, (to - from) / count, door ? [1, 1, 1, 1] : [k * st[0], k * st[1], k * st[2], 1]);
+        }
+        if (!door && game.maze) {
+          // A torch on one side of every stretch of wall, a cell apart, and on the other side
+          // whatever the orcs of this place hang on their walls. Nothing goes on the outside of the keep.
+          const size = game.maze.size, half = game.maze.half;
+          const cells = Math.max(1, Math.round(len / size));
+          const inside = (x, z) => Math.abs(x) < half && Math.abs(z) < half;
+          for (let i = 0; i < cells; i++) {
+            const f = (i + 0.5) / cells, side = (i + w.seed) % 2 ? 1 : -1;
+            const x = w.ax + ux * len * f, z = w.az + uz * len * f;
+            const face = (s) => inside(x - uz * s * 1.5, z + ux * s * 1.5);
+            if (face(side)) put(E.torch, x, z, turn + (side > 0 ? 0 : Math.PI), 1, [1, 1, 1, 1]);
+            const pick = (i * 5 + Math.floor(w.seed) * 3) % 4;
+            const hang = L.hang === 'icicles' ? (pick < 3 ? E.icicles : E.banner) : L.hang === 'onions' ? (pick < 2 ? E.onions : pick === 2 ? E.banner : null) : (pick < 2 ? E.banner : null);
+            if (hang && face(-side)) put(hang, x, z, turn + (side > 0 ? Math.PI : 0), 1, [1, 1, 1, 1]);
+            // Icicles hang over the torch as well, a little way along.
+            if (L.hang === 'icicles' && face(side)) put(E.icicles, x + ux * 1.6, z + uz * 1.6, turn + (side > 0 ? 0 : Math.PI), 1, [1, 1, 1, 1]);
+          }
         }
         continue;
       }
@@ -968,12 +1023,16 @@ export class Renderer {
       const n = Math.max(1, Math.round(len / size));
       for (let i = 0; i < n; i++) {
         const f = (i + 0.5) / n, side = (i + w.seed) % 2 ? 1 : -1;
-        const x = w.ax + ux * len * f - uz * side * 0.62, z = w.az + uz * len * f + ux * side * 0.62;
+        const x = w.ax + ux * len * f - uz * side * 1.02, z = w.az + uz * len * f + ux * side * 1.02;
+        if (Math.abs(x) > game.maze.half || Math.abs(z) > game.maze.half) continue; // nothing burns on the outside of the keep
         const flick = 0.75 + Math.sin(t * 9 + w.seed * 3.1 + i * 1.7) * 0.12 + Math.sin(t * 23 + i) * 0.06;
-        this.sparks.sprite(x, 3.3, z, 1.5 * flick, 1, 0.62, 0.22, 0.5);
-        this.sparks.sprite(x, 3.25, z, 0.5, 1, 0.9, 0.6, 0.9);
+        this.sparks.sprite(x, 3.55, z, 1.6 * flick, 1, 0.62, 0.22, 0.5);
+        this.sparks.sprite(x, 3.5, z, 0.55, 1, 0.9, 0.6, 0.9);
       }
     }
+    // The bean glows green under the throne.
+    const throne = keepDecor(game).throne;
+    this.sparks.sprite(throne.x, 0.7, throne.z, 2.6 + Math.sin(t * 2.5) * 0.3, 0.5, 1, 0.3, 0.35);
     // The door of the throne room glows when the team has the key to it.
     if (key && key.held && !game.maze.door.open) {
       const d = game.doorSpot();
