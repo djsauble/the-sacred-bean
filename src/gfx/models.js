@@ -1169,7 +1169,9 @@ export const KEEP_BEAN_Y = 12.6;
 // The keep: a great fat tower of logs on a stone foot, with a second tower on top of it, a
 // turret at each corner, and the orcs' spare bean in a cage on the very top. The orcs have hung
 // their washing out between the front turrets.
-export function buildKeep(gl) {
+// The keep. With `open`, its door has been broken down: the doorway is a dark hole with
+// firelight inside, and what is left of the door lies in front of it.
+export function buildKeep(gl, open = false) {
   const b = new MeshBuilder();
   const ROOF = 0x8a2a22;
   b.tube(FORT_STONE, [0, 0, 0], 2.0, 4.75, 4.4, [0, 0, 0], 16);
@@ -1190,7 +1192,18 @@ export function buildKeep(gl) {
     b.tube(i % 2 ? LOG : PLANK, [Math.sin(a) * 2.7, 10.7, Math.cos(a) * 2.7], 1.0, 0.22, 0, [0, 0, 0], 6);
   }
   // The door, with a skull over it and a banner on each side.
-  b.box(0x2a1a14, [0, 1.8, -4.4], [2.4, 3.6, 0.5]);
+  if (open) {
+    b.box(0x0c0808, [0, 1.8, -4.38], [2.4, 3.6, 0.5]);
+    b.glow = 0.9;
+    b.box(0xff9a3d, [0, 0.9, -4.5], [1.7, 1.5, 0.3]); // firelight, low down, from somewhere inside
+    b.glow = 0;
+    b.box(0x2a1a14, [-0.9, 0.12, -5.9], [1.1, 0.14, 3.2], [0, 0.5, 0]);
+    b.box(0x2a1a14, [1.0, 0.1, -5.5], [1.1, 0.14, 2.6], [0, -0.7, 0]);
+    b.box(LOG2, [0.3, 0.2, -6.9], [0.3, 0.3, 2.2], [0, 1.2, 0]);
+  } else {
+    b.box(0x2a1a14, [0, 1.8, -4.4], [2.4, 3.6, 0.5]);
+    for (const y of [0.9, 2.7]) b.box(IRON, [0, y, -4.62], [2.4, 0.22, 0.1]);
+  }
   b.box(LOG2, [0, 3.75, -4.45], [3.0, 0.4, 0.5]);
   addSkull(b, 0, 5.1, -4.2, 1.5);
   both((s) => {

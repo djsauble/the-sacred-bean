@@ -617,35 +617,38 @@ export const WALL = {
 export const MODE_ORDER = ['guard', 'storm'];
 export const MODES = {
   guard: { name: 'Guard the Unicorn', goal: 'Protect the unicorn from ten waves of orcs.' },
-  storm: { name: 'Storm the Fortress', goal: 'Knock down the orc keep. Keep the unicorn safe while you do.' },
+  storm: { name: 'Storm the Fortress', goal: 'Break down the door of the orc keep, and get inside. Keep the unicorn safe while you do.' },
 };
 
-// Storm the Fortress. The orcs have a fort at the north end of the clearing, and it takes up a
-// good part of it: a great keep in a wide yard, a tall fence of logs around the yard, a gate,
+// Storm the Fortress. The orcs have a fort at the north end of the clearing, and it takes up
+// nearly half of it: a huge keep in a wide yard, a tall fence of logs around the yard, a gate,
 // watchtowers out in front, and two more inside to guard the keep. War parties come out of the
-// gate and go for the unicorn until the keep falls.
+// gate and go for the unicorn until somebody gets into the keep.
+// The keep itself cannot be knocked down. Its door can: the keep's health is the door's. When
+// the door is down, the first animal to walk in through the doorway wins the raid.
 export const FORT = {
-  keep: { name: 'Keep', x: 0, z: -25.5, radius: 4.6, hp: 600, scale: 4.8, score: 1000, beans: 0 },
-  gate: { name: 'Gate', radius: 2.7, hp: 260, scale: 2.4, score: 300, beans: 20 },
+  // `door` is half the width of the doorway, which faces the gate. `scale` is how high up fluff is aimed.
+  keep: { name: 'Keep door', x: 0, z: -27, radius: 6.5, hp: 600, scale: 2.8, score: 1000, beans: 0, door: 2.1 },
+  gate: { name: 'Gate', radius: 3.4, hp: 260, scale: 2.9, score: 300, beans: 20 },
   // Fluff is what knocks a fort down. The logs are thick, and dragon fire only scorches them:
   // anything a dragon does to the fort does this share of its usual harm. Without this, one
   // super dragon knocks the whole fort down by itself while everybody watches.
   dragonHarm: 0.3,
   watch: {
     name: 'Watchtower', radius: 1.25, hp: 70, scale: 2.4, score: 150, beans: 12,
-    spots: [[-10, -8.5], [10, -8.5], [-20, -15], [20, -15]], // out in front of the fence
+    spots: [[-11, -5], [11, -5], [-23, -13], [23, -13]], // out in front of the fence
     // Two more stand in the yard, either side of the way to the keep. Nothing can reach them
     // until the gate is down, and they shoot at nobody outside.
-    yard: [[-7.5, -21], [7.5, -21]],
+    yard: [[-9.5, -16.5], [9.5, -16.5]],
     range: 15, // the archer on top shoots at players this close
     every: 2.8,
     height: 4.1,
   },
   // The fence of logs stands this far from the middle of the keep. It runs from one side of the
   // gate, around the front, and off into the trees. `from` and `to` are angles.
-  fence: { ring: 13.5, from: 0.2, to: 2.62, steps: 9, radius: 0.6, height: 99 },
+  fence: { ring: 17.5, from: 0.2, to: 2.62, steps: 11, radius: 0.6, height: 99 },
   // In a raid the unicorn stands well back from the fort, on the far side of the clearing's middle.
-  home: { x: 0, z: 15 },
+  home: { x: 0, z: 17 },
   keepOut: 15, // nothing else stands this close to the gate
   firstParty: 6, // seconds after the horn. How long between parties depends on how angry the orcs are: see DIFFICULTY.
   // When a watchtower falls, the orcs let the wargs out, and they go for whoever knocked it down.

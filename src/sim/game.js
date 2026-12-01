@@ -241,6 +241,7 @@ export class Game {
     if (this.storm) this.walls.push(...makeFence());
     this.partyTimer = 0;
     this.lastStand = false;
+    this.breached = false; // true once the keep's door is down, and the way in is open
     this.players = players.map((p, i) => {
       const ang = (i / n) * TAU + Math.PI;
       const ox = Math.sin(ang) * 6.5, oz = Math.cos(ang) * 6.5;
@@ -303,6 +304,12 @@ export class Game {
     return this.forts.find((f) => f.kind === 'gate');
   }
 
+  // True for a player who has walked in through the keep's doorway.
+  insideKeep(p) {
+    const K = FORT.keep;
+    return Math.hypot(p.x - K.x, p.z - K.z) < K.radius - 1.5;
+  }
+
   // Where orcs are coming from right now: spots at the tree line, or the fort's gate.
   spawnMarks() {
     if (this.storm) {
@@ -339,6 +346,16 @@ export class Game {
     this.updateFogs(dt);
     this.updateBeans(dt);
     if (this.orcs.some((o) => o.hp <= 0)) this.orcs = this.orcs.filter((o) => o.hp > 0);
+    // A raid is won by getting inside the keep, once its door is down.
+    if (this.breached && !this.over) {
+      const first = this.players.find((p) => p.dizzy <= 0 && p.riding == null && this.insideKeep(p));
+      if (first) {
+        this.score += Math.round(this.unicorn.hp) * 10 + this.bank * 2;
+        this.phase = 'won';
+        this.emit('inside', { player: first.index, x: first.x, z: first.z });
+        this.emit('won', {});
+      }
+    }
     if (this.unicorn.hp <= 0 && this.phase !== 'lost') {
       this.unicorn.hp = 0;
       this.phase = 'lost';
@@ -1230,7 +1247,11 @@ export class Game {
     // Anything the player is above can be crossed, or stood on.
     for (const o of this.obstacles) if (p.y < o.h - 0.05) pushOut(p, o.x, o.z, o.r + r);
     for (const w of this.walls) if (p.y < w.h - 0.05) pushOutWall(p, w, w.r + r);
-    for (const f of this.forts) if (f.hp > 0) pushOut(p, f.x, f.z, f.def.radius + r);
+    for (const f of this.forts) {
+      if (f.hp > 0) pushOut(p, f.x, f.z, f.def.radius + r);
+      // The keep still stands when its door is down. The doorway, on the side that faces the gate, is the only way in.
+      else if (f.kind === 'keep' && !(Math.abs(p.x - f.x) < FORT.keep.door - r * 0.5 && p.z > f.z)) pushOut(p, f.x, f.z, f.def.radius + r);
+    }
     for (const t of this.towers) pushOut(p, t.x, t.z, TOWER.radius + r);
     pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
     for (const o of this.orcs) if (o.hp > 0 && !o.def.flies) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
@@ -1437,7 +1458,7 @@ export class Game {
     else if (fromHome < TOWER.keepOut) reason = 'unicorn';
     else if (this.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + TOWER.radius + 0.5)) reason = 'blocked';
     else if (this.walls.some((w) => wallDist(w, x, z) < w.r + TOWER.radius + 0.5)) reason = 'blocked';
-    else if (this.forts.some((f) => f.hp > 0 && Math.hypot(f.x - x, f.z - z) < f.def.radius + TOWER.radius + 0.5)) reason = 'blocked';
+    else if (this.forts.some((f) => (f.hp > 0 || f.kind === 'keep') && Math.hypot(f.x - x, f.z - z) < f.def.radius + TOWER.radius + 0.5)) reason = 'blocked';
     else if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.spacing)) reason = 'close';
     else if (this.bank < cost) reason = 'beans';
     return { mode: 'place', tower: null, type, x, z, ok: !reason, reason, cost, range: def.range[0] * this.fx.dragonRange };
@@ -3069,7 +3090,9 @@ export class Game {
       this.beans.push({ id: this.nextId++, x: f.x, z: f.z + f.def.radius + 0.8, value: f.def.beans, age: 0, homing: false });
     }
     const left = this.forts.filter((o) => o.kind === f.kind && o.hp > 0).length;
-    this.emit('fortDown', { kind: f.kind, x: f.x, z: f.z, radius: f.def.radius, left, built: !!f.built });
+    // What falls of the keep is its door, on the side that faces the gate.
+    const door = f.kind === 'keep';
+    this.emit('fortDown', { kind: f.kind, x: f.x, z: door ? f.z + f.def.radius : f.z, radius: door ? FORT.keep.door : f.def.radius, left, built: !!f.built });
     f.rising = false;
     // A prize for every part of the fort that falls: but only the first time it falls, and not
     // for a tower the engineers put up. Those are cleared away.
@@ -3085,9 +3108,7 @@ export class Game {
     if (f.kind === 'gate') {
       for (const o of this.forts) o.open = true; // the way to the keep, and to the towers in the yard, is clear
     } else if (f.kind === 'keep') {
-      this.score += Math.round(this.unicorn.hp) * 10 + this.bank * 2;
-      this.phase = 'won';
-      this.emit('won', {});
+      this.breached = true; // the door is down. Now somebody has to get inside: see step().
     }
   }
 

@@ -7,7 +7,7 @@ This is a split-screen, first-person game for one to four players on one compute
 There are two games to play:
 
 - **Guard the Unicorn.** Outlast ten waves of orcs and the bean is gone for good.
-- **Storm the Fortress.** The orcs have a spare bean in a fort. Knock down the keep to get it, while war parties march out to get the unicorn.
+- **Storm the Fortress.** The orcs have a spare bean in a fort. Break down the door of the keep and get inside, while war parties march out to get the unicorn.
 
 It runs in a browser. There is no framework, no build step, and nothing to install but Node.
 
@@ -159,13 +159,14 @@ In each row, an upgrade leads to the one after it. You cannot be offered one unt
 
 - **Upgrades** come from the fort. Every watchtower you knock down, and the gate, lets the team pick one. That is seven in all.
 - **The unicorn stands back.** In this game it is not in the middle. It stands well back on the side away from the fort, so the orcs have a long march and you have a long walk. A dragon or two out in front, where the war parties form up, is worth having.
-- **The fort** fills the far end of the clearing. It shows as red squares on your radar. The keep is the biggest thing there is: a tower on a tower, with a turret at each corner, the orcs' washing on a line, and a green bean glowing in a cage on top. Around it is a wide yard, and around the yard a tall fence of logs that nothing gets over or through.
+- **The fort** fills nearly half of the clearing. It shows as red squares on your radar. The keep is huge, and by far the biggest thing there is: a tower on a tower, with a turret at each corner, the orcs' washing on a line, and a green bean glowing in a cage on top. Around it is a wide yard, and around the yard a tall fence of logs that nothing gets over or through.
 - **Watchtowers.** Four stand out in front. The archer on each one shoots at any player who comes close. Sidestep the arrows, or knock the tower down. Two more stand inside the yard, either side of the way to the keep. Nothing can touch those until the gate is down, and they shoot at nobody outside.
 - **The gate** is the only way in. It has a sign over it with a unicorn's horn crossed out. Throw fluff at it until it falls. Then you can walk into the yard, and reach the keep and the two towers that guard it.
-- **The keep** is what you came for. When it is half knocked down, the chief storms out. Knock it down all the way and you win.
+- **The keep** is what you came for, and it is too big to knock down. Its door is not. Throw fluff at the keep until the door gives way. When the door is half broken, the chief storms out. When it falls, the doorway stands open, with a green ring in it.
+- **Get inside.** The raid is won when one animal walks in through the doorway. The war parties keep coming until then, so do not hang about. You cannot get in on a dragon: hop off first.
 - **Engineers** look after the fort. One will mend a watchtower or the gate that has been hit, and only one works on each. One will put a fallen watchtower back up, where it stood. A tower can be put back up only once, it is flimsier the second time, and knocking it down again wins no second upgrade. An Engineer with nothing to mend lays bear traps in front of the gate.
 - **War parties** come out of the gate every so often and march on the unicorn. They get tougher as the raid goes on, and after the tenth, every party is a little bigger than the one before. So do not dawdle. Somebody has to stay back and guard, or leave dragons to do it.
-- **Dragons help, a little.** With no orc in reach, a dragon turns on the fort, and a sidekick will attack whatever part of the fort you aim at. But the logs are thick, and dragon fire does less than a third of its usual harm to them. Fluff is what knocks a fort down. Aim at a part to see how much of it is left.
+- **Dragons help, a little.** With no orc in reach, a dragon turns on the fort, the keep's door too, and a sidekick will attack whatever part of the fort you aim at. But the logs are thick, and dragon fire does less than a third of its usual harm to them. Fluff is what knocks a fort down. Aim at a part to see how much of it is left.
 - **Super dragons stay with the unicorn.** In a raid a super dragon flies its circles around the unicorn, not around the fort. It used to circle the middle of the clearing, close enough to knock the whole fort down by itself while everybody watched.
 - **Grim orcs keep wargs.** On Grim, the first time each watchtower falls, the orcs let some wargs out, and they go for whoever is closest.
 

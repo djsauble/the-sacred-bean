@@ -330,7 +330,7 @@ export const HEADLINES = {
     lost: ['The bean is lost', 'The orcs got their bean', 'So close'],
   },
   storm: {
-    won: ['The fortress has fallen', 'Seconds are served', 'Fluff beats logs', 'The keep is down', 'Bean number two'],
+    won: ['You are in', 'The door is down', 'Fluff beats logs', 'Knock knock', 'Wipe your paws'],
     lost: ['The raid has failed', 'The unicorn was left alone', 'Back to camp'],
   },
 };
@@ -364,13 +364,13 @@ const ENDINGS = {
   },
   storm: {
     won: [
-      { text: 'The keep is down and the bean is out. The unicorn swallows it before anyone can object.' },
-      { text: 'The orcs watch their fort fall over. One of them starts a slow clap, and is stopped.' },
-      { text: 'Fluff beats logs. The orcs will build the next fort out of something sturdier.' },
-      { text: 'The fortress is a campfire now. The unicorn toasts its bean and shares none of it.' },
-      { text: 'The orcs are homeless and beanless. They blame each other, loudly.' },
+      { text: 'The door is down and you are inside the keep. It is dark in here, and it smells of socks.' },
+      { text: 'The orcs in the yard watch you walk in. One of them starts a slow clap, and is stopped.' },
+      { text: 'Fluff beats logs. The orcs will make the next door out of something sturdier.' },
+      { text: 'You are in. Somewhere in here is the bean, and somebody very big is sitting on it.' },
+      { text: 'The door is firewood. The orcs blame each other, loudly.' },
       { text: 'Not a scratch on the unicorn. It watched the whole raid like a show.', when: (g) => g.unicorn.hp >= g.unicorn.maxHp * 0.98 },
-      { text: 'The super dragon lands on the wreck of the keep, and all three heads say they did most of it.', when: (g) => g.supers.length >= 1 },
+      { text: 'The super dragon lands on the roof of the keep, and all three heads say they did most of it.', when: (g) => g.supers.length >= 1 },
       { text: 'The unicorn was nearly done for back at camp. It says you took your time.', when: (g) => g.unicorn.hp < g.unicorn.maxHp * 0.3 },
       { text: 'You left the watchtowers standing and went straight for the keep. The archers are still up there, feeling silly.', when: (g) => g.forts.some((f) => f.kind === 'watch' && f.hp > 0) },
     ],
@@ -378,7 +378,7 @@ const ENDINGS = {
       { text: 'The orcs fetched their first bean back while you were busy with the second.' },
       { text: 'A raid needs someone to stay home. The unicorn would like to remind you of that.' },
       { text: 'The keep still stands, and the orcs have two beans again.' },
-      { text: 'So close. The keep was about to go when the unicorn did.', when: (g) => g.keep && g.keep.hp < g.keep.maxHp * 0.3 },
+      { text: 'So close. The door was about to go when the unicorn did.', when: (g) => g.keep && g.keep.hp < g.keep.maxHp * 0.3 },
     ],
   },
 };

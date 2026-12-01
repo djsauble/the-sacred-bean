@@ -428,7 +428,7 @@ function startUpgrades() {
 
 const GOALS = {
   guard: 'Your job: protect the pink unicorn. Throw fluff at the orcs, and hatch dragons to help. If the unicorn runs out of health, the orcs take their bean back and you lose.',
-  storm: 'Your job: knock down the keep, where the green bean glows. Orcs will march out of the gate to get the unicorn, so somebody has to guard it. If the unicorn runs out of health, you lose.',
+  storm: 'Your job: get inside the keep, where the green bean glows. Knock down the gate, break down the keep\u2019s door, and walk in. Orcs will march out of the gate to get the unicorn, so somebody has to guard it. If the unicorn runs out of health, you lose.',
 };
 
 // The story card: what has happened, what to do about it, and which buttons do what.

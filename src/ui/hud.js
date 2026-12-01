@@ -394,13 +394,14 @@ export class Hud {
       this.remark(game, e);
       if (e.type === 'waveStart' || e.type === 'party') this.said.clear();
       if (e.type === 'waveStart') this.announce(`Wave ${e.wave + 1} of ${game.waveCount}`, WAVE_HINTS[e.wave] || '', 4.2, tale.guard.beats[e.wave] || '');
-      else if (e.type === 'raidStart') this.announce('Storm the fortress', 'Knock down the keep. Do not leave the unicorn alone.', 4.2);
+      else if (e.type === 'raidStart') this.announce('Storm the fortress', 'Break down the keep\u2019s door and get inside. Do not leave the unicorn alone.', 4.2);
       else if (e.type === 'party' && e.wave < PARTY_HINTS.length) this.announce(`War party ${e.wave + 1}`, PARTY_HINTS[e.wave], 3);
       else if (e.type === 'fortDown' && e.built) this.flashAll(pickOne(QUIPS.builtDown));
       else if (e.type === 'dogs') this.flashAll(pickOne(QUIPS.dogs), true);
       else if (e.type === 'fortDown' && e.kind === 'watch') this.announce('Watchtower down', e.left ? `${e.left} still standing.` : 'That was the last one.', 2.6);
-      else if (e.type === 'fortDown' && e.kind === 'gate') this.announce('The gate is down', 'The way to the keep is open.', 3.2);
-      else if (e.type === 'lastStand') this.announce(`${tale.chief} storms out`, 'The keep is cracking, and he has come to stop you.', 3.6);
+      else if (e.type === 'fortDown' && e.kind === 'gate') this.announce('The gate is down', 'The way to the keep is open. Now for its door.', 3.2);
+      else if (e.type === 'fortDown' && e.kind === 'keep') this.announce('The door is down', 'Get inside the keep! Walk in through the doorway.', 6);
+      else if (e.type === 'lastStand') this.announce(`${tale.chief} storms out`, 'The door is cracking, and he has come to stop you.', 3.6);
       else if (e.type === 'waveClear' && e.wave < game.waveCount - 1) this.announce('Wave cleared', `The team earns ${e.bonus} beans.`, 3, pickOne(QUIPS.waveClear));
       else if (e.type === 'buildFail') this.flash(e.player, FAIL_TEXT[e.reason] || 'Not here.', true);
       else if (e.type === 'upgrade') this.announce(UPGRADES[e.id].name, UPGRADES[e.id].text, 4.5);
@@ -496,7 +497,7 @@ export class Hud {
       // The gate first, and the keep once the gate is down.
       const part = game.gate.hp > 0 ? game.gate : game.keep;
       const towers = game.forts.filter((f) => f.kind === 'watch' && f.hp > 0).length;
-      set(this.fortName, part.def.name);
+      set(this.fortName, game.breached ? 'Get inside!' : part.def.name);
       this.fortFill.style.width = `${Math.max(0, (part.hp / part.maxHp) * 100).toFixed(1)}%`;
       set(this.fortNote, towers ? `${towers} ${towers === 1 ? 'watchtower' : 'watchtowers'}` : '');
     }
@@ -666,7 +667,7 @@ export class Hud {
       const h = Math.max(5 * u, f.def.radius * k);
       c.strokeStyle = '#ff6b5e';
       c.lineWidth = 2 * u;
-      if (f.hp > 0) {
+      if (f.hp > 0 || f.kind === 'keep') {
         c.fillStyle = f.kind === 'keep' ? '#ff6b5e' : 'rgba(255,107,94,0.55)';
         c.fillRect(x - h, y - h, h * 2, h * 2);
         if (f.kind === 'keep') { c.fillStyle = '#9dff5a'; c.beginPath(); c.arc(x, y, 3.5 * u, 0, Math.PI * 2); c.fill(); }

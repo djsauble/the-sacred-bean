@@ -22,6 +22,8 @@ import { yawTo } from '../sim/game.js';
 const TAU = Math.PI * 2;
 const WHITE3 = [1, 1, 1];
 const RAGE_TINT = [1.4, 0.72, 0.66];
+// How wide the models of the keep and the gate are as built. They are drawn bigger or smaller to match FORT.
+const FORT_SIZE = { keep: 4.6, gate: 2.7 };
 const AIM_RGB = [0.45, 1, 0.3]; // the ring around what a dragon's rider is aiming at: the green of a locked crosshair
 // What each kind of special fluff looks like in the air.
 const FLUFF_RGB = { ember: [1, 0.5, 0.15], frost: [0.55, 0.85, 1], boom: [0.75, 0.5, 1], cyborg: [1, 0.25, 0.4], mother: [1, 0.85, 0.4] };
@@ -74,7 +76,7 @@ export class Renderer {
       yarn: buildYarn(gl),
       towers: Object.fromEntries(DRAGON_ORDER.map((type) => [type, buildTower(gl, type)])),
       sidekicks: Object.fromEntries(DRAGON_ORDER.map((type) => [type, buildSidekick(gl, type)])),
-      forts: { keep: buildKeep(gl), watch: buildWatchtower(gl), gate: buildGate(gl) },
+      forts: { keep: buildKeep(gl), keepOpen: buildKeep(gl, true), watch: buildWatchtower(gl), gate: buildGate(gl) },
       rubble: buildRubble(gl),
       trap: buildTrap(gl),
       arrow: buildArrow(gl),
@@ -741,12 +743,11 @@ export class Renderer {
           }
           break;
         case 'fortDown': {
-          const r = e.radius, tall = FORT[e.kind].scale * 1.6;
+          const r = e.radius, tall = e.kind === 'keep' ? 5 : FORT[e.kind].scale * 1.6;
           for (let i = 0; i < 5; i++) {
             this.burst(this.smoke, 12, e.x, 0.6 + (i / 5) * tall, e.z, 3 + r, { color: [0.6, 0.5, 0.4], life: 1.3, size: 0.9 * r, grow: 2.2, a: 0.7, drag: 2, up: 1 });
           }
           this.burst(this.sparks, 40, e.x, 1.5, e.z, 8, { color: [1, 0.8, 0.4], life: 0.9, size: 0.18, a: 1, gravity: 9, up: 6 });
-          if (e.kind === 'keep') this.burst(this.sparks, 60, e.x, KEEP_BEAN_Y, e.z, 9, { color: [0.6, 1, 0.35], life: 1.6, size: 0.3, a: 1, gravity: 4, up: 4 });
           break;
         }
         case 'lastStand':
@@ -1022,6 +1023,17 @@ export class Renderer {
 
     // The fort: what still stands, and heaps where the rest was.
     for (const f of game.forts) {
+      // The keep and the gate are drawn as big as the rules say they are.
+      const big = FORT_SIZE[f.kind] ? f.def.radius / FORT_SIZE[f.kind] : 1;
+      if (f.hp <= 0 && f.kind === 'keep') {
+        // The keep does not fall. Its door does, and then the doorway stands open.
+        this.place(f.x, 0, f.z, Math.PI, big);
+        this.add(M.forts.keepOpen, null);
+        this.shadow(f.x, f.z, f.def.radius * 1.5);
+        // A ring in the doorway, to say: in here.
+        this.ring(f.x, f.z + f.def.radius - 0.4, FORT.keep.door, [0.6, 1, 0.35], 0.6 + Math.sin(t * 5) * 0.3);
+        continue;
+      }
       if (f.hp <= 0) {
         this.place(f.x, 0, f.z, f.id, f.def.radius / 1.3);
         this.add(M.rubble, null);
@@ -1029,7 +1041,7 @@ export class Renderer {
       }
       const hurt = 1 - f.hp / f.maxHp;
       const dim = f.rising ? 1 : 1 - hurt * 0.35;
-      this.place(f.x, 0, f.z, f.kind === 'watch' ? 0 : Math.PI);
+      this.place(f.x, 0, f.z, f.kind === 'watch' ? 0 : Math.PI, big);
       // A tower the engineers are still hammering together is only as tall as they have got.
       if (f.rising) scale(this.base, 0, 1, 0.2 + 0.8 * (f.hp / f.maxHp), 1);
       this.add(M.forts[f.kind], null, { flash: f.flash > 0 ? 0.3 : 0, tint: [dim, dim, dim] });
@@ -1118,7 +1130,7 @@ export class Renderer {
     }
     // The orcs' spare bean glows on top of the keep, where everyone can see what they came for.
     const keep = game.keep;
-    if (keep && keep.hp > 0) this.sparks.sprite(keep.x, KEEP_BEAN_Y, keep.z, 3.4 + Math.sin(t * 2.5) * 0.4, 0.5, 1, 0.3, 0.3);
+    if (keep) this.sparks.sprite(keep.x, KEEP_BEAN_Y * (keep.def.radius / FORT_SIZE.keep), keep.z, 4.6 + Math.sin(t * 2.5) * 0.5, 0.5, 1, 0.3, 0.3);
     // Laser beams: a bright core in a red glow, fading fast.
     for (const b of this.beams) {
       const k = 1 - b.t / 0.22;

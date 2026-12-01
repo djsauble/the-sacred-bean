@@ -879,7 +879,7 @@ test('the fence and the gate keep players and fluff out of the yard', () => {
   assert.ok(Math.hypot(p.x - keep.x, p.z - keep.z) > out, 'still outside');
 });
 
-test('the gate falls, the keep opens, the chief comes out, and knocking down the keep wins', () => {
+test('the gate falls, the keep opens, the chief comes out, and getting in through the broken door wins', () => {
   const game = stormGame();
   const p = game.players[0];
   p.invuln = 1e9;
@@ -908,10 +908,23 @@ test('the gate falls, the keep opens, the chief comes out, and knocking down the
   assert.ok(game.orcs.some((o) => o.def.boss), 'the chief is out');
   assert.equal(game.phase, 'wave');
   game.damageFort(keep, keep.maxHp, 0);
-  assert.equal(game.phase, 'won');
-  assert.ok(game.score > FORT.keep.score);
+  assert.equal(game.breached, true);
   game.step(DT, [idle]);
-  assert.equal(game.choice, null, 'there is nothing to pick once the keep is down');
+  assert.equal(game.phase, 'wave', 'the door is down, but nobody is inside yet');
+  assert.equal(game.choice, null, 'there is nothing to pick for the door');
+  game.orcs.length = 0; game.spawnQueue.length = 0; game.partyTimer = 1e9;
+  // The keep still stands. There is no way in through its wall.
+  p.x = keep.x + keep.def.radius + 3; p.z = keep.z; p.yaw = yawTo(-1, 0); p.vx = 0; p.vz = 0;
+  run(game, 2, [{ ...idle, move: 1 }]);
+  assert.equal(game.phase, 'wave');
+  assert.ok(Math.hypot(p.x - keep.x, p.z - keep.z) > keep.def.radius);
+  // The way in is the doorway, on the side that faces the gate.
+  p.x = keep.x; p.z = keep.z + keep.def.radius + 3; p.yaw = yawTo(0, -1); p.vx = 0; p.vz = 0;
+  game.events.length = 0;
+  run(game, 2, [{ ...idle, move: 1 }]);
+  assert.equal(game.phase, 'won');
+  assert.ok(types(game).includes('inside'));
+  assert.ok(game.score > FORT.keep.score);
 });
 
 test('bots can storm a gentle fortress', () => {

@@ -83,7 +83,7 @@ function nextBuild(game, mem, skip = 0) {
 }
 
 // What a bot should knock down next: the nearest watchtower, then the gate, then the towers in
-// the yard, then the keep. A tower the engineers have put back up is left alone once the gate is down.
+// the yard, then the keep's door. A tower the engineers have put back up is left alone once the gate is down.
 function siegeTarget(game, p) {
   const gateDown = game.gate && game.gate.hp <= 0;
   let best = null, bd = Infinity;
@@ -327,6 +327,13 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     }
     if (close) { foe = close; fd = 0; }
     const target = pressed || close ? null : siegeTarget(game, p);
+    if (!target && !pressed && !close && game.breached) {
+      // The door is down. Line up with the doorway, and walk in.
+      const K = FORT.keep;
+      const lined = Math.abs(p.x - K.x) < 0.9 && p.z < K.z + K.radius + 6;
+      if (lined) goTo(K.x, K.z + 1, 0.3); else goTo(K.x, K.z + K.radius + 3.5, 0.5);
+      return finish();
+    }
     if (target) {
       // Shoot the keep, and the towers in the yard, from just inside the yard. Shoot the gate from
       // off to one side, out of the way of the war parties that come marching out of it.
