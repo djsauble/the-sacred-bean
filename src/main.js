@@ -500,11 +500,14 @@ function updateLobby(dt) {
   const demo = app.demo;
   if (demo.over || demo.time > 420) startDemo();
   const steps = Math.max(1, Math.ceil(dt / (1 / 45)));
-  for (let i = 0; i < steps; i++) {
-    app.demo.step(dt / steps, app.demoBots.map((m, k) => botInput(app.demo, k, m, dt / steps)));
+  try {
+    for (let i = 0; i < steps; i++) {
+      app.demo.step(dt / steps, app.demoBots.map((m, k) => botInput(app.demo, k, m, dt / steps)));
+    }
+    renderer.handleEvents(app.demo, app.demo.events);
+  } finally {
+    app.demo.events.length = 0; // see the same thing in updatePlaying
   }
-  renderer.handleEvents(app.demo, app.demo.events);
-  app.demo.events.length = 0;
 }
 
 // A camera that circles slowly around (cx, cz), looking at a spot `look` high.
@@ -722,13 +725,20 @@ function updatePlaying(dt) {
   }
 
   const steps = Math.max(1, Math.ceil(dt / (1 / 45)));
-  for (let i = 0; i < steps; i++) game.step(dt / steps, inputs);
-  renderer.handleEvents(game, game.events);
-  audio.handleEvents(game.events);
-  hud.handleEvents(game, game.events);
-  game.events.length = 0;
+  try {
+    for (let i = 0; i < steps; i++) game.step(dt / steps, inputs);
+    renderer.handleEvents(game, game.events);
+    audio.handleEvents(game.events);
+    hud.handleEvents(game, game.events);
+  } finally {
+    // Whatever went wrong, these events are done with. Left in the list, they would be
+    // played again on every frame after this one.
+    game.events.length = 0;
+  }
   audio.setIntensity(game.over ? 1 : musicLevel(game));
-  hud.update(game, dt);
+  // The words on screen are kept apart from the rules: a bug in them must not stop the game
+  // from ending, or from being left.
+  guard('words on screen', () => hud.update(game, dt));
 
   if (game.over) {
     app.overTimer += dt;
@@ -788,6 +798,21 @@ function showOver(game) {
 
 // ------------------------------------------------------------------- loop
 
+// A bug must not stop the game. Each part of a frame runs inside a guard: an error in it is
+// logged, the rest of the frame goes on without that part, and the next frame tries again.
+// An error that comes back on every frame is logged once, and counted after that.
+app.errors = new Map(); // what has gone wrong, and how many times: look here from the console
+function guard(part, run) {
+  try {
+    run();
+  } catch (err) {
+    const key = `${part}: ${(err && err.stack) || err}`;
+    const count = (app.errors.get(key) || 0) + 1;
+    app.errors.set(key, count);
+    if (count === 1) console.error(`The Sacred Bean: something went wrong in the ${part}. The game carries on.`, err);
+  }
+}
+
 let last = performance.now() / 1000;
 function frame(ms) {
   const now = ms / 1000;
@@ -796,46 +821,47 @@ function frame(ms) {
   app.time += dt;
   const w = window.innerWidth, h = window.innerHeight;
 
+  if (app.mode === 'lobby') guard('title page', () => updateLobby(dt));
   if (app.mode === 'lobby') {
-    updateLobby(dt);
-    if (app.mode === 'lobby') {
+    guard('picture', () => {
       // In a raid, the camera swings between the unicorn and the fort, so both are seen.
       const dh = app.demo.home;
       renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: app.demo.delve ? mazeCam(app.time) : orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
-    }
+    });
   }
-  if (app.mode === 'playing') {
-    updatePlaying(dt);
-  }
-  if (app.mode === 'playing') {
-    const game = app.game;
-    const step = app.paused ? 0 : dt;
-    if (app.briefing) {
-      renderer.render(game, [{ x: 0, y: 0, w, h, cam: briefCam(game, app.time), player: -1 }], app.time, dt);
-    } else if (app.debugCam) {
-      hud.layout([], app.players.length);
-      const cam = typeof app.debugCam === 'function' ? app.debugCam(game) : app.debugCam;
-      renderer.render(game, [{ x: 0, y: 0, w, h, cam, player: -1 }], app.time, step);
-    } else if ((game.over && app.overTimer > 1.2) || params.get('view') === 'orbit') {
-      hud.layout([], app.players.length);
-      renderer.render(game, [{ x: 0, y: 0, w, h, cam: game.delve ? mazeCam(app.time) : orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8, game.home.x, game.home.z), player: -1 }], app.time, step);
-    } else {
-      const n = app.players.length;
-      const rects = layoutViews(n, w, h);
-      hud.layout(rects, n);
-      const views = rects.map((r, i) => ({
-        ...r,
-        player: i < n ? i : -1,
-        behind: i < n && app.players[i].view === 'behind',
-        steady: app.steady,
-        cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : game.delve ? mazeCam(app.time) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
-      }));
-      renderer.render(game, views, app.time, step);
-      hud.drawLabels(game, (i, x, y, z) => renderer.project(i, x, y, z));
-    }
-  }
+  if (app.mode === 'playing') guard('game', () => updatePlaying(dt));
+  if (app.mode === 'playing') guard('picture', () => drawPlaying(dt, w, h));
   input.endFrame();
   requestAnimationFrame(frame);
+}
+
+// Draws a frame of the game that is being played.
+function drawPlaying(dt, w, h) {
+  const game = app.game;
+  const step = app.paused ? 0 : dt;
+  if (app.briefing) {
+    renderer.render(game, [{ x: 0, y: 0, w, h, cam: briefCam(game, app.time), player: -1 }], app.time, dt);
+  } else if (app.debugCam) {
+    hud.layout([], app.players.length);
+    const cam = typeof app.debugCam === 'function' ? app.debugCam(game) : app.debugCam;
+    renderer.render(game, [{ x: 0, y: 0, w, h, cam, player: -1 }], app.time, step);
+  } else if ((game.over && app.overTimer > 1.2) || params.get('view') === 'orbit') {
+    hud.layout([], app.players.length);
+    renderer.render(game, [{ x: 0, y: 0, w, h, cam: game.delve ? mazeCam(app.time) : orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8, game.home.x, game.home.z), player: -1 }], app.time, step);
+  } else {
+    const n = app.players.length;
+    const rects = layoutViews(n, w, h);
+    hud.layout(rects, n);
+    const views = rects.map((r, i) => ({
+      ...r,
+      player: i < n ? i : -1,
+      behind: i < n && app.players[i].view === 'behind',
+      steady: app.steady,
+      cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : game.delve ? mazeCam(app.time) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
+    }));
+    renderer.render(game, views, app.time, step);
+    hud.drawLabels(game, (i, x, y, z) => renderer.project(i, x, y, z));
+  }
 }
 
 loadPrefs();
