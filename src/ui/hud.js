@@ -326,6 +326,23 @@ export class Hud {
     const list = this.worldLabels(game);
     this.views.forEach((v, i) => {
       if (v.box.hidden) return;
+      // On a dragon, the crosshair goes to whatever the aim help has hold of, so there is no
+      // doubt which orc that is. With no orc, it marks the spot on the ground being aimed at.
+      const p = game.players[i];
+      let cx = 0, cy = 0;
+      if (p && p.riding != null) {
+        const mark = p.aimTarget, spot = mark || game.rideSpot(p);
+        const high = !mark ? 0 : mark.fort ? 2 : mark.def.flies ? 1.9 : mark.def.scale * 0.9;
+        const at = project(i, spot.x, high, spot.z);
+        if (at) {
+          cx = Math.round(Math.max(12, Math.min(v.w - 12, at.x)) - v.w / 2);
+          cy = Math.round(Math.max(12, Math.min(v.h - 12, at.y)) - v.h / 2);
+        }
+      }
+      if (v.cross._x !== cx || v.cross._y !== cy) {
+        v.cross._x = cx; v.cross._y = cy;
+        v.cross.style.transform = cx || cy ? `translate(${cx}px, ${cy}px)` : '';
+      }
       const seen = new Set();
       const top = v.box.classList.contains('toprow') ? 96 : 34; // clear of the strip across the top
       for (const L of list) {
@@ -507,7 +524,7 @@ export class Hud {
       let pick;
       const steed = game.mount(p);
       if (steed) {
-        pick = `Riding <span style="border-bottom:3px solid ${SUPER_COLOR}">${this.nameOf(steed)}</span> · <kbd>${k.jump}</kbd> hop off<br><span class="small">It flies where you steer. Clubs cannot reach you up here. Arrows can.</span>`;
+        pick = `Riding <span style="border-bottom:3px solid ${SUPER_COLOR}">${this.nameOf(steed)}</span> · <kbd>${k.jump}</kbd> hop off<br><span class="small">Aim with the ring on the ground. It takes hold of the orc nearest to it. Clubs cannot reach you up here. Arrows can.</span>`;
       } else if (pv && pv.mode === 'upgrade') {
         const level = pv.tower.level;
         pick = `<kbd>${k.build}</kbd> Grow this ${DRAGONS[pv.type].name} · <b class="cost">${pv.cost}</b> beans`;

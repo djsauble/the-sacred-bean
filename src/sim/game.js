@@ -1239,6 +1239,7 @@ export class Game {
   // Aim help: find the orc closest to the middle of the player's view. With no orc there,
   // a part of the fort will do.
   findAimTarget(p) {
+    if (p.riding != null) return this.findRideTarget(p);
     let best = null, bestScore = Infinity;
     const look = (o, extra) => {
       if (o.hp <= 0) return;
@@ -1252,6 +1253,33 @@ export class Game {
     };
     for (const o of this.orcs) if (!this.hiddenInFog(o, p)) look(o, 0);
     for (const f of this.forts) if (f.open) look(f, 10);
+    return best;
+  }
+
+  // The spot on the ground that a player on a super dragon is aiming at: out in front of the
+  // dragon, where the rider is looking.
+  rideSpot(p) {
+    const ahead = SUPER.ride.aim.ahead;
+    return { x: p.x - Math.sin(p.yaw) * ahead, z: p.z - Math.cos(p.yaw) * ahead };
+  }
+
+  // Aim help from a dragon's back. Up there the orcs are spread out below, not lined up in
+  // front, so it takes the orc nearest the spot the rider is aiming at, from well around it.
+  findRideTarget(p) {
+    const A = SUPER.ride.aim;
+    const spot = this.rideSpot(p);
+    const reach = A.radius * this.fx.aimRange;
+    let best = null, bestScore = Infinity;
+    const look = (o, extra) => {
+      if (o.hp <= 0) return;
+      const d = Math.hypot(o.x - spot.x, o.z - spot.z) - o.def.radius;
+      if (d > reach) return;
+      // The orc it has already is hard to shake off, so the aim does not hop from one to the next.
+      const s = d + extra - (o === p.aimTarget ? A.sticky : 0);
+      if (s < bestScore) { bestScore = s; best = o; }
+    };
+    for (const o of this.orcs) if (!this.hiddenInFog(o, p)) look(o, 0);
+    for (const f of this.forts) if (f.open) look(f, 100);
     return best;
   }
 
@@ -1283,6 +1311,7 @@ export class Game {
     const x = p.x + fx * 0.5 + rx * 0.22;
     const z = p.z + fz * 0.5 + rz * 0.22;
     const y = 0.8 + p.y;
+    const sky = p.riding != null;
     let dx = fx, dz = fz, vy = 0;
     // Throw at where the mark will be when the fluff gets there, `my` above the ground.
     const throwAt = (mx, mz, mvx, mvz, my) => {
@@ -1296,12 +1325,18 @@ export class Game {
     };
     if (target) throwAt(target.x, target.z, target.vx, target.vz, target.def.scale * 0.95);
     else if (friend) throwAt(friend.x, friend.z, friend.vx, friend.vz, friend.y + (friend.dizzy > 0 ? 0.4 : 0.8));
+    else if (sky) {
+      // From a dragon's back, with no orc to aim at, the fluff comes down on the spot the rider is aiming at.
+      const spot = this.rideSpot(p);
+      throwAt(spot.x, spot.z, 0, 0, 0);
+    }
     p.thrown++;
     const pet = this.petFluff(p);
     this.puffs.push({
       id: this.nextId++, owner: p.index, x, z, y,
       vx: dx * PUFF.speed, vz: dz * PUFF.speed, vy, life: PUFF.life,
       kind: pet ? pet.type : null, pet: pet ? pet.id : 0, seen: null,
+      sky, // thrown from a dragon's back: it flies over everything until it has come down
       pal: !target && friend ? friend.index : -1, // the friend it was thrown to, if it was
     });
     p.throwAnim = 1;
@@ -3101,7 +3136,12 @@ export class Game {
       const x0 = f.x, z0 = f.z;
       f.x += f.vx * dt; f.z += f.vz * dt; f.y += f.vy * dt;
       f.life -= dt;
-      if (f.life <= 0 || f.y < 0) { f.done = true; continue; }
+      // Fluff that hits the ground is done. Fluff from a dragon's back comes down steeply, so it
+      // still gets to hit whatever is at the spot where it lands.
+      const landed = f.y < 0;
+      if (f.life <= 0 || (landed && !f.sky)) { f.done = true; continue; }
+      // And on its way down it flies over the heads of the orcs it has not come down to yet.
+      const over = (o) => f.sky && !o.fort && f.y > o.def.scale * 2 + 1;
       const sx = f.x - x0, sz = f.z - z0;
       const sl2 = sx * sx + sz * sz || 1e-6;
       // Closest point on this step's path to a circle.
@@ -3115,7 +3155,7 @@ export class Game {
         // Laser fluff does not stop. It hits everything in its way, once each.
         f.seen = f.seen || new Set();
         for (const o of [...this.orcs, ...this.forts]) {
-          if (o.hp <= 0 || f.seen.has(o.id) || (o.fort && !o.open)) continue;
+          if (o.hp <= 0 || f.seen.has(o.id) || (o.fort && !o.open) || over(o)) continue;
           if (near(o.x, o.z) > o.def.radius + PUFF.radius) continue;
           f.seen.add(o.id);
           this.hit(o, this.teamFluff(o, f, damage), f.owner);
@@ -3126,7 +3166,7 @@ export class Game {
       } else {
         let hit = null, hd = Infinity;
         for (const o of this.orcs) {
-          if (o.hp <= 0) continue;
+          if (o.hp <= 0 || over(o)) continue;
           if (near(o.x, o.z) > o.def.radius + PUFF.radius) continue;
           const d = Math.hypot(o.x - x0, o.z - z0);
           if (d < hd) { hd = d; hit = o; }
@@ -3156,6 +3196,7 @@ export class Game {
         }
       }
       for (const ob of this.obstacles) {
+        if (f.sky && f.y > ob.h) continue;
         if (near(ob.x, ob.z) < ob.r * 0.85) {
           f.done = true;
           this.emit('puffMiss', { x: f.x, z: f.z, y: f.y });
@@ -3164,11 +3205,16 @@ export class Game {
       }
       // Fluff sails over a low wall, but not over the fort's fence, or a log wall the engineers
       // have put up. Enough fluff knocks a log wall down.
-      const tall = f.done ? null : this.tallWall(x0, z0, f.x, f.z);
+      const wall = f.done ? null : this.tallWall(x0, z0, f.x, f.z);
+      const tall = wall && f.sky && f.y > wall.h ? null : wall; // from a dragon's back, fluff clears it
       if (tall) {
         f.done = true;
         this.emit('puffMiss', { x: f.x, z: f.z, y: f.y });
         if (tall.kind === 'palisade') this.hitWall(tall, damage, f.x, f.z);
+      }
+      if (landed && !f.done) {
+        f.done = true;
+        this.emit('puffMiss', { x: f.x, z: f.z, y: 0 });
       }
     }
     if (this.puffs.some((f) => f.done)) this.puffs = this.puffs.filter((f) => !f.done);

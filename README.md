@@ -116,7 +116,9 @@ Both choices are remembered for next time.
 - **Super dragons.** When you lead three sidekicks, press swap until you see Super Dragon, then build. For 50 beans the three merge into one huge dragon with three heads and a crown. It flies in circles over the whole clearing, and each head still makes its own attack, harder and from farther off than before. Every super dragon gets a name, and wears it on a tag over its head for as long as it flies. When it is too high up to see, the tag waits at the top of your view and points at it. The pause card lists the names too. Your sidekicks are gone, so your fluff goes back to plain until you grow more. The team can have two super dragons, or three with Room for One More.
 - **Riding.** Once the team has a super dragon, anybody can ride it, whoever made it. Press swap until you see Ride, then build, and you whistle. The nearest super dragon with nobody on it swoops down and picks you up. It has a saddle. Nobody knows who fitted it.
   - It flies where you steer, half again as fast as you can walk, over walls, stones, and orcs. Let go of the stick and it hovers.
-  - Its three heads keep fighting, and they go for whatever you aim at. You can still throw fluff, and it dives down onto the orcs.
+  - You aim at a spot on the ground, out in front of the dragon. You look straight down at it, so it is in the middle of your view, with a ring in your color around it. Aim help takes hold of the orc nearest that spot, from a long way around it, so you do not have to point the dragon exactly. That orc gets a bright green ring, and your crosshair jumps onto it.
+  - Its three heads keep fighting, and they go for the orc you aim at. You can still throw fluff. It comes down on the orc you aim at, over the heads of any orcs in between. With no orc near, it lands on the spot.
+  - From up there, fluff clears stones, walls, and log walls.
   - Your power button is a **Triple Blast** while you ride: all three heads fire at once, right away.
   - Clubs, teeth, and the chief's stomp cannot reach you up there. Arrows can.
   - Jump to hop off. Get knocked dizzy and you fall off. Either way the dragon goes back to its circle, ready for the next rider.
@@ -169,7 +171,7 @@ In each row, an upgrade leads to the one after it. You cannot be offered one unt
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons and riding them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
+Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
 
 ```sh
 npm test                # checks the rules of the game

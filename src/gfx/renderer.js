@@ -22,6 +22,7 @@ import { yawTo } from '../sim/game.js';
 const TAU = Math.PI * 2;
 const WHITE3 = [1, 1, 1];
 const RAGE_TINT = [1.4, 0.72, 0.66];
+const AIM_RGB = [0.45, 1, 0.3]; // the ring around what a dragon's rider is aiming at: the green of a locked crosshair
 // What each kind of special fluff looks like in the air.
 const FLUFF_RGB = { ember: [1, 0.5, 0.15], frost: [0.55, 0.85, 1], boom: [0.75, 0.5, 1], cyborg: [1, 0.25, 0.4], mother: [1, 0.85, 0.4] };
 const RAINBOW_RGB = RAINBOW.map(hexRgb);
@@ -942,6 +943,17 @@ export class Renderer {
       // is dizzy, or one that a bear trap has hold of.
       const stuck = p.trapped > 0 && game.players.length > 1;
       if (p.dizzy > 0 || stuck) this.ring(p.x, p.z, PLAYER.helpRadius, look.rgb, 0.5 + Math.sin(t * 6) * 0.2);
+      if (p.riding != null) {
+        // What a rider is aiming at. A ring in the rider's color marks the spot on the ground.
+        // When the aim help has hold of an orc, the orc gets a bright double ring, and the spot fades.
+        const spot = game.rideSpot(p), mark = p.aimTarget;
+        this.ring(spot.x, spot.z, mark ? 0.45 : 1.1 + Math.sin(t * 5) * 0.08, look.rgb, mark ? 0.4 : 0.85);
+        if (mark) {
+          const r = mark.def.radius + 0.6 + Math.sin(t * 9) * 0.1;
+          this.ring(mark.x, mark.z, r, AIM_RGB, 0.95);
+          this.ring(mark.x, mark.z, r + 0.42, look.rgb, 0.85);
+        }
+      }
     });
 
     for (const o of game.orcs) {

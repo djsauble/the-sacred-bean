@@ -2806,6 +2806,60 @@ test('upgrades for the team and the unicorn: bouncy fluff, big finish, piggy ban
   assert.equal(away.hp, away.maxHp);
 });
 
+// ------------------------------------------------- aiming from a dragon's back
+
+test('a rider aims at a spot on the ground, and aim help takes the orc nearest to it', () => {
+  const { game, sup, p } = superGame();
+  const A = SUPER.ride.aim;
+  mountUp(game, p);
+  run(game, 3, [idle]);
+  for (const h of sup.heads) h.cd = 1e9; // the heads hold their fire
+  p.yaw = yawTo(0, -1);
+  const spot = game.rideSpot(p);
+  assert.ok(Math.abs(spot.x - p.x) < 1e-9 && Math.abs(spot.z - (p.z - A.ahead)) < 1e-9, 'the spot is out in front');
+  // On foot, aim help wants an orc nearly dead ahead. From up here, it finds one well off to the side.
+  const side = orcAt(game, 'grunt', spot.x + A.radius - 1.5, spot.z);
+  side.hp = side.maxHp = 1000;
+  assert.ok(Math.abs(wrapAngle(yawTo(side.x - p.x, side.z - p.z) - p.yaw)) > PUFF.aimCone * 2);
+  game.step(DT, [idle]);
+  assert.equal(p.aimTarget, side);
+  // An orc nearer the spot takes its place, and one too far from the spot is left alone.
+  const near = orcAt(game, 'grunt', spot.x - 1, spot.z + 1);
+  near.hp = near.maxHp = 1000;
+  const far = orcAt(game, 'grunt', spot.x, spot.z - A.radius - 3);
+  game.step(DT, [idle]);
+  assert.equal(p.aimTarget, near);
+  near.hp = 0; side.hp = 0;
+  game.orcs = game.orcs.filter((o) => o.hp > 0);
+  game.step(DT, [idle]);
+  assert.equal(p.aimTarget, null, 'too far from the spot');
+  assert.equal(far.hp, far.maxHp);
+});
+
+test('fluff from a dragon comes down on what the rider aims at, over the heads of orcs in between', () => {
+  const { game, sup, p } = superGame();
+  mountUp(game, p);
+  run(game, 3, [idle]);
+  for (const h of sup.heads) h.cd = 1e9;
+  p.yaw = yawTo(0, -1);
+  const spot = game.rideSpot(p);
+  // With no orc about, the fluff lands on the spot.
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, fire: true }]);
+  run(game, 1, [idle]);
+  const miss = game.events.find((e) => e.type === 'puffMiss');
+  assert.ok(miss && Math.hypot(miss.x - spot.x, miss.z - spot.z) < 1.2, 'it lands where the rider was looking');
+  // An orc under the flight of the fluff is not hit. The one aimed at is.
+  const mark = orcAt(game, 'grunt', spot.x, spot.z);
+  const under = orcAt(game, 'grunt', p.x, p.z - 3);
+  mark.hp = mark.maxHp = 1000; under.hp = under.maxHp = 1000;
+  mark.stun = 1e9; under.stun = 1e9;
+  run(game, 1.5, [{ ...idle, fire: true }]);
+  assert.equal(p.aimTarget, mark);
+  assert.ok(mark.hp < 1000, 'the orc aimed at is hit');
+  assert.equal(under.hp, 1000, 'the fluff went over this one');
+});
+
 // ---------------------------------------------------------------- team help
 
 test('a friend who stands close opens a bear trap sooner, and a bear cub opens it at once', () => {
@@ -2890,7 +2944,7 @@ test('team fluff: two animals on one orc hit harder than one animal twice', () =
     grunt.hp = grunt.maxHp = 1000;
     grunt.stun = 1e9;
     for (const owner of owners) {
-      game.puffs.push({ id: game.nextId++, owner, x: 0, z: 22, y: 0.8, vx: 0, vz: -PUFF.speed, vy: 0, life: 1, kind: null, pet: 0, seen: null, pal: -1 });
+      game.puffs.push({ id: game.nextId++, owner, x: 0, z: 22, y: 0.8, vx: 0, vz: -PUFF.speed, vy: 0, life: 1, kind: null, pet: 0, seen: null, sky: false, pal: -1 });
       run(game, gap, [idle, idle]);
     }
     return { harm: 1000 - grunt.hp, events: types(game) };

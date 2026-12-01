@@ -495,6 +495,10 @@ export const SUPER = {
     reach: 2.6, // how close it has to come to pick somebody up
     swoop: 2.2, // and how low
     fetchSpeed: 17,
+    // Aiming from up there. The rider aims at a spot on the ground, `ahead` of the dragon, and
+    // looks straight at it. Aim help takes the orc nearest that spot, out to `radius` from it.
+    // An orc it has hold of counts as `sticky` closer, so the aim does not hop about.
+    aim: { ahead: 13, radius: 7.5, sticky: 1.2 },
     // The rider's power button is a triple blast: all three heads fire at once, right away.
     blast: { name: 'Triple Blast', cooldown: 8 },
   },

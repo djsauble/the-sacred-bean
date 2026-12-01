@@ -4,7 +4,7 @@ import { Game, yawTo } from './sim/game.js';
 import { botInput, makeBot } from './sim/bots.js';
 import {
   ANIMALS, ANIMAL_NAMES, ARENA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
-  POWERS, UPGRADES, UPGRADE_ORDER,
+  POWERS, SUPER, UPGRADES, UPGRADE_ORDER,
 } from './sim/config.js';
 import { STORY, FACTS, ending, chapters, pickOne } from './story.js';
 import { Renderer, layoutViews } from './gfx/renderer.js';
@@ -476,18 +476,26 @@ function musicLevel(game) {
   return game.wave >= game.waveCount - 1 ? 5 : 2 + Math.min(2, Math.floor(game.wave / 2.5));
 }
 
+// Where the camera sits for a player on a super dragon, as [how far behind the rider, how far
+// above]. Through the rider's eyes it is a little in front, and high enough to see over the
+// three heads. The view from behind is from high above the saddle, because from any lower
+// the dragon itself hides the orcs that the rider is aiming at.
+const RIDE_CAM = { eyes: [-1.7, PLAYER.eye + 2.7], behind: [1, 11.5] };
+
 // Where a player's camera is. Two things make it gentler for anyone who gets queasy:
 // the "steady" setting, which takes out every bob, shake, and sway, and the view from
 // behind, which is always steady and keeps the animal on screen as a fixed point to look at.
 function playerCam(game, p, seat, t, dt) {
   const behind = seat.view === 'behind';
   if (p.riding != null) {
-    // On a super dragon the camera is always steady, and looks down at the ground a long way below.
-    // From behind, it pulls back far enough to see the whole dragon.
+    // On a super dragon the camera is always steady. It looks straight down at the spot on the
+    // ground the rider is aiming at, so the middle of the view is where the fluff will land.
     seat.camY = p.y;
-    if (behind) return { x: p.x + Math.sin(p.yaw) * 9.5, y: p.y + 3.4, z: p.z + Math.cos(p.yaw) * 9.5, yaw: p.yaw, pitch: -0.33, roll: 0 };
-    // Through the rider's eyes, the camera sits high enough to see over the dragon's three heads.
-    return { x: p.x, y: p.y + PLAYER.eye + 2.7, z: p.z, yaw: p.yaw, pitch: -0.42, roll: 0 };
+    const ahead = SUPER.ride.aim.ahead;
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const [back, up] = behind ? RIDE_CAM.behind : RIDE_CAM.eyes;
+    const y = p.y + up;
+    return { x: p.x - fx * back, y, z: p.z - fz * back, yaw: p.yaw, pitch: -Math.atan2(y, ahead + back), roll: 0 };
   }
   const steady = app.steady || behind;
   // A steady camera rides only part of the way up a jump, and eases to its new height.
