@@ -3231,7 +3231,7 @@ test('inside the keep a super dragon walks behind its maker, knocks a hole in a 
   assert.ok(sup);
   run(game, 4, [idle]);
   assert.ok(sup.y < 3, 'it does not fly in here');
-  assert.ok(Math.hypot(sup.x - p.x, sup.z - p.z) < DELVE.super.behind + 1.5, 'it stays close');
+  assert.ok(Math.hypot(sup.x - p.x, sup.z - p.z) < Math.hypot(DELVE.super.behind, DELVE.super.side) + 1, 'it stays close');
   assert.ok(game.buildList(p).includes('bash') && game.buildList(p).includes('ride'));
   // Face a wall with a cell behind it.
   const at = M.center(1, 4);

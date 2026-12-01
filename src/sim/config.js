@@ -729,7 +729,8 @@ export const DELVE = {
   // Anybody can whistle for it and ride it along the floor. It is slower than in the open air,
   // it has to go round the walls like everybody else, and it is low enough that clubs can reach
   // its rider. `girth` is how much room it needs.
-  super: { size: 0.55, behind: 2.6, hover: 1.7, speed: 11, ride: 0.85, girth: 1.0 },
+  // It walks well behind, a little to one side: far enough back to be out of the way of a camera that follows its animal.
+  super: { size: 0.55, behind: 5.4, side: 0.8, hover: 1.7, speed: 11, ride: 0.85, girth: 1.0 },
   rideBlurb: 'Whistle, and a super dragon comes for you to climb on. It carries you down the passages, and bashes walls when you press build.',
   bash: { name: 'Bash a Wall', blurb: 'Your super dragon knocks a hole in the wall in front of you.', cooldown: 25, reach: 5.5 },
 };

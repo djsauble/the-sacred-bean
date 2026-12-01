@@ -2948,7 +2948,7 @@ export class Game {
   walkSuper(s, dt) {
     const S = DELVE.super;
     const p = this.players[s.owner] || this.players[0];
-    const tx = p.x + Math.sin(p.yaw) * S.behind, tz = p.z + Math.cos(p.yaw) * S.behind;
+    const tx = p.x + Math.sin(p.yaw) * S.behind - Math.cos(p.yaw) * S.side, tz = p.z + Math.cos(p.yaw) * S.behind + Math.sin(p.yaw) * S.side;
     const dx = tx - s.x, dz = tz - s.z;
     const d = Math.hypot(dx, dz);
     s.speedNow = Math.min(S.speed, d * 4);

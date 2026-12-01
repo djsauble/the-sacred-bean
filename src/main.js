@@ -648,6 +648,8 @@ function playerCam(game, p, seat, t, dt) {
     if (steady) return { x: p.x, y: 0.62 + lift, z: p.z, yaw: p.yaw, pitch: 0.12, roll: 0 };
     return { x: p.x, y: 0.62 + lift, z: p.z, yaw: p.yaw + Math.sin(t * 1.7) * 0.25, pitch: 0.12 + Math.sin(t * 2.3) * 0.08, roll: Math.sin(t * 2.9) * 0.3 };
   }
+  // On a super dragon inside the keep, the rider looks out over its heads, and down a little.
+  if (p.riding != null) return { x: p.x, y: PLAYER.eye + p.y + 1.25, z: p.z, yaw: p.yaw, pitch: -0.14, roll: 0 };
   if (steady) return { x: p.x, y: PLAYER.eye + lift, z: p.z, yaw: p.yaw, pitch: 0.02, roll: 0 };
   const run = p.vy === 0 ? Math.min(1, p.speedNow / 3) : 0;
   const bob = Math.abs(Math.sin(p.walk * 5)) * 0.05 * run;
