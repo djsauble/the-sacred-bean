@@ -23,6 +23,10 @@ import { yawTo } from '../sim/game.js';
 const TAU = Math.PI * 2;
 const WHITE3 = [1, 1, 1];
 const RAGE_TINT = [1.4, 0.72, 0.66];
+// A super dragon is big enough to hide the game behind it. So it is drawn see-through for
+// whoever is riding it, and for anybody whose camera is close to it: this faint, from `near`
+// dragon-sizes away or closer, and solid again from `far` dragon-sizes away.
+const SEE_THROUGH = { faint: 0.3, near: 2.2, far: 4 };
 // How wide the models of the keep and the gate are as built. They are drawn bigger or smaller to match FORT.
 const FORT_SIZE = { keep: 4.6, gate: 2.7 };
 const AIM_RGB = [0.45, 1, 0.3]; // the ring around what a dragon's rider is aiming at: the green of a locked crosshair
@@ -925,7 +929,8 @@ export class Renderer {
     else copy(this.bonePool, off, this.base);
     this.items.push({
       mesh: model.mesh, off, n: model.bones, tint: o.tint || WHITE3, flash: o.flash || 0,
-      alpha: o.alpha ?? 1, hide: o.hide ?? -2, x: this.base[12], z: this.base[14],
+      alpha: o.alpha ?? 1, hide: o.hide ?? -2, x: this.base[12], y: this.base[13], z: this.base[14],
+      fade: o.fade || null, // see SEE_THROUGH
     });
   }
 
@@ -1154,7 +1159,7 @@ export class Renderer {
         t, size: SUPER.size * small * pop * (1 + (1 - pop) * 0.5), aim: Math.max(-0.7, Math.min(0.7, aim)),
         // On its circle it leans into the turn. With a rider, it leans the way the rider steers.
         fire: sd.heads.map((h) => h.fireAnim), bank: sd.rider != null ? Math.max(-0.4, Math.min(0.4, game.players[sd.rider].turnVel * 0.14)) : sd.dir * -0.22 * pop, phase: sd.id,
-      });
+      }, { fade: { rider: sd.rider ?? -9, near: SEE_THROUGH.near * SUPER.size * small, far: SEE_THROUGH.far * SUPER.size * small } });
       this.shadow(sd.x, sd.z, 3.2 * small, 0.3);
     }
     for (const a of game.arrows) {
@@ -1465,16 +1470,23 @@ export class Renderer {
         if (it.hide === v.player && !v.behind) continue;
         const dx = it.x - cam.x, dz = it.z - cam.z;
         if (dx * fwd[0] + dz * fwd[2] < -6) continue;
+        // How solid it is in this view. Most things are the same in every view.
+        it.a = it.alpha;
+        if (it.fade) {
+          const F = it.fade, d = Math.hypot(dx, it.y - cam.y, dz);
+          const k = F.rider === v.player ? 0 : Math.max(0, Math.min(1, (d - F.near) / (F.far - F.near)));
+          it.a = Math.min(it.a, SEE_THROUGH.faint + (1 - SEE_THROUGH.faint) * k);
+        }
         visible.push(it);
       }
       const drawItems = (outline, ghosts) => {
         gl.uniform1f(P.u.uOutline, outline);
         for (const it of visible) {
-          if ((it.alpha < 1) !== ghosts) continue;
+          if ((it.a < 1) !== ghosts) continue;
           gl.uniformMatrix4fv(P.u.uBones, false, this.bonePool, it.off, it.n * 16);
           gl.uniform3fv(P.u.uTint, it.tint);
           gl.uniform1f(P.u.uFlash, it.flash);
-          gl.uniform1f(P.u.uAlpha, it.alpha);
+          gl.uniform1f(P.u.uAlpha, it.a);
           it.mesh.draw();
         }
       };

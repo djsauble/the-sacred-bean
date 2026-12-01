@@ -133,6 +133,7 @@ Both choices are remembered for next time.
   - Your power button is a **Triple Blast** while you ride: all three heads fire at once, right away.
   - Clubs, teeth, and the chief's stomp cannot reach you up there. Arrows can.
   - Jump to hop off. Get knocked dizzy and you fall off. Either way the dragon goes back to its circle, ready for the next rider.
+  - A super dragon is big enough to hide the game behind it. So it is drawn see-through for whoever is riding it, and for anybody whose view is close up against it. Everybody else sees it solid.
   - In a raid you can fly it to the fort. It will not set you down in the orcs' yard while the gate stands, and your fluff does nothing to the keep until then.
 - **Walls.** Every clearing has a few long, low walls. Orcs cannot climb them. Most walk around the ends, which bends their path and bunches them up. Brutes smash through. You can jump over a wall, or stand on top of one, and your fluff flies over it. Look at where the walls are before you choose where to hatch a dragon.
 - **Barricades** are an upgrade. Once you have it, swap to the barricade and build one like a dragon, for 10 beans. It lies across the way you are facing. Orcs walk around it or stop to smash it. Spiked Barricades are tougher and prick any orc that hits them.
