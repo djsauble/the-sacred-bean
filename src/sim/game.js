@@ -1534,7 +1534,7 @@ export class Game {
     this.bank -= pv.cost;
     if (pv.mode === 'merge') {
       this.mergePets(p);
-      p.preview = this.buildPreview(p);
+      this.freshPreviews();
       return;
     }
     p.stats.built++;
@@ -1567,7 +1567,14 @@ export class Game {
       });
       this.emit('towerBuilt', { player: p.index, x: pv.x, z: pv.z, dragon: pv.type });
     }
-    p.preview = this.buildPreview(p);
+    this.freshPreviews();
+  }
+
+  // Something was built, so what every player would build next has changed, not only the
+  // builder's. Two players can be looking at the same dragon: when one of them grows it, the
+  // other must not be left looking at the dragon it was. A player on a super dragon builds nothing.
+  freshPreviews() {
+    for (const q of this.players) if (q.preview && q.riding == null) q.preview = this.buildPreview(q);
   }
 
   sidekicksOf(p) {

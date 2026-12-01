@@ -199,6 +199,39 @@ test('each player leads only so many sidekicks, and later dragons stay on their 
   assert.equal(p.preview.ok, false);
 });
 
+test('when one player grows a dragon, a friend looking at the same dragon sees it as it is now', () => {
+  const game = openGame({ players: [{}, {}, {}], seed: 3 });
+  game.phaseTimer = 1e9;
+  game.bank = 5000;
+  // The first and third players stand side by side, in front of the same young dragon.
+  const [a, , b] = game.players;
+  game.towers.push(tower('mother', 12, 0, { level: 1 }));
+  a.x = 11.7; a.z = TOWER.reach; a.yaw = 0;
+  b.x = 12.3; b.z = TOWER.reach; b.yaw = 0;
+  // The third player leads a full set of sidekicks, so the dragon it grows stays on its roost.
+  for (let i = 0; i < SIDEKICK.perPlayer; i++) {
+    game.sidekicks.push({ id: 800 + i, type: 'ember', owner: 2, slot: i, x: b.x, z: b.z, y: 1, aimYaw: 0, cd: 1e9, fireAnim: 0, scared: 0, age: 1, speedNow: 0 });
+  }
+  game.step(DT, [idle, idle, { ...idle, build: true }]);
+  assert.equal(a.preview.mode, 'upgrade');
+  assert.equal(a.preview.sidekick, true);
+  game.step(DT, [idle, idle, idle]);
+  assert.equal(game.towers[0].level, 2);
+  // The first player took its turn before the dragon grew. What it sees must not be left over from then.
+  assert.equal(a.preview.mode, 'max', 'a fully grown dragon has no next stage to show');
+  assert.ok(STAGES[a.preview.tower.level], 'the stage on screen is a real one');
+
+  // The same goes for a dragon that flies off as somebody else's sidekick.
+  game.towers.push(tower('ember', 12, 0, { id: 950, level: 1 }));
+  game.towers.shift();
+  game.sidekicks.length = 0;
+  game.step(DT, [idle, idle, { ...idle, build: true }]);
+  assert.equal(a.preview.tower, game.towers[0]);
+  game.step(DT, [idle, idle, idle]);
+  assert.equal(game.towers.length, 0, 'it left its roost');
+  assert.equal(a.preview.tower, null, 'so there is no roost left to grow');
+});
+
 test('players jump, come back down, and cannot jump while dizzy', () => {
   const game = openGame({ players: [{}], seed: 1 });
   game.phaseTimer = 1e9;
