@@ -193,6 +193,98 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     return inp;
   };
 
+  // Inside the keep there is nothing to guard. A bot fights what it can see, and otherwise goes
+  // for the nearest chest, then the key, then the throne room door, then the chief. It knows the
+  // way through the maze, which is more than can be said for most people the first time.
+  if (game.delve) {
+    const M = game.maze, c = M.cellOf(p.x, p.z);
+    // Walk to a spot by way of the maze: straight there in the same cell, and cell by cell otherwise.
+    const mazeTo = (x, z, stop = 0.4) => {
+      const t = M.cellOf(x, z);
+      if (t.i === c.i && t.j === c.j) return walkTo(x, z, stop);
+      const key = `${t.i},${t.j},${game.wallsVersion}`;
+      if (mem.flowKey !== key) { mem.flowKey = key; mem.flow = M.flow(t.i, t.j); }
+      const next = M.step(mem.flow, c.i, c.j);
+      if (!next) return Infinity;
+      const at = M.center(next.i, next.j);
+      walkTo(at.x, at.z, 0.2);
+      return Math.hypot(x - p.x, z - p.z);
+    };
+    const tap = () => { mem.hold++; inp.build = mem.hold < 4; if (mem.hold >= 4) mem.hold = 0; };
+    // Fight anything in plain sight.
+    let foe = null, fd = 15;
+    for (const o of game.orcs) {
+      const d = Math.hypot(o.x - p.x, o.z - p.z);
+      if (o.id === mem.skip && game.time < mem.skipUntil) continue;
+      if (d < fd && !game.fenceBetween(p.x, p.z, o.x, o.z)) { fd = d; foe = o; }
+    }
+    if (foe) {
+      // An orc that can be seen through a crack, but not hit through it, is left for later.
+      if (mem.foe !== foe.id || foe.hp < mem.foeHp) { mem.foe = foe.id; mem.foeHp = foe.hp; mem.foeT = 0; }
+      mem.foeT += dt;
+      if (mem.foeT > 3) { mem.skip = foe.id; mem.skipUntil = game.time + 6; mem.foe = 0; }
+      const err = face(yawTo(foe.x - p.x, foe.z - p.z));
+      inp.fire = err < 0.2;
+      if (fd < foe.def.radius + 4.5) inp.move = -1;
+      mem.hold = 0;
+      return finish();
+    }
+    const friend = game.players.find((q) => q !== p && q.dizzy > 0);
+    if (friend) { mazeTo(friend.x, friend.z, 1.6); return finish(); }
+    // With a full set of sidekicks and the beans for it, make a super dragon.
+    if (mem.merge && game.canMerge(p) && game.bank >= SUPER.cost) {
+      mem.swapTick++;
+      if (p.pick !== 'super') inp.swap = mem.swapTick % 2 === 0;
+      else if (p.preview && p.preview.mode === 'merge') tap();
+      else inp.turn = 1;
+      return finish();
+    }
+    // Dragons: hatch one here and grow it all the way, when the team can pay for the lot and
+    // this bot has room for another sidekick. A sidekick comes along. A roost does not.
+    const pv = p.preview;
+    if (pv && pv.mode === 'upgrade' && pv.ok && pv.tower.level < mem.grow) {
+      tap();
+      return finish();
+    }
+    const can = game.buildList();
+    const wanted = mem.order.filter((t) => can.includes(t));
+    const order = wanted.length ? wanted : can.filter((t) => DRAGONS[t]);
+    const type = order[(game.towers.length + game.sidekicks.length + game.supers.length * 3) % order.length];
+    const full = DRAGONS[type].cost.slice(0, mem.grow + 1).reduce((a, b) => a + b, 0);
+    const rank = game.players.filter((q) => q.dizzy <= 0).indexOf(p);
+    const builds = game.time >= (mem.noBuild || 0) && game.sidekicksOf(p) < game.petRoom() && game.bank >= full * (rank + 1) && !game.towers.some((t) => t.level < 2);
+    if (builds) {
+      // Look around for a spot with room for a roost. If there is none here, try again farther on.
+      mem.lookT = (mem.lookT || 0) + dt;
+      if (mem.lookT > 3.5) { mem.lookT = 0; mem.noBuild = game.time + 10; }
+      if (p.pick !== type) { mem.swapTick++; inp.swap = mem.swapTick % 2 === 0; return finish(); }
+      if (pv && pv.mode === 'place' && pv.ok) { tap(); mem.lookT = 0; return finish(); }
+      inp.turn = 1;
+      return finish();
+    }
+    mem.hold = 0;
+    mem.lookT = 0;
+    // Where to next.
+    if (mem.myKey !== `${c.i},${c.j},${game.wallsVersion}`) { mem.myKey = `${c.i},${c.j},${game.wallsVersion}`; mem.mine = M.flow(c.i, c.j); }
+    const steps = (x, z) => { const t = M.cellOf(x, z); return mem.mine[t.j][t.i]; };
+    let goal = null, gd = Infinity;
+    const want = (x, z) => { const d = steps(x, z); if (d < gd) { gd = d; goal = { x, z }; } };
+    for (const ch of game.chests) if (!ch.open) want(ch.x, ch.z);
+    const what = game.delveGoal();
+    if (what === 'key') {
+      const holder = game.orcs.find((o) => o.hasKey);
+      if (game.key) want(game.key.x, game.key.z); else if (holder) want(holder.x, holder.z);
+    } else if (!goal && what === 'door') {
+      const d = game.doorSpot();
+      want(d.x, d.z + 1.5);
+    } else if (!goal) {
+      const chief = game.orcs.find((o) => o.def.boss);
+      if (chief) want(chief.x, chief.z);
+    }
+    if (goal) mazeTo(goal.x, goal.z, 0.3);
+    return finish();
+  }
+
   // On a super dragon: fly at the orc nearest the unicorn, keep the aim on it, and let it have everything.
   if (p.riding != null) {
     let foe = null, fd = Infinity;

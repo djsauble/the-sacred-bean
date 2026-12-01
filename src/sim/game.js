@@ -8,8 +8,9 @@ import { makeRng } from './rng.js';
 import {
   TAU, ARENA, TIMING, CHOICE, UNICORN, PLAYER, POWERS, PUFF, PET_FLUFF, ORCS, RIDER, ARROW, MAGE, NECRO, LEADER,
   ENGINEER, FORMATION, DRAGONS, DRAGON_ORDER, START_DRAGONS, BABY, BARRICADE, UPGRADES, UPGRADE_ORDER, TRICKS, TOWER,
-  SIDEKICK, SUPER, WAVES, WAVE_HP, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM,
+  SIDEKICK, SUPER, WAVES, WAVE_HP, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM, DELVE,
 } from './config.js';
+import { Maze } from './maze.js';
 
 export function wrapAngle(a) {
   a = (a + Math.PI) % TAU;
@@ -192,6 +193,7 @@ export class Game {
     this.place = PLACES[place] ? place : 'forest';
     this.mode = MODES[mode] ? mode : 'guard';
     this.storm = this.mode === 'storm';
+    this.delve = this.mode === 'delve';
     this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal';
     this.diff = DIFFICULTY[this.difficulty];
     this.time = 0;
@@ -216,8 +218,11 @@ export class Game {
     this.traps = []; // bear traps the engineers have set
     this.planSeq = 0; // which of the engineers' plans comes next
 
+    // Inside the keep there is a maze, and the team starts at the way in.
+    this.maze = this.delve ? new Maze(this.rng) : null;
     // Where the unicorn stands: the middle of the clearing, or well back from the fort in a raid.
-    this.home = this.storm ? { x: FORT.home.x, z: FORT.home.z } : { x: 0, z: 0 };
+    // Inside the keep it is where the team comes in, and the unicorn itself waits outside.
+    this.home = this.storm ? { x: FORT.home.x, z: FORT.home.z } : this.delve ? this.maze.center(this.maze.start.i, this.maze.start.j) : { x: 0, z: 0 };
     // What this place does for the team, and to it. Every number is something to multiply by.
     const P = PLACES[this.place];
     this.fx = { zapRange: 1, aimRange: 1, dragonRange: 1, uniRegen: 1, chillTime: 1, orcHp: 1, fire: 1, orcSpeed: 1 };
@@ -231,10 +236,11 @@ export class Game {
       zapCd: 2, ramCd: 3, ram: null, hurtFlash: 0, zapAnim: 0, hic: 0, hicCd: UNICORN.hiccup.first, hics: 0, hicLeft: 0,
     };
 
+    if (this.delve) Object.assign(this.unicorn, { x: 0, z: 1e4, away: true }); // not in here: its health is the team's hearts
     const n = Math.max(1, players.length);
     this.countScale = (0.55 + 0.45 * n) * this.diff.count;
-    this.walls = makeWalls(this.rng, this.storm, this.home);
-    this.obstacles = makeObstacles(this.rng, PLACES[this.place].obstacles, this.walls, this.storm, this.home);
+    this.walls = this.delve ? this.stoneWalls() : makeWalls(this.rng, this.storm, this.home);
+    this.obstacles = this.delve ? [] : makeObstacles(this.rng, PLACES[this.place].obstacles, this.walls, this.storm, this.home);
     // Storm the Fortress: the fort, its fence, and the war parties that come out of it.
     this.fortHp = (0.55 + 0.45 * n) * this.diff.hp * this.diff.raid.fort;
     this.forts = this.storm ? makeForts(this, this.fortHp) : [];
@@ -244,14 +250,15 @@ export class Game {
     this.breached = false; // true once the keep's door is down, and the way in is open
     this.players = players.map((p, i) => {
       const ang = (i / n) * TAU + Math.PI;
-      const ox = Math.sin(ang) * 6.5, oz = Math.cos(ang) * 6.5;
+      const spread = this.delve ? (n > 1 ? 1.7 : 0) : 6.5; // indoors, everybody fits in the first cell
+      const ox = Math.sin(ang) * spread, oz = Math.cos(ang) * spread;
       const x = this.home.x + ox, z = this.home.z + oz;
       const animal = POWERS[p.animal] ? p.animal : ANIMALS[i % ANIMALS.length];
       const maxHp = Math.round(PLAYER.maxHp * (POWERS[animal].hp || 1));
       return {
         index: i,
         animal,
-        x, z, yaw: yawTo(ox, oz), // face away from the unicorn
+        x, z, yaw: this.delve ? 0 : yawTo(ox, oz), // face away from the unicorn, or into the keep
         y: 0, vy: 0, jumpBuf: 0, prevJump: false, // y is the height of the feet above the ground
         vx: 0, vz: 0, kx: 0, kz: 0, turnVel: 0,
         hp: maxHp, maxHp, sinceHurt: 99, hurtFlash: 0, invuln: 0,
@@ -280,6 +287,7 @@ export class Game {
     this.decoys = [];
     this.fogs = [];
     this.beans = [];
+    if (this.delve) this.fillKeep();
     for (const id of upgrades) this.applyUpgrade(id);
   }
 
@@ -329,7 +337,7 @@ export class Game {
     this.updatePhase(dt, inputs);
     for (const p of this.players) p.helping = -1;
     for (const p of this.players) this.updatePlayer(p, inputs[p.index] || {}, dt);
-    this.updateUnicorn(dt);
+    if (!this.delve) this.updateUnicorn(dt);
     this.updateTowers(dt);
     this.updateSidekicks(dt);
     this.updateSupers(dt);
@@ -346,6 +354,7 @@ export class Game {
     this.updateFogs(dt);
     this.updateBeans(dt);
     if (this.orcs.some((o) => o.hp <= 0)) this.orcs = this.orcs.filter((o) => o.hp > 0);
+    if (this.delve) this.updateDelve(dt);
     // A raid is won by getting inside the keep, once its door is down.
     if (this.breached && !this.over) {
       const first = this.players.find((p) => p.dizzy <= 0 && p.riding == null && this.insideKeep(p));
@@ -380,13 +389,14 @@ export class Game {
     if (this.has('barricade')) list.push('barricade');
     if (p && this.canMerge(p)) list.push('super');
     if (p && this.canRide(p)) list.push('ride');
+    if (p && this.canBash(p)) list.push('bash');
     return list;
   }
 
   // The super dragon that would come if this player whistled: the nearest one with nobody on
   // it and nobody waiting for it. Null when there is none, or the player is riding already.
   freeSuper(p) {
-    if (p.riding != null) return null;
+    if (p.riding != null || this.delve) return null; // nothing flies inside the keep
     let best = null, bd = Infinity;
     for (const s of this.supers) {
       if (s.rider != null || s.fetch != null) continue;
@@ -436,7 +446,9 @@ export class Game {
 
   // The upgrades that could be offered next: not picked yet, and with everything they need.
   openUpgrades() {
-    return UPGRADE_ORDER.filter((id) => !this.has(id) && (UPGRADES[id].needs || []).every((n) => this.has(n)));
+    // Inside the keep there is no unicorn to make lightning, and no room for another super dragon.
+    const noUse = this.delve ? ['horn', 'thunder', 'hiccups', 'flock'] : [];
+    return UPGRADE_ORDER.filter((id) => !this.has(id) && !noUse.includes(id) && (UPGRADES[id].needs || []).every((n) => this.has(n)));
   }
 
   // Put a few upgrades to the vote. Returns false if there are none left.
@@ -521,6 +533,7 @@ export class Game {
   // ---------------------------------------------------------------- waves
 
   updatePhase(dt, inputs) {
+    if (this.delve) return; // inside the keep there are no waves: see updateDelve
     if (this.phase === 'build' || this.phase === 'intermission') {
       const active = this.players.filter((p) => p.dizzy <= 0);
       const hurry = active.length > 0 && active.every((p) => inputs[p.index]?.fire);
@@ -612,12 +625,12 @@ export class Game {
 
   // An orc comes out of the trees at `angle`, or appears at (x, z) if those are given.
   // One that comes with a `gate` number joins a squad there. The rest make their own way.
-  spawnOrc({ type, angle, x, z, gate }) {
+  spawnOrc({ type, angle, x, z, gate, tough: tougher }) {
     const def = ORCS[type];
     // Orcs get tougher as the game goes on: see WAVE_HP. In a raid it is a little with every war party.
     const w = Math.max(0, Math.min(this.wave, WAVE_HP.each.length - 1));
     const tough = this.storm ? 1 + 0.1 * Math.max(0, Math.min(this.wave, FORT.toughest)) : WAVE_HP.each[w] * (1 + WAVE_HP.team[w] * Math.sqrt(this.players.length - 1));
-    const hpScale = this.diff.hp * this.fx.orcHp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : 1) : tough);
+    const hpScale = this.diff.hp * this.fx.orcHp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : this.delve ? DELVE.chiefHp : 1) : tougher || tough);
     if (x == null) {
       const rad = ARENA.spawnRadius + this.rng.range(0, 3);
       x = Math.sin(angle) * rad;
@@ -1272,6 +1285,7 @@ export class Game {
       if (d > PUFF.aimRange * this.fx.aimRange || d < 0.05) return;
       const ang = Math.abs(wrapAngle(yawTo(dx, dz) - p.yaw));
       if (ang > PUFF.aimCone + Math.atan2(o.def.radius, d)) return;
+      if (this.delve && this.fenceBetween(p.x, p.z, o.x, o.z)) return; // not through a wall
       const s = ang + d * 0.004 + extra;
       if (s < bestScore) { bestScore = s; best = o; }
     };
@@ -1439,6 +1453,7 @@ export class Game {
     }
     const type = p.pick;
     if (type === 'barricade') return this.barricadePreview(p, x, z);
+    if (type === 'bash') return this.bashPreview(p);
     if (type === 'ride') {
       // Whistling for a ride is free.
       const ok = this.canRide(p);
@@ -1455,7 +1470,7 @@ export class Game {
     let reason = null;
     if (this.towers.length >= TOWER.max) reason = 'full';
     else if (Math.hypot(x, z) > ARENA.radius - 1.5) reason = 'edge';
-    else if (fromHome < TOWER.keepOut) reason = 'unicorn';
+    else if (fromHome < TOWER.keepOut && !this.delve) reason = 'unicorn';
     else if (this.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + TOWER.radius + 0.5)) reason = 'blocked';
     else if (this.walls.some((w) => wallDist(w, x, z) < w.r + TOWER.radius + 0.5)) reason = 'blocked';
     else if (this.forts.some((f) => (f.hp > 0 || f.kind === 'keep') && Math.hypot(f.x - x, f.z - z) < f.def.radius + TOWER.radius + 0.5)) reason = 'blocked';
@@ -1474,7 +1489,7 @@ export class Game {
     let reason = null;
     if (this.walls.filter((w) => w.kind === 'barricade').length >= B.max) reason = 'many';
     else if (Math.max(Math.hypot(ax, az), Math.hypot(bx, bz)) > ARENA.radius - 1.5) reason = 'edge';
-    else if (near(this.home.x, this.home.z) < TOWER.keepOut) reason = 'unicorn';
+    else if (near(this.home.x, this.home.z) < TOWER.keepOut && !this.delve) reason = 'unicorn';
     else if (this.obstacles.some((o) => near(o.x, o.z) < o.r + B.radius + 0.3)) reason = 'blocked';
     else if (this.walls.some((w) => segSeg(ax, az, bx, bz, w.ax, w.az, w.bx, w.bz) < w.r + B.radius)) reason = 'blocked';
     else if (this.towers.some((t) => near(t.x, t.z) < TOWER.radius + B.radius + 0.3)) reason = 'blocked';
@@ -1488,6 +1503,11 @@ export class Game {
     if (!pv) return;
     if (!pv.ok) {
       this.emit('buildFail', { player: p.index, reason: pv.reason });
+      return;
+    }
+    if (pv.mode === 'bash') {
+      this.bash(p, pv);
+      p.preview = this.buildPreview(p);
       return;
     }
     if (pv.mode === 'ride') {
@@ -1567,6 +1587,8 @@ export class Game {
       p.help = 0;
       p.stats.dizzies++;
       this.emit('dizzy', { player: p.index, x: p.x, z: p.z });
+      // Inside the keep, every knock costs the team some of its hearts.
+      if (this.delve) this.unicorn.hp -= DELVE.dizzy[this.difficulty] * (this.unicorn.maxHp / UNICORN.maxHp);
     }
   }
 
@@ -1709,6 +1731,7 @@ export class Game {
       const d = Math.hypot(o.x - x, o.z - z);
       if (d > range + o.def.radius) continue;
       if (def.minRange && d < def.minRange) continue;
+      if (this.delve && this.fenceBetween(x, z, o.x, o.z)) continue; // not through a wall
       const score = nearestToSelf ? d : Math.hypot(o.x - this.home.x, o.z - this.home.z);
       if (score < bd) { bd = score; best = o; }
     }
@@ -2023,7 +2046,10 @@ export class Game {
       s.fireAnim = Math.max(0, s.fireAnim - dt * 3);
       const rider = s.rider != null ? this.players[s.rider] : null;
       const caller = s.fetch != null ? this.players[s.fetch] : null;
-      if (rider) {
+      s.bashCd = Math.max(0, (s.bashCd || 0) - dt);
+      if (this.delve) {
+        this.walkSuper(s, dt);
+      } else if (rider) {
         // It goes where its rider steers: see ride().
       } else if (caller && caller.dizzy <= 0 && caller.riding == null) {
         // Somebody whistled. Swoop down to them, and pick them up.
@@ -2073,7 +2099,7 @@ export class Game {
         h.fireAnim = Math.max(0, h.fireAnim - dt * 3);
         const def = DRAGONS[h.type];
         if (def.hatches) { this.tendBrood(h, L, s.y - 1); continue; }
-        const best = this.headTarget(s, def, rider);
+        const best = this.headTarget(s, def, this.delve ? this.players[s.owner] : rider);
         if (best && !look) look = best;
         if (!best || h.cd > 0) continue;
         h.cd = def.cooldown[L];
@@ -2151,6 +2177,7 @@ export class Game {
   // `quiet` is for slow harm like fire, which should not make the orc flash white the whole time.
   damageOrc(o, dmg, by, quiet = false) {
     if (o.hp <= 0) return;
+    if (o.asleep) this.wake(o); // nobody sleeps through that
     if ((o.slowT > 0 || o.frozen > 0) && this.has('brittle')) dmg *= TRICKS.brittle.harm; // Brittle Ice
     if (o.shield > 0) {
       // A magic shield soaks it all up, until it bursts.
@@ -2174,6 +2201,7 @@ export class Game {
       this.beans.push({ id: this.nextId++, x: o.x, z: o.z, value, age: 0, homing: false });
     }
     this.emit('orcDied', { orcType: o.type, x: o.x, z: o.z, by, scale: o.def.scale, flies: !!o.def.flies });
+    if (this.delve) this.delveFall(o);
     if (o.def.rider) {
       // The wolf runs off. Its rider lands in a heap, gets up, and fights on foot.
       const r = this.spawnOrc({ type: o.def.rider, x: o.x, z: o.z });
@@ -2345,7 +2373,10 @@ export class Game {
       // A fox's decoy fools any orc that fights with a club or with teeth.
       const fooled = !def.boss && !def.shoots && !def.casts && !def.summons && !def.flies ? this.lure(o.x, o.z) : null;
 
-      if (fooled) {
+      if (this.delve) {
+        // Inside the keep, orcs stand guard until they notice an animal, and then they go for it.
+        ({ gx, gz, stop, clubs, hold, face, victim } = this.delveOrc(o, fooled, dt));
+      } else if (fooled) {
         gx = fooled.x; gz = fooled.z;
         stop = def.radius + 0.75;
         victim = fooled;
@@ -2437,7 +2468,7 @@ export class Game {
           }
         }
       }
-      if (def.leads && o.stun <= 0 && inside) {
+      if (def.leads && o.stun <= 0 && inside && !o.asleep) {
         // A captain bellows, and every orc that hears him goes into a rage.
         o.cryCd -= dt;
         if (o.cryCd <= 0) this.warCry(o);
@@ -2450,7 +2481,7 @@ export class Game {
           o.stomp -= dt;
           o.attackAnim = Math.max(o.attackAnim, 0.5);
           if (o.stomp <= 0) { o.stomp = 0; this.stomp(o); }
-        } else if (o.stompCd <= 0 && o.stun <= 0 && this.players.some((p) => p.dizzy <= 0 && Math.hypot(p.x - o.x, p.z - o.z) < LEADER.stompRange)) {
+        } else if (o.stompCd <= 0 && o.stun <= 0 && !o.asleep && this.players.some((p) => p.dizzy <= 0 && Math.hypot(p.x - o.x, p.z - o.z) < LEADER.stompRange)) {
           o.stomp = LEADER.stompWindup;
           o.stompCd = LEADER.stompEvery;
           hold = true;
@@ -2482,6 +2513,8 @@ export class Game {
             const weave = dist > 3 ? Math.sin(o.age * 5 + o.id) * 0.55 : 0;
             const c = Math.cos(weave), s = Math.sin(weave);
             dx = (tx * c - tz * s) / dist; dz = (tx * s + tz * c) / dist;
+          } else if (this.delve) {
+            dx = tx / dist; dz = tz / dist; // the way through the maze is worked out already: see delveHunt
           } else {
             const [wx, wz] = this.route(o, gx, gz);
             const wd = Math.hypot(wx - o.x, wz - o.z) || 1e-4;
@@ -2575,7 +2608,7 @@ export class Game {
         for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') pushOut(o, f.x, f.z, f.def.radius + r);
         if (!o.def.boss) for (const t of this.towers) pushOut(o, t.x, t.z, TOWER.radius + r);
       }
-      pushOut(o, this.home.x, this.home.z, UNICORN.radius + r);
+      if (!this.delve) pushOut(o, this.home.x, this.home.z, UNICORN.radius + r);
     }
 
     for (const p of this.players) {
@@ -2591,6 +2624,300 @@ export class Game {
         break;
       }
     }
+  }
+
+  // ------------------------------------------------------- inside the keep
+
+  // The maze's walls, as the game keeps walls: thick, and far too tall to jump or to throw over.
+  stoneWalls() {
+    const W = DELVE.wall;
+    return this.maze.walls().map((w, i) => ({ kind: w.door ? 'door' : 'stone', r: W.radius, h: W.height, seed: i, ax: w.ax, az: w.az, bx: w.bx, bz: w.bz }));
+  }
+
+  // The maze has changed: a door has opened, or a super dragon has knocked a hole in a wall.
+  rebuildWalls() {
+    this.walls = [...this.walls.filter((w) => w.kind !== 'stone' && w.kind !== 'door'), ...this.stoneWalls()];
+    this.wallsVersion++;
+    this.flowT = 0;
+  }
+
+  // Put the orcs, the key, and the chests where they belong, before anybody comes in.
+  fillKeep() {
+    const M = this.maze, D = DELVE, N = M.n;
+    this.phase = 'wave';
+    this.wave = 0;
+    this.seen = new Set(); // the cells the team has looked into, for the map
+    this.flows = []; // for each player, how far every cell is from them
+    this.flowT = 0;
+    this.chests = [];
+    this.key = null; // { x, z, held } once the captain who carries it has dropped it
+    const from = M.flow(M.start.i, M.start.j);
+    const cells = [];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (!M.inThrone(i, j) && from[j][i] !== Infinity) cells.push({ i, j, d: from[j][i] });
+    cells.sort((a, b) => b.d - a.d || a.j - b.j || a.i - b.i); // the farthest first
+    const far = Math.max(1, cells[0].d);
+    const post = (c, group, more = {}) => {
+      const at = M.center(c.i, c.j);
+      const depth = Math.min(1, (c.d ?? far) / far);
+      const made = [];
+      for (const [type, count] of group) {
+        const boss = ORCS[type].boss;
+        const n = boss ? count : Math.max(1, Math.round(count * this.countScale));
+        for (let q = 0; q < n; q++) {
+          const a = made.length * 2.4 + c.i * 1.3 + c.j, r = boss ? 0 : Math.min(2.3, 0.9 + made.length * 0.45);
+          const o = this.spawnOrc({ type, x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r, tough: 1 + D.tough * depth });
+          Object.assign(o, { asleep: true, yaw: this.rng.range(0, TAU) }, more);
+          made.push(o);
+        }
+      }
+      return made;
+    };
+    const used = new Set([`${M.start.i},${M.start.j}`]);
+    const take = (c) => { used.add(`${c.i},${c.j}`); return c; };
+    const free = (c) => !used.has(`${c.i},${c.j}`);
+    const deadEnds = cells.filter((c) => M.ways(c.i, c.j) === 1 && free(c));
+    // The key is with a captain, as far from the way in as a captain can get.
+    const keyCell = take(deadEnds[0] || cells[0]);
+    post(keyCell, D.keyGuard)[0].hasKey = true;
+    // Chests stand in the dead ends, the far ones first, and after that wherever is far.
+    for (const c of [...deadEnds, ...cells]) {
+      if (this.chests.length >= D.chests) break;
+      if (!free(c) || c.d < 2) continue;
+      take(c);
+      const at = M.center(c.i, c.j);
+      this.chests.push({ id: this.nextId++, x: at.x, z: at.z, i: c.i, j: c.j, open: false });
+    }
+    // Every room has a captain and his squad in it.
+    for (const r of M.rooms) {
+      const c = cells.find((q) => q.i === r.i && q.j === r.j);
+      if (c && free(c) && c.d >= 3) post(take(c), D.room);
+    }
+    // And the rest stand guard in the passages. The deeper in, the worse they are.
+    const turn = D.garrison.map(() => 0);
+    for (const c of cells.slice().reverse()) {
+      if (c.d < 3 || !free(c) || this.rng() > D.posts) continue; // nobody within sight of the way in
+      let tier = 0;
+      D.garrison.forEach((g, k) => { if (c.d / far >= g.depth) tier = k; });
+      const groups = D.garrison[tier].groups;
+      post(c, groups[turn[tier]++ % groups.length]);
+    }
+    // The chief holds court in the throne room.
+    const T = M.throne;
+    post({ i: Math.floor((T.i0 + T.i1) / 2), j: T.j0, d: far }, D.court);
+    this.garrison = this.orcs.length;
+    this.events.length = 0;
+  }
+
+  // Wake an orc, and every orc close enough to hear it shout.
+  wake(o) {
+    if (!o.asleep) return;
+    o.asleep = false;
+    this.emit('alarm', { x: o.x, z: o.z, orcType: o.type });
+    for (const b of this.orcs) {
+      if (!b.asleep || b.hp <= 0 || Math.hypot(b.x - o.x, b.z - o.z) > DELVE.shout) continue;
+      if (!this.fenceBetween(o.x, o.z, b.x, b.z)) b.asleep = false;
+    }
+  }
+
+  // An orc has fallen inside the keep. The captain with the key drops it. The chief ends the game.
+  delveFall(o) {
+    if (o.hasKey && !this.key) {
+      this.key = { x: o.x, z: o.z, held: false };
+      this.emit('keyDrop', { x: o.x, z: o.z });
+    }
+    if (o.def.boss && !this.over) {
+      this.score += Math.round((this.unicorn.hp / this.unicorn.maxHp) * 1000) + this.bank * 2;
+      this.phase = 'won';
+      this.emit('won', {});
+    }
+  }
+
+  updateDelve(dt) {
+    const M = this.maze, N = M.n;
+    // The map: a cell is drawn once somebody has been in it, or looked into it from next door.
+    for (const p of this.players) {
+      const c = M.cellOf(p.x, p.z);
+      this.seen.add(c.j * N + c.i);
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (M.way(c.i, c.j, di, dj)) this.seen.add((c.j + dj) * N + c.i + di);
+    }
+    // How far every cell is from each animal, for the orcs that are after them.
+    this.flowT -= dt;
+    if (this.flowT <= 0) {
+      this.flowT = 0.2;
+      this.flows = this.players.map((p) => { const c = M.cellOf(p.x, p.z); return p.dizzy > 0 ? null : M.flow(c.i, c.j); });
+    }
+    const up = this.players.filter((p) => p.dizzy <= 0);
+    for (const o of this.orcs) {
+      if (!o.asleep || o.hp <= 0) continue;
+      if (up.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < DELVE.notice && !this.fenceBetween(o.x, o.z, p.x, p.z))) this.wake(o);
+    }
+    for (const c of this.chests) {
+      if (c.open) continue;
+      const p = up.find((q) => Math.hypot(q.x - c.x, q.z - c.z) < 1.6);
+      if (!p) continue;
+      c.open = true;
+      this.bank += DELVE.chestBeans;
+      this.payInterest();
+      this.pendingChoice++;
+      this.emit('chest', { player: p.index, x: c.x, z: c.z, beans: DELVE.chestBeans });
+    }
+    const key = this.key;
+    if (key && !key.held) {
+      const p = up.find((q) => Math.hypot(q.x - key.x, q.z - key.z) < 1.4);
+      if (p) { key.held = true; this.emit('key', { player: p.index, x: key.x, z: key.z }); }
+    }
+    if (key && key.held && !M.door.open) {
+      const d = this.doorSpot();
+      const p = up.find((q) => Math.hypot(q.x - d.x, q.z - d.z) < DELVE.doorReach);
+      if (p) {
+        M.door.open = true;
+        this.rebuildWalls();
+        this.emit('doorOpen', { player: p.index, x: d.x, z: d.z });
+      }
+    }
+  }
+
+  // The middle of the throne room's door.
+  doorSpot() {
+    const M = this.maze;
+    const c = M.center(M.door.i, M.door.j);
+    return { x: c.x, z: c.z + M.size / 2 };
+  }
+
+  // What the team is trying to do right now, inside the keep: 'key', 'door', or 'chief'.
+  delveGoal() {
+    if (this.maze.door.open) return 'chief';
+    return this.key && this.key.held ? 'door' : 'key';
+  }
+
+  // Which animal an orc inside the keep goes for, and the next spot to walk to on the way.
+  // It goes straight at an animal it can see, and through the maze, cell by cell, to one it cannot.
+  delveHunt(o) {
+    const M = this.maze, c = M.cellOf(o.x, o.z);
+    let prey = null, best = Infinity;
+    for (const p of this.players) {
+      const flow = this.flows[p.index];
+      if (p.dizzy > 0 || !flow || flow[c.j][c.i] === Infinity) continue;
+      const far = flow[c.j][c.i] * M.size + Math.hypot(p.x - o.x, p.z - o.z) * 0.05;
+      if (far < best) { best = far; prey = p; }
+    }
+    if (!prey) return null;
+    const d = Math.hypot(prey.x - o.x, prey.z - o.z);
+    const sees = !this.fenceBetween(o.x, o.z, prey.x, prey.z);
+    // Room to walk straight there, and not just a crack to see through.
+    const clear = sees && !this.walls.some((w) => w.h > 2 && segSeg(o.x, o.z, prey.x, prey.z, w.ax, w.az, w.bx, w.bz) < w.r + o.def.radius * 0.8);
+    if (clear) return { prey, gx: prey.x, gz: prey.z, d, sees, direct: true };
+    const next = M.step(this.flows[prey.index], c.i, c.j);
+    const at = next ? M.center(next.i, next.j) : M.center(c.i, c.j);
+    return { prey, gx: at.x, gz: at.z, d, sees, direct: false };
+  }
+
+  // What one orc inside the keep does this moment. This stands in for marching on the unicorn.
+  delveOrc(o, fooled, dt) {
+    const def = o.def;
+    const plan = { gx: o.x, gz: o.z, stop: 0.4, clubs: false, hold: false, face: null, victim: null };
+    if (o.asleep) { plan.hold = true; return plan; }
+    if (fooled && !this.fenceBetween(o.x, o.z, fooled.x, fooled.z)) {
+      return Object.assign(plan, { gx: fooled.x, gz: fooled.z, stop: def.radius + 0.75, clubs: true, victim: fooled });
+    }
+    const hunt = this.delveHunt(o);
+    if (!hunt) { plan.hold = true; o.draw = 0; return plan; }
+    plan.gx = hunt.gx; plan.gz = hunt.gz;
+    if (hunt.direct) { plan.stop = def.radius + PLAYER.radius + 0.1; plan.face = hunt.prey; }
+    if (def.shoots) {
+      // Archers stop and shoot as soon as they can see their mark.
+      if (hunt.sees && hunt.d < ARROW.playerRange && o.stun <= 0) {
+        plan.hold = true;
+        plan.face = hunt.prey;
+        if (o.draw > 0) {
+          o.draw -= dt;
+          o.attackAnim = Math.max(o.attackAnim, 0.5);
+          if (o.draw <= 0) {
+            o.draw = 0;
+            o.attackCd = def.hitEvery;
+            o.attackAnim = 1;
+            this.shootArrow(o, hunt.prey, true);
+          }
+        } else if (o.attackCd <= 0) {
+          o.draw = ARROW.aimTime;
+        }
+      } else {
+        o.draw = 0;
+      }
+    } else if (def.casts) {
+      // Mages hang back and cast.
+      if (hunt.direct) plan.stop = 6;
+      o.castCd -= dt;
+      if (o.casting > 0) {
+        plan.hold = true;
+        o.casting -= dt;
+        o.attackAnim = Math.max(0, o.casting / MAGE.castTime);
+        if (o.casting <= 0) { o.casting = 0; this.castSpell(o); }
+      } else if (o.castCd <= 0 && o.stun <= 0 && hunt.d < 18) {
+        o.castCd = MAGE.castEvery;
+        o.casting = MAGE.castTime;
+        o.attackAnim = 1;
+        plan.hold = true;
+        this.emit('castStart', { x: o.x, z: o.z, orcType: o.type });
+      }
+    }
+    return plan;
+  }
+
+  // A super dragon inside the keep. It cannot fly in here, so it walks behind the animal that
+  // made it, close to the ground, and its heads go for whatever that animal aims at.
+  walkSuper(s, dt) {
+    const S = DELVE.super;
+    const p = this.players[s.owner] || this.players[0];
+    s.rider = null; s.fetch = null;
+    const tx = p.x + Math.sin(p.yaw) * S.behind, tz = p.z + Math.cos(p.yaw) * S.behind;
+    const dx = tx - s.x, dz = tz - s.z;
+    const d = Math.hypot(dx, dz);
+    s.speedNow = Math.min(S.speed, d * 4);
+    if (d > 1e-4) {
+      const step = Math.min(d, s.speedNow * dt);
+      s.x += (dx / d) * step;
+      s.z += (dz / d) * step;
+    }
+    s.y += (S.hover + p.y - s.y) * (1 - Math.exp(-4 * dt));
+    s.yaw = turnToward(s.yaw, p.yaw, 5 * dt);
+  }
+
+  // The super dragon that would knock a hole in a wall for this player: their own, inside the keep.
+  basher(p) {
+    return this.delve ? this.supers.find((s) => s.owner === p.index) || null : null;
+  }
+
+  canBash(p) {
+    return !!this.basher(p);
+  }
+
+  // What would happen if this player asked for a hole in the wall they are facing. The hole
+  // goes through to the next cell of the maze, the way the player is looking.
+  bashPreview(p) {
+    const M = this.maze, s = this.basher(p);
+    const c = M.cellOf(p.x, p.z);
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const [di, dj] = Math.abs(fx) > Math.abs(fz) ? [Math.sign(fx), 0] : [0, Math.sign(fz)];
+    const at = M.center(c.i, c.j);
+    const x = at.x + di * M.size / 2, z = at.z + dj * M.size / 2;
+    let reason = null;
+    if (!s) reason = 'pets';
+    else if (s.bashCd > 0) reason = 'puffed';
+    else if (!M.inside(c.i + di, c.j + dj)) reason = 'outside';
+    else if (M.inThrone(c.i, c.j) !== M.inThrone(c.i + di, c.j + dj)) reason = 'throne';
+    else if (M.way(c.i, c.j, di, dj)) reason = 'nowall';
+    else if (Math.hypot(p.x - x, p.z - z) > DELVE.bash.reach) reason = 'farwall';
+    return { mode: 'bash', tower: null, type: 'bash', x, z, i: c.i, j: c.j, di, dj, ok: !reason, reason, cost: 0, range: 0 };
+  }
+
+  bash(p, pv) {
+    const s = this.basher(p);
+    this.maze.setWay(pv.i, pv.j, pv.di, pv.dj, true);
+    s.bashCd = DELVE.bash.cooldown;
+    s.fireAnim = 1;
+    this.rebuildWalls();
+    this.emit('bash', { player: p.index, x: pv.x, z: pv.z });
   }
 
   // -------------------------------------------------------------- leaders

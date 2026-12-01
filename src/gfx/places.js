@@ -123,6 +123,37 @@ export const PLACE_LOOKS = {
   },
 };
 
+// Inside the keep. Whatever place the keep stands in, it looks the same inside: stone, and
+// dark, with torchlight. There is no sky in here. What stands in for it is the dark under the roof.
+PLACE_LOOKS.keep = {
+  light: norm([-0.3, 0.8, -0.5]),
+  lightColor: [0.95, 0.74, 0.5],
+  ambSky: [0.4, 0.36, 0.33],
+  ambGround: [0.27, 0.22, 0.19],
+  shade: [0.52, 0.46, 0.44],
+  fog: [0.05, 0.035, 0.03],
+  fogDensity: 0.026,
+  sky: {
+    zenith: [0.02, 0.015, 0.02], middle: [0.035, 0.025, 0.03], horizon: [0.07, 0.045, 0.045], stars: 0,
+    orb: [0, 0, 0], orbSize: 0.0001, orbGlow: [0, 0, 0], orbSeas: 0,
+    cloudDark: [0.03, 0.02, 0.03], cloudLit: [0.04, 0.03, 0.03], cloudCover: 0,
+    rainbow: 0, aurora: 0, ridge: 0, ridgeColor: [0, 0, 0],
+  },
+  ground: {
+    soil: [0.2, 0.185, 0.17], moss: [0.24, 0.22, 0.2], grass: [0.27, 0.25, 0.225], leaf: [0.16, 0.15, 0.14],
+    litter: 0, crack: 1, crackColor: [0.06, 0.05, 0.045], crackGlow: 0, sparkle: 0,
+  },
+  top: { color: [0.3, 0.3, 0.34], amount: 0, all: 0 },
+  woods: { count: 0, kinds: [['rock', 1]], dark: [1, 1] },
+  rockTint: [1, 1, 1, 1],
+  treeTint: [1, 1, 1, 1],
+  edge: null,
+  glow: null,
+  tufts: null,
+  pebbles: 0,
+  weather: 'none',
+};
+
 // What every place turns into when the game is won: a warm sunrise.
 export const DAWN = {
   fog: [0.98, 0.8, 0.68],

@@ -4,10 +4,11 @@ The unicorn ate the orcs' sacred bean. The orcs want it back. They are not polit
 
 This is a split-screen, first-person game for one to four players on one computer. You are fluffy animals, each with a power of its own. Your job is to protect a pink unicorn, in a haunted woodland full of rainbows or in one of three other places. You throw fluff, grab beans, hatch dragon towers, lead dragon sidekicks, and pick upgrades as you go.
 
-There are two games to play:
+There are three games to play, and they follow one another:
 
 - **Guard the Unicorn.** Outlast ten waves of orcs and the bean is gone for good.
 - **Storm the Fortress.** The orcs have a spare bean in a fort. Break down the door of the keep and get inside, while war parties march out to get the unicorn.
+- **Inside the Keep.** Indoors, in a maze of stone passages. Find the captain who has the key, open the throne room, and take the bean from the chief.
 
 It runs in a browser. There is no framework, no build step, and nothing to install but Node.
 
@@ -63,7 +64,7 @@ Every place has its own music, too. The Haunted Forest keeps the tune the game h
 
 ### The story
 
-Every place has its own tale, in two parts. In part one you guard the unicorn. In part two you storm that place's fortress. A card before each game tells the story so far, says what your job is, and lists everyone's buttons. Press throw to begin.
+Every place has its own tale, in three parts. In part one you guard the unicorn. In part two you storm that place's fortress. In part three you go inside its keep. A card before each game tells the story so far, says what your job is, and lists everyone's buttons. Press throw to begin.
 
 Win a part and it earns a star on the title screen, and the next part is picked for you. Nothing is locked, so you can play the parts in any order. The ending card says something different each time.
 
@@ -170,6 +171,19 @@ In each row, an upgrade leads to the one after it. You cannot be offered one unt
 - **Super dragons stay with the unicorn.** In a raid a super dragon flies its circles around the unicorn, not around the fort. It used to circle the middle of the clearing, close enough to knock the whole fort down by itself while everybody watched.
 - **Grim orcs keep wargs.** On Grim, the first time each watchtower falls, the orcs let some wargs out, and they go for whoever is closest.
 
+### Inside the Keep
+
+The third game is indoors. The keep is a maze of stone passages, lit by torches and by the lamp you carry, and it is different every time.
+
+- **What you are after.** The spare bean is in the throne room, at the far end, in the middle. The chief is sitting on it, and the door is locked. One of the captains has the key. So: find the captain, take the key, find the door, and beat the chief. The strip across the top says which of those you are doing.
+- **The map.** The radar is a map in here. It draws the passages you have been down or looked into, and nothing else, so it fills in as you explore. Chests are gold squares. The key is a gold ring, on the captain who carries it or on the floor where he dropped it. The throne room's door is a gold line.
+- **Orcs stand guard.** They do not come in waves. They stand about in the passages and rooms until one of them sees you. Then it shouts, the orcs near it come too, and they follow you through the maze, round every corner. Fluff an orc from far off and it wakes up all the same. The deeper into the keep, the tougher the orcs.
+- **Walls are walls.** Fluff does not go through them. Nor does dragon fire, an arrow, or your aim help. A corner is a good place to stand.
+- **Hearts.** The unicorn waits outside, so there is nothing to guard. The bar at the top is the team's hearts. Every time one of you is knocked dizzy, the team loses some, and when they are all gone the orcs throw you out. Thick Hide gives you more.
+- **Chests.** There are five, mostly down dead ends. Walk into one to open it. Each is worth some beans and an upgrade for the team to pick.
+- **Dragons.** You can hatch a dragon anywhere there is room, and grow it. A sidekick comes with you, so growing a dragon all the way is worth more in here than a roost you will walk away from.
+- **Super dragons walk.** There is no room to fly, and nothing to ride. A super dragon shrinks to fit the passage and walks behind the animal that made it, and its three heads go for whatever that animal aims at. It has a trick of its own in here: press swap until you see Bash a Wall, face a wall, and build. The dragon knocks a hole in it, through to the next passage. Then it needs a while to get its breath back. It will not do the outside wall, or the throne room's.
+
 ## Tinker
 
 Every number that shapes the game lives in `src/sim/config.js`: waves and how tough the orcs of each one are, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons, riding them and aiming from them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
@@ -190,7 +204,7 @@ Two links help when testing by eye:
 
 - `/?demo=2` starts a game played by two bots. Use 1 to 4.
 - `/?demo=2&t=120&view=orbit` skips ahead two minutes and watches from above.
-- Add `&mode=storm` for Storm the Fortress, `&place=forest`, `wasteland`, `tundra`, or `volcano` to pick the place, `&view=behind` for the view from behind, and `&steady=1` for the steady camera.
+- Add `&mode=storm` for Storm the Fortress or `&mode=delve` for Inside the Keep, `&place=forest`, `wasteland`, `tundra`, or `volcano` to pick the place, `&view=behind` for the view from behind, and `&steady=1` for the steady camera.
 - Add `&brief=1` to see the story card first.
 - Add `&upgrades=all` to start with every upgrade, or name some: `&upgrades=boom,cyborg,barricade`.
 
@@ -203,6 +217,7 @@ src/main.js              the loop: title, play, pause, and the ending
 src/input.js             keyboards and gamepads
 src/story.js             the story of each place, and what the ending card says
 src/sim/                 the rules, with no graphics, so tests and bots can run them
+src/sim/maze.js          the maze inside the keep
 src/gfx/                 the WebGL renderer, shaders, and models
 src/gfx/places.js        the sky, light, ground, and scenery of each place
 src/audio/audio.js       the techno, with a tune for each place, and every sound effect, made from scratch in code

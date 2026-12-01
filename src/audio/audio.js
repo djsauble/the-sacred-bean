@@ -595,6 +595,7 @@ export class GameAudio {
       whistle: 'whistle', mount: 'sidekick', hopOff: 'jump', blast: 'blast', rideFail: 'fail',
       trap: 'snap', trapSprung: 'snap', trapOrc: 'snap', trapSet: 'tick', palisadeBuilt: 'fortBuilt', trapFree: 'swap',
       friendFluff: 'friendFluff', teamFluff: 'teamFluff',
+      chest: 'unlock', keyDrop: 'coins', key: 'ready', doorOpen: 'fortDown', bash: 'wallDown', alarm: 'warcry',
     };
     const fluff = { ember: 'fireFluff', frost: 'iceFluff', boom: 'boomFluff', cyborg: 'laser', mother: 'hatch' };
     // A fort that is under dragon fire is hit many times a second. One thud in a while is plenty.

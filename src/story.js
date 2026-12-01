@@ -1,5 +1,5 @@
-// The words of the story. Every place has its own tale, told in two parts:
-// first you guard the unicorn, then you storm the orcs' fortress.
+// The words of the story. Every place has its own tale, told in three parts: first you guard
+// the unicorn, then you storm the orcs' fortress, and then you go inside the keep for the bean.
 // The numbers for both live in src/sim/config.js.
 
 export const STORY = {
@@ -32,8 +32,17 @@ export const STORY = {
         'The orcs had a spare bean all along. They keep it in a fort at the edge of the forest.',
         'The unicorn found out. It has been staring at the fort since breakfast.',
       ],
-      win: 'The fort is a heap of logs. The unicorn eats the spare bean in one bite and looks around for a third.',
+      win: 'The door of the keep is down, and you are through it. The spare bean is somewhere inside. The unicorn waits on the step, drooling a little.',
       lose: 'While you were busy at the fort, the orcs fetched the first bean back. Now they have two.',
+    },
+    delve: {
+      title: 'The Crypt',
+      intro: [
+        'Inside, the keep is all stone passages, cobwebs, and torches. The spare bean is in the throne room, and the throne room is locked.',
+        'One of the captains has the key. Chief Grumblegut is sitting on the bean.',
+      ],
+      win: 'Chief Grumblegut topples off his throne. You carry the spare bean out to the unicorn, who eats it in one bite and looks around for a third.',
+      lose: 'The orcs carry you out by your tails and shut what is left of the door. The bean stays where it is.',
     },
   },
 
@@ -66,8 +75,17 @@ export const STORY = {
         'It turns out the Dustbellies have a pantry. It is a fort of logs and bones, and there is a bean in it.',
         'The unicorn would like a word with the pantry.',
       ],
-      win: 'The pantry is open. The unicorn eats the bean, three onions, and a boot.',
+      win: 'The pantry door is down, and you are in. It is bigger inside than it looks, and the bean is not on the first shelf.',
       lose: 'The pantry stays shut, and the orcs have added the first bean to it.',
+    },
+    delve: {
+      title: 'The Larder',
+      intro: [
+        'The Dustbellies built their pantry like a maze, so that nobody could raid it at night. Not even the Dustbellies.',
+        'A captain has the key to the back room. Warlord Dustbelly is in there with the bean, guarding it from himself.',
+      ],
+      win: 'Warlord Dustbelly gives up the bean. The unicorn eats it, three onions, and a boot.',
+      lose: 'The Dustbellies see you out, firmly. The larder is shut again, and they have counted everything in it.',
     },
   },
 
@@ -100,8 +118,17 @@ export const STORY = {
         'The orcs have a second bean in their icehouse, frozen even longer than the first.',
         'The unicorn has heard that the old ones are the best.',
       ],
-      win: 'The icehouse falls. The unicorn licks the frozen bean like a lolly, and makes it last.',
+      win: 'The icehouse door is down, and you are in. It is even colder inside. The bean is in the deep freeze, at the back.',
       lose: 'The icehouse stands, and the first bean is back inside it, next to the second.',
+    },
+    delve: {
+      title: 'The Deep Freeze',
+      intro: [
+        'The icehouse goes on and on: passage after passage, every one with frost on the walls.',
+        'The deep freeze is locked, and a captain has the key. The chief is in there, keeping the bean cold by sitting on it.',
+      ],
+      win: 'The chief slides off the bean. The unicorn licks it like a lolly, and makes it last.',
+      lose: 'The orcs slide you out across the ice. The deep freeze stays shut.',
     },
   },
 
@@ -134,8 +161,17 @@ export const STORY = {
         "The orcs keep next year's bean in a fort on the slope, toasting gently.",
         'The unicorn has never tried a toasted one.',
       ],
-      win: 'The fort tumbles into the ash. The bean is warm, crisp, and gone.',
+      win: 'The door is down, and you are in. The roasting house is hot, and it smells wonderful.',
       lose: "The orcs have both beans now. The volcano will eat well this year, and the unicorn will not.",
+    },
+    delve: {
+      title: 'The Oven',
+      intro: [
+        'The roasting house is a maze of hot stone passages, built so that the smell cannot find its way out.',
+        'The bean is toasting in the oven room. A captain has the key, and the chief is turning the bean with a very long fork.',
+      ],
+      win: 'The chief drops his fork. The bean is warm, crisp, and gone.',
+      lose: 'The orcs show you the door, and it is the hot side of it. The bean goes on toasting.',
     },
   },
 };
@@ -208,6 +244,7 @@ export const QUIPS = {
   hicBlast: ['HIC! The orcs near the unicorn went flying.', 'A mighty hiccup. The unicorn looks as surprised as anyone.', 'HIC! That one had some bean in it.'],
   mount: ['All aboard.', 'Hold on to the spines.', 'Seat belts are not provided.', 'Up, up, and away.'],
   hopOff: ['Wheee!', 'Geronimo!', 'Mind the landing.', 'Thank you for flying.'],
+  bash: ['Who needs doors?', 'It was a load-bearing wall. It is not any more.', 'A shortcut.', 'Knock knock.'],
   // The ways the animals help each other, said the first time each one happens.
   teamFluff: ['Team fluff! Two animals on one orc hit half again as hard.', 'Two of you on one orc. That is team fluff, and it hits harder.'],
   friendFluff: ['Fluff is soft. It does a friend good.', 'A faceful of fluff. Just what the doctor ordered.'],
@@ -333,6 +370,10 @@ export const HEADLINES = {
     won: ['You are in', 'The door is down', 'Fluff beats logs', 'Knock knock', 'Wipe your paws'],
     lost: ['The raid has failed', 'The unicorn was left alone', 'Back to camp'],
   },
+  delve: {
+    won: ['The bean is yours', 'Seconds are served', 'The chief is down', 'Bean number two', 'Out of the dark'],
+    lost: ['Thrown out', 'Out of hearts', 'Back out in the cold'],
+  },
 };
 
 // What the ending card says under the headline. The story's own ending for the place is always
@@ -384,6 +425,25 @@ const ENDINGS = {
 };
 
 // The headline and the line under it for a game that has just ended.
+ENDINGS.delve = {
+  won: [
+    { text: 'The chief is down, the bean is out, and the unicorn has eaten it before anyone could object.' },
+    { text: 'You come out blinking, with the bean. The unicorn does not say thank you. It never does.' },
+    { text: 'The orcs are beanless. They blame the captain who had the key, loudly.' },
+    { text: 'Not a heart lost. The orcs never laid a club on you.', when: (g) => g.unicorn.hp >= g.unicorn.maxHp * 0.98 },
+    { text: 'One heart left. You walk out very carefully, in case it falls off.', when: (g) => g.unicorn.hp < g.unicorn.maxHp * 0.2 },
+    { text: 'Every chest opened. There is nothing left in the keep worth having, which is how the unicorn likes it.', when: (g) => g.chests.every((c) => c.open) },
+    { text: 'You went straight past the chests. The orcs will be glad of them, now that they have no bean.', when: (g) => g.chests.every((c) => !c.open) },
+    { text: 'The super dragon has left some new doors. The orcs can decide later which walls they wanted.', when: (g) => g.supers.length >= 1 },
+  ],
+  lost: [
+    { text: 'The orcs carry you out and put you down outside, quite gently. They have done this before.' },
+    { text: 'Too many knocks on the head. The unicorn looks at you, and then at the door, and sighs.' },
+    { text: 'You never found the key. It was the captain with the gold buttons.', when: (g) => !g.key },
+    { text: 'So close. You were in the throne room when the last heart went.', when: (g) => g.maze.door.open },
+  ],
+};
+
 export function ending(game) {
   const result = game.phase === 'won' ? 'won' : 'lost';
   const tale = STORY[game.place][game.mode];

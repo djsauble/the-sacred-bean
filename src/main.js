@@ -75,8 +75,8 @@ function saveBest(game) {
 }
 function showBest() {
   const b = loadBest()[bestKey(app.quest, app.difficulty)];
-  const how = !b ? '' : app.quest === 'storm'
-    ? (b.won ? 'fortress knocked down' : `held out for ${b.wave} war parties`)
+  const how = !b ? '' : app.quest === 'delve' ? (b.won ? 'bean taken' : 'thrown out') : app.quest === 'storm'
+    ? (b.won ? 'got inside the keep' : `held out for ${b.wave} war parties`)
     : (b.won ? 'unicorn saved' : `reached wave ${b.wave}`);
   $('best').textContent = b ? `Best at ${MODES[app.quest].name} on ${DIFFICULTY[app.difficulty].label}: ${b.score} points, ${how}.` : '';
 }
@@ -84,7 +84,7 @@ function showBest() {
 // ------------------------------------------------------------ the story so far
 
 const CHAPTERS = chapters(PLACE_ORDER, MODE_ORDER);
-const PART_NAMES = ['Part one', 'Part two'];
+const PART_NAMES = ['Part one', 'Part two', 'Part three'];
 
 function loadStory() {
   try { return JSON.parse(localStorage.getItem('sacred-bean-story')) || {}; } catch { return {}; }
@@ -384,7 +384,12 @@ function orbitCam(t, radius = 16, height = 5.5, cx = 0, cz = 0, look = 1.6) {
 
 // What the story card shows behind it: the thing the game is about. The unicorn you must
 // protect, or the keep you must knock down. It swings back and forth so the fort is seen from the front.
+// Inside the keep there is a roof, so to speak. The cameras that watch from outside look down
+// on the maze from high above it.
+const mazeCam = (t) => orbitCam(t, 17, 44, 0, 0, 0);
+
 function briefCam(game, t) {
+  if (game.delve) return mazeCam(t * 3);
   // Both cameras look down past their subject, which lifts it clear of the card.
   if (!game.storm) return orbitCam(t * 3, 8.5, 3.2, game.home.x, game.home.z, -1.5);
   const a = Math.sin(t * 0.25) * 0.7;
@@ -428,6 +433,7 @@ function startUpgrades() {
 
 const GOALS = {
   guard: 'Your job: protect the pink unicorn. Throw fluff at the orcs, and hatch dragons to help. If the unicorn runs out of health, the orcs take their bean back and you lose.',
+  delve: 'Your job: take the bean from the chief. He is in the throne room, at the far end of the keep, and it is locked. Find the captain who has the key. Look out for chests. The unicorn is waiting outside, so there is nothing to guard: but every time one of you is knocked dizzy, the team loses some hearts, and when the hearts are gone the orcs throw you out.',
   storm: 'Your job: get inside the keep, where the green bean glows. Knock down the gate, break down the keep\u2019s door, and walk in. Orcs will march out of the gate to get the unicorn, so somebody has to guard it. If the unicorn runs out of health, you lose.',
 };
 
@@ -437,7 +443,7 @@ function showBrief() {
   app.briefing = true;
   app.briefTime = 0;
   $('hud').hidden = true;
-  $('brief-part').textContent = `${PLACES[app.place].name}. ${PART_NAMES[MODE_ORDER.indexOf(app.quest)]} of two.`;
+  $('brief-part').textContent = `${PLACES[app.place].name}. ${PART_NAMES[MODE_ORDER.indexOf(app.quest)]} of ${['none', 'one', 'two', 'three'][MODE_ORDER.length]}.`;
   $('brief-title').textContent = tale.title;
   $('brief-text').textContent = tale.intro.join(' ');
   $('brief-goal').textContent = GOALS[app.quest];
@@ -466,12 +472,18 @@ function beginPlay() {
   $('hud').hidden = false;
   const P = PLACES[app.game.place];
   const here = `${P.buff.name}: ${P.buff.text} ${P.debuff.name}: ${P.debuff.text}`;
-  if (app.game.storm) hud.announce('Get ready', 'Hatch a dragon to guard the unicorn. The fort is the red squares on your radar.', 6, here);
+  if (app.game.delve) hud.announce('Inside the keep', 'Find the captain who has the key. Look out for chests.', 6, STORY[app.game.place].delve.intro[0]);
+  else if (app.game.storm) hud.announce('Get ready', 'Hatch a dragon to guard the unicorn. The fort is the red squares on your radar.', 6, here);
   else hud.announce('Protect the unicorn', 'Hatch a dragon before the orcs come.', 6, here);
 }
 
 function musicLevel(game) {
   if (game.phase !== 'wave') return 1;
+  if (game.delve) {
+    // Quiet while the orcs are, and louder with every one that is awake. The chief is the loudest of all.
+    const awake = game.orcs.filter((o) => !o.asleep);
+    return awake.some((o) => o.def.boss) ? 5 : Math.min(4, 1 + Math.ceil(awake.length / 3));
+  }
   if (game.storm) return game.orcs.some((o) => o.def.boss) ? 5 : 2 + Math.min(2, Math.floor(game.wave / 3));
   return game.wave >= game.waveCount - 1 ? 5 : 2 + Math.min(2, Math.floor(game.wave / 2.5));
 }
@@ -506,7 +518,10 @@ function playerCam(game, p, seat, t, dt) {
   const lift = seat.camY;
 
   if (behind) {
-    let x = p.x + Math.sin(p.yaw) * 3.6, z = p.z + Math.cos(p.yaw) * 3.6;
+    // Inside the keep, the camera comes in closer rather than end up on the far side of a wall.
+    let back = 3.6;
+    if (game.delve) while (back > 0.5 && game.fenceBetween(p.x, p.z, p.x + Math.sin(p.yaw) * (back + 0.5), p.z + Math.cos(p.yaw) * (back + 0.5))) back -= 0.3;
+    let x = p.x + Math.sin(p.yaw) * back, z = p.z + Math.cos(p.yaw) * back;
     const d = Math.hypot(x, z), max = ARENA.radius + 2.2; // stay out of the tree trunks
     if (d > max) { x *= max / d; z *= max / d; }
     return { x, y: 2.4 + lift, z, yaw: p.yaw, pitch: -0.22, roll: 0 };
@@ -628,7 +643,7 @@ function frame(ms) {
     if (app.mode === 'lobby') {
       // In a raid, the camera swings between the unicorn and the fort, so both are seen.
       const dh = app.demo.home;
-      renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
+      renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: app.demo.delve ? mazeCam(app.time) : orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
     }
   }
   if (app.mode === 'playing') {
@@ -645,7 +660,7 @@ function frame(ms) {
       renderer.render(game, [{ x: 0, y: 0, w, h, cam, player: -1 }], app.time, step);
     } else if ((game.over && app.overTimer > 1.2) || params.get('view') === 'orbit') {
       hud.layout([], app.players.length);
-      renderer.render(game, [{ x: 0, y: 0, w, h, cam: orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8, game.home.x, game.home.z), player: -1 }], app.time, step);
+      renderer.render(game, [{ x: 0, y: 0, w, h, cam: game.delve ? mazeCam(app.time) : orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8, game.home.x, game.home.z), player: -1 }], app.time, step);
     } else {
       const n = app.players.length;
       const rects = layoutViews(n, w, h);
@@ -655,7 +670,7 @@ function frame(ms) {
         player: i < n ? i : -1,
         behind: i < n && app.players[i].view === 'behind',
         steady: app.steady,
-        cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
+        cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : game.delve ? mazeCam(app.time) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
       }));
       renderer.render(game, views, app.time, step);
       hud.drawLabels(game, (i, x, y, z) => renderer.project(i, x, y, z));

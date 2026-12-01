@@ -1,6 +1,6 @@
 // The on-screen display: one shared strip at the top, and a small panel set for each player.
 
-import { DRAGONS, STAGES, BARRICADE, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, buildName } from '../sim/config.js';
+import { DRAGONS, STAGES, BARRICADE, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, DELVE, buildName } from '../sim/config.js';
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
 import { STORY, WAVE_HINTS, PARTY_HINTS, QUIPS, BUBBLES, pickOne, superName } from '../story.js';
@@ -17,7 +17,15 @@ const FAIL_TEXT = {
   pets: 'It takes three sidekicks to make a super dragon.',
   riding: 'There is nothing to build from up here. Jump to hop off.',
   taken: 'That dragon has gone to fetch somebody else.',
+  // Asking a super dragon for a hole in a wall, inside the keep.
+  puffed: 'Your super dragon is getting its breath back.',
+  outside: 'That is the outside wall. There is nothing behind it but the cold.',
+  throne: 'Not that wall. The throne room has to be opened with the key.',
+  nowall: 'There is no wall that way. Face a wall.',
+  farwall: 'Go closer to the wall.',
 };
+// What the team is after inside the keep, for the strip across the top.
+const DELVE_GOALS = { key: 'Find the captain with the key', door: 'Find the door of the throne room', chief: 'Take the bean from the chief' };
 
 // What kind of upgrade a card is, written across its top.
 const KIND_NAMES = { dragon: 'New dragon', trick: 'Dragon trick', build: 'Something to build', team: 'For your team', unicorn: 'For the unicorn' };
@@ -25,7 +33,7 @@ const BARRICADE_COLOR = '#b08a4a';
 const SUPER_COLOR = '#ffd24a';
 // How far along a dragon is, as dots: one filled for a hatchling, all three for a grown dragon.
 const stagePips = (level) => `<span class="pips">${'●'.repeat(level + 1)}${'○'.repeat(STAGES.length - 1 - level)}</span>`;
-const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : type === 'super' || type === 'ride' ? SUPER_COLOR : hexCss(DRAGON_COLORS[type]));
+const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : type === 'super' || type === 'ride' || type === 'bash' ? SUPER_COLOR : hexCss(DRAGON_COLORS[type]));
 
 const RADAR_PX = 340; // the radar is drawn at this size, then scaled to fit each view
 
@@ -184,7 +192,7 @@ export class Hud {
 
     this.top = el('div', 'top panel', this.root);
     this.waveLabel = el('span', 'label', this.top);
-    const uni = el('span', '', this.top, 'Unicorn ');
+    const uni = this.uniName = el('span', '', this.top, 'Unicorn ');
     this.uniBar = el('span', 'bar', this.top);
     this.uniBar.style.display = 'inline-block';
     this.uniFill = el('i', '', this.uniBar);
@@ -419,6 +427,12 @@ export class Hud {
       else if (e.type === 'trapSet') { if (this.first('trapSet')) this.flashAll(pickOne(QUIPS.trapSet), true); }
       else if (e.type === 'trap') { if (this.views[e.player]) this.views[e.player].trapQuip = pickOne(QUIPS.trapped); }
       else if (e.type === 'trapFree') { if (e.helper >= 0) this.flash(e.player, pickOne(game.players[e.helper].animal === 'bear' ? QUIPS.trapBear : QUIPS.trapHelp)); }
+      else if (e.type === 'chest') this.announce('A chest!', `${ANIMAL_NAMES[game.players[e.player].animal]} opened it. ${e.beans} beans, and something for the team.`, 2.4);
+      else if (e.type === 'keyDrop') this.flashAll('The captain dropped the key. Pick it up!');
+      else if (e.type === 'key') this.announce('You have the key', 'Now find the door of the throne room. It is at the far end, in the middle.', 5);
+      else if (e.type === 'doorOpen') this.announce('The throne room is open', `${tale.chief} is in there, sitting on the bean.`, 4.5);
+      else if (e.type === 'bash') this.flash(e.player, pickOne(QUIPS.bash), false, 2.4);
+      else if (e.type === 'alarm') { if (this.first('alarm')) this.flashAll('The orcs have seen you. When one shouts, the rest come running.', true); }
       else if (e.type === 'teamFluff') { if (this.first('teamFluff')) this.flashAll(pickOne(QUIPS.teamFluff), false); }
       else if (e.type === 'friendFluff') { if (this.first(`friendFluff${e.player}`)) this.flash(e.player, pickOne(QUIPS.friendFluff), false, 2.5); }
       else if (e.type === 'trapSprung') { if (e.player >= 0) this.flash(e.player, pickOne(e.proof ? QUIPS.trapBear : QUIPS.trapSprung)); }
@@ -436,7 +450,8 @@ export class Hud {
         const sup = game.supers[game.supers.length - 1];
         const name = superName(e.kinds, sup ? sup.id : 0);
         // The name stays up long enough to be read out loud, twice. After that it is on a tag over the dragon.
-        this.announce(name, `${ANIMAL_NAMES[game.players[e.player].animal]} merged three sidekicks into a super dragon. It will circle the whole clearing.`, 10, 'Look up. It has its name on.');
+        if (game.delve) this.announce(name, `${ANIMAL_NAMES[game.players[e.player].animal]} merged three sidekicks into a super dragon. It cannot fly in here, so it walks behind. Swap to ${DELVE.bash.name}, and it will knock a hole in a wall.`, 10);
+        else this.announce(name, `${ANIMAL_NAMES[game.players[e.player].animal]} merged three sidekicks into a super dragon. It will circle the whole clearing.`, 10, 'Look up. It has its name on.');
         this.flash(e.player, `Say hello to ${name}.`, false, 6);
       } else if (e.type === 'shield') { if (this.first('shield')) this.flashAll(pickOne(QUIPS.shield), true); }
       else if (e.type === 'warCry') { if (this.first('warCry')) this.flashAll(pickOne(QUIPS.warCry), true); }
@@ -444,7 +459,7 @@ export class Hud {
       else if (e.type === 'stomp') this.flashAll(pickOne(e.count ? QUIPS.stompHit : QUIPS.stompMiss), e.count > 0);
       else if (e.type === 'fortStart') this.flashAll(pickOne(e.built ? QUIPS.fortStart : QUIPS.fortRebuild), true);
       else if (e.type === 'fortBuilt') this.flashAll(pickOne(QUIPS.fortBuilt), true);
-      else if (e.type === 'dizzy' && this.views[e.player]) set(this.views[e.player].dizzyBig, pickOne(QUIPS.dizzy));
+      else if (e.type === 'dizzy' && this.views[e.player]) set(this.views[e.player].dizzyBig, game.delve ? 'Dizzy! That cost some hearts.' : pickOne(QUIPS.dizzy));
       else if (e.type === 'hex') this.flashAll(`A Mage put a ${DRAGONS[e.dragon].name} to sleep.`, true);
       else if (e.type === 'fog') this.flashAll('A Mage called up fog. The radar cannot see into it.', true);
       else if (e.type === 'dispel') this.flashAll('The Mage is gone, and its spells with it.');
@@ -452,9 +467,21 @@ export class Hud {
     }
   }
 
+  // Inside the keep: say so when the hearts are running low.
+  warnHearts(game, share) {
+    for (const [mark, text] of [[0.25, 'Nearly out of hearts. One or two more knocks and the orcs throw you out.'], [0.5, 'Half your hearts are gone. Stay together.']]) {
+      if (share <= mark && this.warned > mark && !game.over) {
+        this.warned = mark;
+        this.flashAll(text, true);
+        break;
+      }
+    }
+  }
+
   // Say so when the unicorn is in trouble: at three quarters, a half, and a quarter of its health.
   warnUnicorn(game) {
     const share = game.unicorn.hp / game.unicorn.maxHp;
+    if (game.delve) return this.warnHearts(game, share);
     if (share > this.warned + 0.3) this.warned = 1; // it has had a rest
     for (const [mark, text] of [[0.25, 'The unicorn is nearly done for. Get the orcs off it!'], [0.5, 'The unicorn is down to half its health.'], [0.75, 'Orcs are hitting the unicorn. Protect it!']]) {
       if (share <= mark && this.warned > mark && !game.over) {
@@ -474,7 +501,8 @@ export class Hud {
       if (this.announceTimer <= 0) this.announceBox.hidden = true;
     }
     const waiting = game.phase === 'build' || game.phase === 'intermission';
-    set(this.waveLabel, game.wave < 0 ? 'Get ready' : game.storm ? `War party ${game.wave + 1}` : `Wave ${game.wave + 1} of ${game.waveCount}`);
+    set(this.waveLabel, game.delve ? 'Inside the keep' : game.wave < 0 ? 'Get ready' : game.storm ? `War party ${game.wave + 1}` : `Wave ${game.wave + 1} of ${game.waveCount}`);
+    set(this.uniName, game.delve ? 'Hearts ' : 'Unicorn '); // inside the keep the bar is the team's hearts
     const u = game.unicorn;
     const uf = Math.max(0, u.hp / u.maxHp);
     this.uniFill.style.width = `${(uf * 100).toFixed(1)}%`;
@@ -483,9 +511,9 @@ export class Hud {
     setHtml(this.score, `Score <b>${game.score}</b>`);
     const about = game.orcs.length + game.spawnQueue.length;
     set(this.timer, waiting ? `Orcs in ${Math.ceil(game.phaseTimer)}. Hold fire to hurry.`
-      : game.phase !== 'wave' ? '' : game.storm ? `${about} orcs about` : `${about} orcs left`);
+      : game.phase !== 'wave' ? '' : game.delve ? `${DELVE_GOALS[game.delveGoal()]}. ${game.chests.filter((ch) => !ch.open).length} chests to find.` : game.storm ? `${about} orcs about` : `${about} orcs left`);
 
-    const boss = game.orcs.find((o) => o.def.boss);
+    const boss = game.orcs.find((o) => o.def.boss && !o.asleep); // inside the keep, not until he has seen you
     this.bossRow.hidden = !boss && !game.storm;
     this.bossBox.hidden = !boss;
     if (boss) {
@@ -536,6 +564,10 @@ export class Hud {
         pick += '</span>';
       } else if (pv && pv.mode === 'max') {
         pick = `This ${DRAGONS[pv.type].name} is fully grown.<br><span class="small">${stagePips(pv.tower.level)} ${STAGES[pv.tower.level].looks}</span>`;
+      } else if (p.pick === 'bash') {
+        const sd = game.basher(p);
+        const wait = sd ? Math.ceil(sd.bashCd) : 0;
+        pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${SUPER_COLOR}">${DELVE.bash.name}</span> · ${wait > 0 ? `<span class="wait">${wait}</span>` : 'free'} · <kbd>${k.swap}</kbd> swap<br><span class="small">${DELVE.bash.blurb}</span>`;
       } else if (p.pick === 'ride') {
         const sd = game.freeSuper(p);
         const swap = game.buildList(p).length > 1 ? ` · <kbd>${k.swap}</kbd> swap` : '';
@@ -551,6 +583,7 @@ export class Hud {
         if (type !== 'super' && game.canMerge(p)) pick += `<br><span class="small merge">You lead three sidekicks. Press <kbd>${k.swap}</kbd> until you see ${SUPER.name}, to merge them.</span>`;
         // And a super dragon with nobody on it can be ridden.
         else if (game.canRide(p)) pick += `<br><span class="small merge">Press <kbd>${k.swap}</kbd> until you see Ride, to ride a super dragon.</span>`;
+        else if (game.canBash(p)) pick += `<br><span class="small merge">Press <kbd>${k.swap}</kbd> until you see ${DELVE.bash.name}. Your super dragon will knock a hole in a wall.</span>`;
       }
       setHtml(v.pick, pick);
       v.pick.classList.toggle('poor', !!pv && pv.reason === 'beans');
@@ -588,6 +621,7 @@ export class Hud {
         text = `${f.def.name} · ${Math.ceil((f.hp / f.maxHp) * 100)}%`;
       } else if (p.buildHeld && pv) {
         if (pv.ok && pv.mode === 'ride') text = 'Let go to whistle for your dragon.';
+        else if (pv.ok && pv.mode === 'bash') text = 'Let go, and stand back.';
         else if (pv.ok && pv.mode === 'merge') text = `Let go to merge your sidekicks for ${pv.cost} beans.`;
         else if (pv.ok) text = pv.sidekick ? `Let go to make it your sidekick for ${pv.cost} beans.` : pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : pv.type === 'barricade' ? `Let go to build it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
         else { text = FAIL_TEXT[pv.reason]; bad = true; }
@@ -633,13 +667,18 @@ export class Hud {
     c.moveTo(cx, cy);
     c.arc(cx, cy, R, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6);
     c.fill();
+    // Inside the keep the radar is a map. It shows only the parts somebody has been to, or looked into.
+    const maze = game.maze;
+    const known = (x, z) => { if (!maze) return true; const q = maze.cellOf(x, z); return game.seen.has(q.j * maze.n + q.i); };
     // The edge of the clearing.
-    const [ax, ay] = at(0, 0, Infinity);
-    c.strokeStyle = 'rgba(250,249,246,0.55)';
-    c.lineWidth = 2 * u;
-    c.beginPath();
-    c.arc(ax, ay, ARENA.radius * k, 0, Math.PI * 2);
-    c.stroke();
+    if (!maze) {
+      const [ax, ay] = at(0, 0, Infinity);
+      c.strokeStyle = 'rgba(250,249,246,0.55)';
+      c.lineWidth = 2 * u;
+      c.beginPath();
+      c.arc(ax, ay, ARENA.radius * k, 0, Math.PI * 2);
+      c.stroke();
+    }
     // Where this wave's orcs come out of the trees.
     if (game.phase === 'wave' && game.spawnQueue.length) {
       for (const g of game.spawnMarks()) {
@@ -653,13 +692,46 @@ export class Hud {
     // Walls, as lines. The fort's fence is drawn in the orcs' red, and barricades in the color of wood.
     c.lineCap = 'round';
     for (const w of game.walls) {
-      const [x0, y0] = at(w.ax, w.az, Infinity), [x1, y1] = at(w.bx, w.bz, Infinity);
-      c.strokeStyle = w.kind === 'fence' || w.kind === 'palisade' ? 'rgba(255,107,94,0.8)' : w.kind === 'barricade' ? BARRICADE_COLOR : 'rgba(250,249,246,0.6)';
+      c.strokeStyle = w.kind === 'fence' || w.kind === 'palisade' ? 'rgba(255,107,94,0.8)' : w.kind === 'barricade' ? BARRICADE_COLOR : w.kind === 'door' ? SUPER_COLOR : 'rgba(250,249,246,0.6)';
       c.lineWidth = Math.max(3 * u, w.r * 2 * k);
-      c.beginPath();
-      c.moveTo(x0, y0);
-      c.lineTo(x1, y1);
-      c.stroke();
+      // A stone wall is drawn a cell's length at a time, and only where a cell beside it is known.
+      const len = Math.hypot(w.bx - w.ax, w.bz - w.az) || 1;
+      const stone = maze && (w.kind === 'stone' || w.kind === 'door');
+      const n = stone ? Math.max(1, Math.round(len / maze.size)) : 1;
+      const nx = -(w.bz - w.az) / len, nz = (w.bx - w.ax) / len;
+      for (let i = 0; i < n; i++) {
+        const xa = w.ax + ((w.bx - w.ax) * i) / n, za = w.az + ((w.bz - w.az) * i) / n;
+        const xb = w.ax + ((w.bx - w.ax) * (i + 1)) / n, zb = w.az + ((w.bz - w.az) * (i + 1)) / n;
+        if (stone) {
+          const mx = (xa + xb) / 2, mz = (za + zb) / 2;
+          const inMaze = (x, z) => Math.abs(x) < maze.half && Math.abs(z) < maze.half;
+          const side = (s) => inMaze(mx + nx * s, mz + nz * s) && known(mx + nx * s, mz + nz * s);
+          if (!side(1.5) && !side(-1.5)) continue;
+        }
+        const [x0, y0] = at(xa, za, Infinity), [x1, y1] = at(xb, zb, Infinity);
+        c.beginPath();
+        c.moveTo(x0, y0);
+        c.lineTo(x1, y1);
+        c.stroke();
+      }
+    }
+    if (maze) {
+      // Chests are gold squares, and the key is a gold ring: on the floor, or on the captain who has it.
+      for (const ch of game.chests) {
+        if (ch.open || !known(ch.x, ch.z)) continue;
+        const [x, y] = at(ch.x, ch.z);
+        c.fillStyle = SUPER_COLOR;
+        c.fillRect(x - 4 * u, y - 3 * u, 8 * u, 6 * u);
+      }
+      const holder = game.key ? (game.key.held ? null : game.key) : game.orcs.find((o) => o.hasKey);
+      if (holder && known(holder.x, holder.z)) {
+        const [x, y] = at(holder.x, holder.z);
+        c.strokeStyle = SUPER_COLOR;
+        c.lineWidth = 2.5 * u;
+        c.beginPath();
+        c.arc(x, y, 9 * u, 0, Math.PI * 2);
+        c.stroke();
+      }
     }
     // The fort: red squares, hollow once they are down.
     for (const f of game.forts) {
@@ -700,7 +772,7 @@ export class Hud {
     }
     for (const b of game.beans) dot(b.x, b.z, 3, '#32cd32');
     for (const o of game.orcs) {
-      if (game.hiddenInFog(o, p)) continue;
+      if (game.hiddenInFog(o, p) || !known(o.x, o.z)) continue;
       const r = 3.5 + o.def.radius * 4;
       if (o.def.sniff) {
         // Wargs are arrowheads, pointing the way they run.
@@ -758,7 +830,7 @@ export class Hud {
     for (const a of game.arrows) dot(a.x, a.z, 1.8, '#faf9f6');
     for (const b of game.babies) dot(b.x, b.z, 2.4, hexCss(DRAGON_COLORS.mother));
     for (const dc of game.decoys) dot(dc.x, dc.z, 5, 'rgba(255,154,61,0.5)', '#ff9a3d');
-    dot(game.unicorn.x, game.unicorn.z, 8, '#ff8fc8', '#faf9f6');
+    if (!game.unicorn.away) dot(game.unicorn.x, game.unicorn.z, 8, '#ff8fc8', '#faf9f6');
     // A super dragon: a big gold diamond with a spot for each head.
     for (const sd of game.supers) {
       const [x, y] = at(sd.x, sd.z);

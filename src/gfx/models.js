@@ -1358,6 +1358,75 @@ export function buildPalisade(gl) {
   return b.build(gl);
 }
 
+// The inside of the keep. A piece of stone wall, one long and as tall as the passages are high:
+// big blocks, with a course that sticks out every so often, and a dark foot.
+export function buildStone(gl) {
+  const b = new MeshBuilder();
+  const BLOCK = 0x7a756c, DARK = 0x4c4741, PALE = 0x918b80;
+  b.box(BLOCK, [0, 3, 0], [1.02, 6, 1.0]);
+  b.box(DARK, [0, 0.3, 0], [1.03, 0.6, 1.08]);
+  for (const y of [2.0, 3.9]) b.box(PALE, [0, y, 0], [1.03, 0.16, 1.07]);
+  b.box(DARK, [0, 5.85, 0], [1.03, 0.3, 1.1]);
+  // The joints between blocks: one each side, low down, and another higher up, out of step.
+  both((s) => {
+    b.box(DARK, [-0.25, 1.25, s * 0.5], [0.05, 1.3, 0.03]);
+    b.box(DARK, [0.25, 2.95, s * 0.5], [0.05, 1.7, 0.03]);
+    b.box(DARK, [-0.1, 4.85, s * 0.5], [0.05, 1.7, 0.03]);
+  });
+  return b.build(gl);
+}
+
+// A piece of the throne room's door, one long: thick planks, iron bands, and studs.
+export function buildDoorPiece(gl) {
+  const b = new MeshBuilder();
+  b.box(0x5c3f2a, [0, 2.6, 0], [1.02, 5.2, 0.5]);
+  both((s) => b.box(0x7a5638, [s * 0.25, 2.6, 0], [0.42, 5.1, 0.56]));
+  for (const y of [0.9, 2.6, 4.3]) {
+    b.box(IRON, [0, y, 0], [1.03, 0.3, 0.62]);
+    both((s) => b.ball(0xffd24a, [0, y, s * 0.32], 0.07, [0, 0, 0], 6, 4));
+  }
+  b.box(0x4c4741, [0, 5.6, 0], [1.03, 0.8, 1.0]); // the stone over the door
+  return b.build(gl);
+}
+
+// A chest. Bones: the box, and the lid, which swings up when the chest is opened.
+export function buildChest(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.box(0x8a5a34, [0, 0.4, 0], [1.3, 0.8, 0.85]);
+  for (const x of [-0.5, 0.5]) b.box(0xffd24a, [x, 0.4, 0], [0.12, 0.84, 0.9]);
+  b.glow = 0.9;
+  b.box(0xffe98a, [0, 0.78, 0], [1.1, 0.1, 0.66]); // what is inside shines
+  b.glow = 0;
+  b.bone = 1;
+  b.box(0x9a6a3c, [0, 0.95, 0], [1.34, 0.32, 0.9]);
+  for (const x of [-0.5, 0.5]) b.box(0xffd24a, [x, 0.95, 0], [0.12, 0.36, 0.94]);
+  b.ball(0xffd24a, [0, 0.82, -0.47], [0.12, 0.14, 0.06], [0, 0, 0], 8, 6);
+  return {
+    mesh: b.build(gl),
+    bones: 2,
+    pose(out, off, base, s) {
+      copy(out, off, base);
+      bone(out, off + 16, base, 0, 0.8, 0.43, s.open ? -1.9 : 0, 0, 0);
+    },
+  };
+}
+
+// The key to the throne room. It is as long as a fox, so nobody can miss it.
+export function buildKey(gl) {
+  const b = new MeshBuilder();
+  b.glow = 0.75;
+  const GOLD_KEY = 0xffd24a;
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU;
+    b.ball(GOLD_KEY, [Math.sin(a) * 0.28, 0.75 + Math.cos(a) * 0.28, 0], 0.1, [0, 0, 0], 6, 4);
+  }
+  b.tube(GOLD_KEY, [0, -0.45, 0], 0.95, 0.07, 0.07, [0, 0, 0], 6);
+  b.box(GOLD_KEY, [0.14, -0.35, 0], [0.26, 0.1, 0.1]);
+  b.box(GOLD_KEY, [0.11, -0.15, 0], [0.2, 0.1, 0.1]);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
 // A bear trap: a plate, two jaws full of teeth, and a cupcake for bait. It is not a real cupcake.
 // Bones: the plate, and one for each jaw.
 export function buildTrap(gl) {

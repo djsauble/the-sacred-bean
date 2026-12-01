@@ -614,8 +614,9 @@ export const WALL = {
 };
 
 // The two ways to play. The story for each lives in src/story.js.
-export const MODE_ORDER = ['guard', 'storm'];
+export const MODE_ORDER = ['guard', 'storm', 'delve'];
 export const MODES = {
+  delve: { name: 'Inside the Keep', goal: 'Find the key, find the throne room, and take the bean from the chief.' },
   guard: { name: 'Guard the Unicorn', goal: 'Protect the unicorn from ten waves of orcs.' },
   storm: { name: 'Storm the Fortress', goal: 'Break down the door of the orc keep, and get inside. Keep the unicorn safe while you do.' },
 };
@@ -676,6 +677,47 @@ export const FORT = {
   // eight waves to work himself up, so he is not as tough as usual.
   chiefHp: 0.375,
   lastStand: [{ type: 'chief', count: 1, at: 1.5, every: 1 }, { type: 'grunt', count: 5, at: 0, every: 0.8 }],
+};
+
+// Inside the Keep. The team is indoors, in a maze of stone passages: see src/sim/maze.js.
+// There is no unicorn to guard in here. It waits outside. There are orcs in the passages, a
+// key that one of their captains carries, chests, and a locked throne room where the chief
+// sits on the bean. The team has hearts, not a unicorn: every time an animal is knocked
+// dizzy, some are lost, and when they are all gone the orcs throw everybody out.
+export const DELVE = {
+  cells: 7, // the maze is this many cells each way
+  size: 7, // and each cell is this wide. Seven sevens just fit inside the clearing's round edge.
+  wall: { radius: 0.5, height: 6 },
+  loops: 0.14, // the share of walls that are taken out, so there is more than one way round
+  rooms: 3, // rooms, each four cells big
+  throne: { wide: 3, deep: 2 }, // the throne room, in cells
+  // An orc stands about until an animal comes this close, in plain sight. Then it goes for the
+  // animal, and shouts, and every orc that close to it comes too.
+  notice: 11,
+  shout: 7,
+  // Who stands guard. A post is a cell with orcs in it. `depth` is how far into the maze a post
+  // is, from 0 at the way in to 1 at the far end: each list is for posts at least that deep.
+  // The posts of a list take its groups in turn. Each group is [kind, how many].
+  posts: 0.5, // the share of cells that are posts
+  garrison: [
+    { depth: 0, groups: [[['grunt', 2]], [['runner', 3]], [['grunt', 1], ['archer', 1]]] },
+    { depth: 0.35, groups: [[['grunt', 3]], [['grunt', 2], ['archer', 1]], [['warg', 2]], [['brute', 1]], [['runner', 3], ['grunt', 1]]] },
+    { depth: 0.65, groups: [[['brute', 1], ['grunt', 2]], [['grunt', 3], ['archer', 2]], [['mage', 1], ['grunt', 3]], [['warg', 3]], [['brute', 2]]] },
+  ],
+  room: [['captain', 1], ['grunt', 3], ['archer', 1]], // every room has a captain and his squad
+  keyGuard: [['captain', 1], ['grunt', 2]], // the first captain here carries the key
+  court: [['chief', 1], ['brute', 2], ['archer', 2], ['mage', 1]], // who is in the throne room
+  tough: 0.9, // the orcs at the far end have this much more health than the ones by the door
+  chiefHp: 0.8, // the chief, next to the chief of the tenth wave
+  chests: 5, // each one is worth an upgrade, and some beans
+  chestBeans: 15,
+  doorReach: 3.6, // an animal this close to the throne room door opens it, if the team has the key
+  // What being knocked dizzy costs the team, out of 100.
+  dizzy: { easy: 8, normal: 12, hard: 17 },
+  // A super dragon cannot fly in here. It walks behind the animal that made it, and it can
+  // knock a hole in a wall.
+  super: { size: 0.55, behind: 2.6, hover: 1.7, speed: 11 },
+  bash: { name: 'Bash a Wall', blurb: 'Your super dragon knocks a hole in the wall in front of you.', cooldown: 25, reach: 5.5 },
 };
 
 // `raid` is for Storm the Fortress: `fort` is how sturdy the fort is, on top of `hp`. `every` is
@@ -749,7 +791,7 @@ export const ANIMALS = ['bunny', 'kitten', 'bear', 'fox'];
 export const ANIMAL_NAMES = { bunny: 'Bunny', kitten: 'Kitten', bear: 'Bear Cub', fox: 'Fox Kit' };
 
 // What a player can build: a dragon, or a barricade. Used by the HUD and the renderer to name things.
-export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : type === 'super' ? SUPER.name : type === 'ride' ? SUPER.ride.name : DRAGONS[type].name);
+export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : type === 'super' ? SUPER.name : type === 'ride' ? SUPER.ride.name : type === 'bash' ? DELVE.bash.name : DRAGONS[type].name);
 
 // Scarf colors, one per player seat. The first is the lime accent.
 export const PLAYER_COLORS = ['#32CD32', '#3FA9F5', '#FFC83D', '#C77DFF'];

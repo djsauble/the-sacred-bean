@@ -6,8 +6,10 @@ import { runBots, botInput, makeBot } from '../src/sim/bots.js';
 import {
   ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, ENGINEER, FORMATION, FORT, LEADER, MAGE, NECRO, ORCS, PET_FLUFF,
   PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, STAGES, START_DRAGONS, SUPER, TEAM, TOWER, TRICKS, UNICORN, UPGRADES,
-  UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, WAVE_HP, DIFFICULTY,
+  UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, WAVE_HP, DIFFICULTY, DELVE,
 } from '../src/sim/config.js';
+import { Maze } from '../src/sim/maze.js';
+import { makeRng } from '../src/sim/rng.js';
 
 import { BUBBLES } from '../src/story.js';
 
@@ -3014,4 +3016,224 @@ test('bots can be told how to play: which dragons, how far to grow them, and whe
   assert.ok(small.towers.length > 0 && small.towers.every((t) => t.level === 0) && small.sidekicks.length === 0, 'these never do');
   const embers = play({ order: ['ember'] });
   assert.ok(embers.towers.every((t) => t.type === 'ember'));
+});
+
+// ---------------------------------------------------------- inside the keep
+
+test('the maze inside the keep has a way to every cell, a locked throne room, and walls all round', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const M = new Maze(makeRng(seed));
+    const N = M.n;
+    assert.equal(N * M.size <= (ARENA.radius - 1) * Math.SQRT2, true, 'it fits inside the clearing');
+    const from = M.flow(M.start.i, M.start.j);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      assert.equal(from[j][i] === Infinity, M.inThrone(i, j), `seed ${seed}: every cell but the throne room can be walked to`);
+    }
+    // No way off the edge.
+    for (let k = 0; k < N; k++) {
+      assert.ok(!M.way(0, k, -1, 0) && !M.way(N - 1, k, 1, 0) && !M.way(k, 0, 0, -1) && !M.way(k, N - 1, 0, 1));
+    }
+    // The door opens the throne room, and nothing else does.
+    M.door.open = true;
+    const open = M.flow(M.start.i, M.start.j);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) assert.ok(open[j][i] !== Infinity);
+    // The next step on the way somewhere is always one cell nearer.
+    const next = M.step(open, M.throne.i0, 0);
+    assert.ok(next && open[next.j][next.i] === open[0][M.throne.i0] - 1);
+  }
+});
+
+// A game inside the keep, with the orcs taken out of it, for tests that have something else in mind.
+const emptyKeep = (opts = {}) => {
+  const game = new Game({ players: [{}], seed: 4, mode: 'delve', ...opts });
+  game.orcs.length = 0;
+  return game;
+};
+
+test('inside the keep: no unicorn to guard, stone walls, orcs that sleep, chests, and a captain with the key', () => {
+  const game = new Game({ players: [{}, {}], seed: 4, mode: 'delve' });
+  assert.equal(game.delve, true);
+  assert.equal(game.phase, 'wave');
+  assert.equal(game.unicorn.away, true);
+  assert.ok(game.walls.length > 10 && game.walls.every((w) => w.kind === 'stone' || w.kind === 'door'));
+  assert.equal(game.walls.filter((w) => w.kind === 'door').length, 1);
+  assert.equal(game.obstacles.length, 0);
+  assert.equal(game.chests.length, DELVE.chests);
+  assert.ok(game.orcs.length > 20 && game.orcs.every((o) => o.asleep));
+  assert.equal(game.orcs.filter((o) => o.hasKey).length, 1);
+  assert.equal(game.orcs.filter((o) => o.def.boss).length, 1);
+  const chief = game.orcs.find((o) => o.def.boss);
+  const c = game.maze.cellOf(chief.x, chief.z);
+  assert.ok(game.maze.inThrone(c.i, c.j), 'the chief is in the throne room');
+  // Everybody starts in the first cell, and nothing is awake near them.
+  for (const p of game.players) assert.deepEqual(game.maze.cellOf(p.x, p.z), game.maze.start);
+  run(game, 3, [idle, idle]);
+  assert.ok(game.orcs.every((o) => o.asleep), 'nobody has seen them yet');
+  assert.equal(game.unicorn.hp, game.unicorn.maxHp);
+  assert.ok(!game.buildList(game.players[0]).includes('ride'));
+  // The deeper in, the tougher.
+  const grunts = game.orcs.filter((o) => o.type === 'grunt');
+  assert.ok(Math.max(...grunts.map((o) => o.maxHp)) > Math.min(...grunts.map((o) => o.maxHp)));
+});
+
+test('an orc inside the keep wakes when it sees an animal, shouts, and comes through the maze after it', () => {
+  const game = emptyKeep();
+  const M = game.maze, p = game.players[0];
+  p.invuln = 1e9;
+  // One orc in plain sight down the passage, one beside it, and one round a corner, far away.
+  const start = M.center(M.start.i, M.start.j);
+  const far = M.center(0, 0);
+  const seen = game.spawnOrc({ type: 'grunt', x: start.x, z: start.z - M.size - 1 });
+  const hears = game.spawnOrc({ type: 'grunt', x: start.x + 1.5, z: start.z - M.size - 2 });
+  const away = game.spawnOrc({ type: 'grunt', x: far.x, z: far.z });
+  for (const o of [seen, hears, away]) o.asleep = true;
+  // Is there a clear line to the first? The maze is different every time, so make one.
+  game.walls = game.walls.filter((w) => !(w.az === w.bz && Math.abs(w.az - (start.z - M.size / 2)) < 0.1 && w.ax <= start.x && w.bx >= start.x));
+  game.maze.setWay(M.start.i, M.start.j, 0, -1, true);
+  game.events.length = 0;
+  run(game, 0.5, [idle]);
+  assert.equal(seen.asleep, false);
+  assert.equal(hears.asleep, false, 'it heard the shout');
+  assert.equal(away.asleep, true);
+  assert.ok(types(game).includes('alarm'));
+  const d0 = Math.hypot(seen.x - p.x, seen.z - p.z);
+  run(game, 2, [idle]);
+  assert.ok(Math.hypot(seen.x - p.x, seen.z - p.z) < d0 - 2, 'and it is on its way');
+  // Fluff wakes one that is asleep, wherever it is.
+  game.damageOrc(away, 1, 0);
+  assert.equal(away.asleep, false);
+  // It finds its way through the maze to the animal, and does not walk through walls to do it.
+  let nearest = Infinity;
+  for (let i = 0; i < 60 * 40; i++) {
+    game.step(DT, [idle]);
+    nearest = Math.min(nearest, Math.hypot(away.x - p.x, away.z - p.z));
+    assert.ok(game.walls.every((w) => wallDist(w, away.x, away.z) > w.r - 0.05), 'never inside a wall');
+  }
+  assert.ok(nearest < 2.5, 'it got there');
+});
+
+test('inside the keep: chests give upgrades, the key opens the throne room, and the chief\'s fall wins', () => {
+  const game = emptyKeep({ players: [{}, {}] });
+  const M = game.maze, [p, q] = game.players;
+  // A chest.
+  const chest = game.chests[0];
+  const bank = game.bank;
+  p.x = chest.x + 0.5; p.z = chest.z;
+  game.events.length = 0;
+  game.step(DT, [idle, idle]);
+  assert.equal(chest.open, true);
+  assert.equal(game.bank, bank + DELVE.chestBeans);
+  assert.ok(game.choice, 'and the team picks an upgrade');
+  assert.ok(game.choice.options.every((id) => !['horn', 'thunder', 'hiccups', 'flock'].includes(id)), 'nothing for the unicorn: it is not here');
+  game.resolveChoice();
+  // The key. The captain who has it drops it where he falls.
+  const captain = game.spawnOrc({ type: 'captain', x: p.x + 3, z: p.z });
+  captain.hasKey = true;
+  assert.equal(game.delveGoal(), 'key');
+  game.damageOrc(captain, 1e6, 0);
+  assert.ok(game.key && !game.key.held);
+  p.x = game.key.x; p.z = game.key.z;
+  game.step(DT, [idle, idle]);
+  assert.equal(game.key.held, true);
+  assert.equal(game.delveGoal(), 'door');
+  // The door. It stays shut for an animal without the key, and the throne room cannot be got into.
+  const door = game.doorSpot();
+  assert.equal(M.door.open, false);
+  assert.ok(game.walls.some((w) => w.kind === 'door'));
+  q.x = door.x; q.z = door.z + 2;
+  const version = game.wallsVersion;
+  game.step(DT, [idle, idle]);
+  assert.equal(M.door.open, true, 'the key is the team\'s: anybody can open the door');
+  assert.ok(!game.walls.some((w) => w.kind === 'door'));
+  assert.ok(game.wallsVersion > version);
+  assert.equal(game.delveGoal(), 'chief');
+  // The chief.
+  const chief = game.spawnOrc({ type: 'chief', x: door.x, z: door.z - 5 });
+  game.damageOrc(chief, 1e6, 0);
+  assert.equal(game.phase, 'won');
+});
+
+test('inside the keep, being knocked dizzy costs the team hearts, and with no hearts left the game is lost', () => {
+  const game = emptyKeep({ difficulty: 'hard' });
+  const p = game.players[0];
+  const cost = DELVE.dizzy.hard;
+  let knocks = 0;
+  while (!game.over && knocks < 20) {
+    p.dizzy = 0; p.invuln = 0;
+    game.hurtPlayer(p, 999, { x: p.x + 1, z: p.z });
+    knocks++;
+    assert.ok(Math.abs(game.unicorn.hp - Math.max(0, 100 - cost * knocks)) < 1e-6 || game.unicorn.hp <= 0);
+    game.step(DT, [idle]);
+  }
+  assert.equal(game.phase, 'lost');
+  assert.equal(knocks, Math.ceil(100 / cost));
+});
+
+test('dragons and aim help do not reach through the walls of the keep', () => {
+  const game = emptyKeep();
+  const M = game.maze, p = game.players[0];
+  const a = M.center(0, 3), b = M.center(1, 3);
+  M.setWay(0, 3, 1, 0, false);
+  game.rebuildWalls();
+  const orc = game.spawnOrc({ type: 'grunt', x: b.x, z: b.z });
+  orc.asleep = true;
+  p.x = a.x; p.z = a.z; p.yaw = yawTo(b.x - a.x, 0);
+  game.step(DT, [idle]);
+  assert.equal(p.aimTarget, null, 'there is a wall in the way');
+  assert.equal(game.dragonTarget(a.x, a.z, DRAGONS.ember, 2), null);
+  run(game, 1, [{ ...idle, fire: true }]);
+  assert.equal(orc.hp, orc.maxHp, 'and fluff stops at it');
+  assert.equal(orc.asleep, true);
+  M.setWay(0, 3, 1, 0, true);
+  game.rebuildWalls();
+  game.step(DT, [idle]);
+  assert.equal(p.aimTarget, orc);
+  assert.equal(game.dragonTarget(a.x, a.z, DRAGONS.ember, 2), orc);
+});
+
+test('inside the keep a super dragon walks behind its maker, and knocks a hole in a wall when asked', () => {
+  const game = emptyKeep();
+  const M = game.maze, p = game.players[0];
+  ['ember', 'frost', 'boom'].forEach((type, i) => pet(game, type, i));
+  const sup = game.mergePets(p);
+  assert.ok(sup);
+  run(game, 4, [idle]);
+  assert.ok(sup.y < 3, 'it does not fly in here');
+  assert.ok(Math.hypot(sup.x - p.x, sup.z - p.z) < DELVE.super.behind + 1.5, 'it stays close');
+  assert.ok(game.buildList(p).includes('bash') && !game.buildList(p).includes('ride'));
+  // Face a wall with a cell behind it.
+  const at = M.center(1, 4);
+  M.setWay(1, 4, 1, 0, false);
+  game.rebuildWalls();
+  p.x = at.x + 1; p.z = at.z; p.yaw = yawTo(1, 0);
+  p.pick = 'bash';
+  game.step(DT, [idle]);
+  assert.equal(p.preview.mode, 'bash');
+  assert.equal(p.preview.ok, true);
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, build: true }]);
+  game.step(DT, [idle]);
+  assert.ok(types(game).includes('bash'));
+  assert.equal(M.way(1, 4, 1, 0), true, 'there is a way through now');
+  // And then it needs a rest.
+  game.step(DT, [idle]);
+  assert.equal(p.preview.ok, false);
+  // The outside wall, and the throne room, are not for bashing.
+  sup.bashCd = 0;
+  const edge = M.center(0, 4);
+  p.x = edge.x - 1; p.z = edge.z; p.yaw = yawTo(-1, 0);
+  game.step(DT, [idle]);
+  assert.equal(p.preview.reason, 'outside');
+  const by = M.center(M.throne.i0 - 1, 0);
+  M.setWay(M.throne.i0 - 1, 0, 1, 0, false);
+  p.x = by.x + 1; p.z = by.z; p.yaw = yawTo(1, 0);
+  game.step(DT, [idle]);
+  assert.equal(p.preview.reason, 'throne');
+});
+
+test('bots can find their way through a gentle keep and take the bean', () => {
+  const game = runBots(new Game({ players: [{}, {}], difficulty: 'easy', seed: 5, mode: 'delve' }), { maxSeconds: 900 });
+  assert.equal(game.phase, 'won');
+  assert.equal(game.maze.door.open, true);
+  assert.ok(game.chests.some((c) => c.open));
 });
