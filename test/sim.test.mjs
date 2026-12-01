@@ -5,7 +5,7 @@ import { Game, wrapAngle, yawTo, wallDist, gateSpot } from '../src/sim/game.js';
 import { runBots, botInput, makeBot } from '../src/sim/bots.js';
 import {
   ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, ENGINEER, FORMATION, FORT, LEADER, MAGE, NECRO, ORCS, PET_FLUFF,
-  PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, START_DRAGONS, SUPER, TOWER, TRICKS, UNICORN, UPGRADES,
+  PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, STAGES, START_DRAGONS, SUPER, TOWER, TRICKS, UNICORN, UPGRADES,
   UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, DIFFICULTY,
 } from '../src/sim/config.js';
 
@@ -2804,4 +2804,13 @@ test('upgrades for the team and the unicorn: bouncy fluff, big finish, piggy ban
   assert.ok(blast && blast.count === 1);
   assert.ok(close.hp < close.maxHp && close.stun > 0 && close.kz > 0, 'knocked back, away from the unicorn');
   assert.equal(away.hp, away.maxHp);
+});
+
+// ------------------------------------------------------------ growth stages
+
+test('a dragon on a roost has three stages, one for each level, and each has a name and a look', () => {
+  assert.equal(STAGES.length, 3);
+  for (const d of Object.values(DRAGONS)) assert.equal(d.cost.length, STAGES.length);
+  for (const s of STAGES) assert.ok(s.name && s.looks);
+  assert.equal(new Set(STAGES.map((s) => s.name)).size, STAGES.length);
 });

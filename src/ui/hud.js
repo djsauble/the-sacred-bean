@@ -1,6 +1,6 @@
 // The on-screen display: one shared strip at the top, and a small panel set for each player.
 
-import { DRAGONS, BARRICADE, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, buildName } from '../sim/config.js';
+import { DRAGONS, STAGES, BARRICADE, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, buildName } from '../sim/config.js';
 import { deviceInfo } from '../input.js';
 import { DRAGON_COLORS } from '../gfx/models.js';
 import { STORY, WAVE_HINTS, PARTY_HINTS, QUIPS, BUBBLES, pickOne, superName } from '../story.js';
@@ -23,6 +23,8 @@ const FAIL_TEXT = {
 const KIND_NAMES = { dragon: 'New dragon', trick: 'Dragon trick', build: 'Something to build', team: 'For your team', unicorn: 'For the unicorn' };
 const BARRICADE_COLOR = '#b08a4a';
 const SUPER_COLOR = '#ffd24a';
+// How far along a dragon is, as dots: one filled for a hatchling, all three for a grown dragon.
+const stagePips = (level) => `<span class="pips">${'●'.repeat(level + 1)}${'○'.repeat(STAGES.length - 1 - level)}</span>`;
 const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : type === 'super' || type === 'ride' ? SUPER_COLOR : hexCss(DRAGON_COLORS[type]));
 
 const RADAR_PX = 340; // the radar is drawn at this size, then scaled to fit each view
@@ -407,7 +409,7 @@ export class Hud {
       else if (e.type === 'summon') this.flashAll('A Necromancer called up bats. Fluff it, and its bats drop too.', true);
       else if (e.type === 'powerFail') this.flash(e.player, `${game.players[e.player].riding != null ? SUPER.ride.blast.name : POWERS[game.players[e.player].animal].name} is not ready yet.`, true);
       else if (e.type === 'towerBuilt') this.flash(e.player, `${DRAGONS[e.dragon].name} hatched!`);
-      else if (e.type === 'towerUpgraded') this.flash(e.player, `${DRAGONS[e.dragon].name} grew!`);
+      else if (e.type === 'towerUpgraded') this.flash(e.player, e.level >= 2 ? `${DRAGONS[e.dragon].name} is fully grown! It has its horns.` : `${DRAGONS[e.dragon].name} grew! It is out of its shell.`, false, 2.4);
       else if (e.type === 'sidekick') this.flash(e.player, `${DRAGONS[e.dragon].name} is your sidekick now! One fluff in ${PET_FLUFF.every} is ${PET_FLUFF[e.dragon].name}.`, false, 3.2);
       else if (e.type === 'superDragon') {
         const sup = game.supers[game.supers.length - 1];
@@ -503,11 +505,15 @@ export class Hud {
       if (steed) {
         pick = `Riding <span style="border-bottom:3px solid ${SUPER_COLOR}">${this.nameOf(steed)}</span> · <kbd>${k.jump}</kbd> hop off<br><span class="small">It flies where you steer. Clubs cannot reach you up here. Arrows can.</span>`;
       } else if (pv && pv.mode === 'upgrade') {
+        const level = pv.tower.level;
         pick = `<kbd>${k.build}</kbd> Grow this ${DRAGONS[pv.type].name} · <b class="cost">${pv.cost}</b> beans`;
-        if (pv.sidekick) pick += '<br><span class="small">It will leave its roost and follow you.</span>';
-        else if (pv.tower.level === 1) pick += `<br><span class="small">You lead ${game.petRoom()} sidekicks already. This one stays put.</span>`;
+        // How far along it is, and what it will be next.
+        pick += `<br><span class="small">${stagePips(level)} ${STAGES[level].name}. Next: ${STAGES[level + 1].name.toLowerCase()}.`;
+        if (pv.sidekick) pick += ' It will leave its roost and follow you.';
+        else if (level === 1) pick += ` You lead ${game.petRoom()} sidekicks already, so it stays put.`;
+        pick += '</span>';
       } else if (pv && pv.mode === 'max') {
-        pick = `This ${DRAGONS[pv.type].name} is fully grown.`;
+        pick = `This ${DRAGONS[pv.type].name} is fully grown.<br><span class="small">${stagePips(pv.tower.level)} ${STAGES[pv.tower.level].looks}</span>`;
       } else if (p.pick === 'ride') {
         const sd = game.freeSuper(p);
         const swap = game.buildList(p).length > 1 ? ` · <kbd>${k.swap}</kbd> swap` : '';
@@ -645,9 +651,12 @@ export class Hud {
     }
     for (const t of game.towers) {
       const [x, y] = at(t.x, t.z);
+      // The square grows with the dragon, and a fully grown one has a gold edge.
+      const half = (3.5 + t.level * 1.5) * u;
       c.fillStyle = hexCss(DRAGON_COLORS[t.type]);
       c.globalAlpha = t.hexed > 0 ? 0.35 : 1;
-      c.fillRect(x - 5 * u, y - 5 * u, 10 * u, 10 * u);
+      c.fillRect(x - half, y - half, half * 2, half * 2);
+      if (t.level >= 2) { c.strokeStyle = SUPER_COLOR; c.lineWidth = 2 * u; c.strokeRect(x - half, y - half, half * 2, half * 2); }
       c.globalAlpha = 1;
       if (t.hexed > 0) { c.strokeStyle = '#c77dff'; c.lineWidth = 2 * u; c.strokeRect(x - 7 * u, y - 7 * u, 14 * u, 14 * u); }
     }

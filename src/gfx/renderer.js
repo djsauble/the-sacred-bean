@@ -842,10 +842,12 @@ export class Renderer {
           if (Math.random() < 0.3) this.sparks.add({ x: tw.x + (Math.random() - 0.5) * 0.5, y: 2.9, z: tw.z + (Math.random() - 0.5) * 0.5, vx: 0.3, vy: 0.9, life: 1.1, size: 0.12, grow: 2.2, r: 0.75, g: 0.45, b: 1, a: 0.8 });
           continue;
         }
+        // A fully grown dragon glints with gold.
+        if (tw.level >= 2 && Math.random() < 0.2) this.sparks.add({ x: tw.x + (Math.random() - 0.5) * 2, y: 2.3 + Math.random() * 1.6, z: tw.z + (Math.random() - 0.5) * 2, vy: 0.5, life: 0.7, size: 0.1, r: 1, g: 0.85, b: 0.35, a: 0.9 });
         if (Math.random() > 0.12) continue;
         const c2 = hexRgb(DRAGON_COLORS[tw.type]);
         const pool = tw.type === 'frost' ? this.sparks : this.smoke;
-        pool.add({ x: tw.x - Math.sin(tw.aimYaw) * 0.8, y: 2.85 + tw.level * 0.2, z: tw.z - Math.cos(tw.aimYaw) * 0.8, vy: 0.7, life: 0.9, size: 0.14, grow: 2.2, r: lerp(c2[0], 1, 0.5), g: lerp(c2[1], 1, 0.5), b: lerp(c2[2], 1, 0.5), a: 0.45 });
+        pool.add({ x: tw.x - Math.sin(tw.aimYaw) * 0.8, y: 2.6 + tw.level * 0.28, z: tw.z - Math.cos(tw.aimYaw) * 0.8, vy: 0.7, life: 0.9, size: 0.14, grow: 2.2, r: lerp(c2[0], 1, 0.5), g: lerp(c2[1], 1, 0.5), b: lerp(c2[2], 1, 0.5), a: 0.45 });
       }
     }
     if (tick) {

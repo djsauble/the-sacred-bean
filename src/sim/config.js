@@ -262,6 +262,14 @@ export const DRAGON_ORDER = ['ember', 'frost', 'boom', 'cyborg', 'mother'];
 // Every game starts with these. The rest are unlocked by picking upgrades: see UPGRADES.
 export const START_DRAGONS = ['ember'];
 
+// A dragon on a roost grows twice, so there are three stages. Each has a look of its own, so
+// that anybody can tell how far along a dragon is without counting. A tower's level is its stage.
+export const STAGES = [
+  { name: 'Hatchling', looks: 'Small, and still sitting in its eggshell.' },
+  { name: 'Young dragon', looks: 'Out of its shell. Its roost has a gold band.' },
+  { name: 'Grown dragon', looks: 'Big, with gold horns, a gold collar, and wide wings.' },
+];
+
 // Each list is indexed by tower level: 0, 1, 2.
 export const DRAGONS = {
   ember: {

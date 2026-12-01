@@ -625,6 +625,54 @@ function addDragon(b, L, first) {
   dragonWings(b, L, first + 2, first + 3);
 }
 
+// How a dragon looks at each stage of its growth: see STAGES in the config. The stages have
+// to be told apart from across the clearing, so each has a shape of its own, not just a size.
+// `size` is the whole dragon, and `head` and `wing` are those parts next to the rest of it.
+// A hatchling is small, with the big head and stubby wings of a baby, and it has not yet
+// climbed out of its eggshell. A grown dragon is big, with wide wings, horns, and a collar.
+const STAGE_LOOKS = [
+  { size: 0.74, head: 1.2, wing: 0.55 },
+  { size: 1.0, head: 1, wing: 1 },
+  { size: 1.3, head: 1, wing: 1.45 },
+];
+const GOLD = 0xffd24a, SHELL = 0xfff3dc;
+
+// What a hatchling still has on: most of its egg, which moves with its body, so that only its
+// head and the tips of its wings stick out, and a bit of shell for a hat, which moves with its head.
+function dragonShell(b, bodyBone, headBone) {
+  b.bone = bodyBone;
+  b.ball(SHELL, [0, 2.06, 0], [0.57, 0.43, 0.57], [0, 0, 0], 14, 10);
+  // The broken edge, all points.
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU;
+    b.tube(SHELL, [Math.sin(a) * 0.4, 2.32, Math.cos(a) * 0.4], 0.2 + (i % 3) * 0.06, 0.13, 0, [0, a, 0.35], 5);
+  }
+  [[0.5, 0.2, 0xff8fc8], [1.7, -0.05, GOLD], [2.9, 0.16, 0xff8fc8], [4.1, -0.1, GOLD], [5.3, 0.12, 0xff8fc8]].forEach(([a, up, color]) => {
+    const r = 0.57 * Math.sqrt(1 - (up / 0.43) ** 2);
+    b.ball(color, [Math.sin(a) * r, 2.06 + up, Math.cos(a) * r], 0.07, [0, 0, 0], 6, 4);
+  });
+  b.bone = headBone;
+  b.ball(SHELL, [0, 3.2, -0.3], [0.27, 0.15, 0.27], [0.25, 0, 0.12], 10, 6);
+  b.ball(0xff8fc8, [0.1, 3.3, -0.4], 0.05, [0, 0, 0], 6, 4);
+}
+
+// What only a grown dragon has: a gold collar with a gem, long gold spines down its back and
+// a gold tip to its tail, which move with its body, and a pair of gold horns on its head.
+function dragonGrown(b, L, bodyBone, headBone) {
+  b.bone = bodyBone;
+  b.ball(GOLD, [0, 2.5, -0.15], [0.3, 0.06, 0.3]);
+  b.glow = 0.8;
+  b.ball(L.body, [0, 2.47, -0.45], 0.075, [0, 0, 0], 8, 6);
+  b.glow = 0;
+  for (let i = 0; i < 3; i++) b.tube(GOLD, [0, 2.5 - i * 0.16, 0.3 + i * 0.1], 0.36, 0.085, 0, [0.9 + i * 0.25, 0, 0], 5);
+  b.tube(GOLD, [0.66, 1.87, 0.58], 0.3, 0.13, 0, [-1.2, 0.9, 0], 5);
+  b.bone = headBone;
+  both((s) => {
+    b.tube(GOLD, [s * 0.22, 3.0, -0.24], 0.36, 0.095, 0.06, [0.7, 0, -s * 0.75], 6);
+    b.tube(GOLD, [s * 0.455, 3.2, -0.07], 0.3, 0.06, 0, [0.25, 0, -s * 0.15], 6);
+  });
+}
+
 export function buildTower(gl, type) {
   const L = DRAGON_LOOKS[type];
   const STONE = 0x9a96a6, STONE2 = 0x7f7b8c;
@@ -654,13 +702,33 @@ export function buildTower(gl, type) {
   }
 
   addDragon(b, L, 1);
+  // The parts that come and go as the dragon grows, each on a bone of its own: the hatchling's
+  // shell (bones 5 and 6), and the grown dragon's gold (7 and 8). The roost shows the stage
+  // too, for anyone looking at it from the side the dragon faces away from: a gold band once
+  // the dragon has grown once (bone 9), and another, with gold battlements, when it is fully grown (10).
+  dragonShell(b, 5, 6);
+  dragonGrown(b, L, 7, 8);
+  b.bone = 9;
+  b.tube(GOLD, [0, 1.22, 0], 0.13, 0.775, 0.765, [0, 0, 0], 14);
+  b.bone = 10;
+  b.tube(GOLD, [0, 0.62, 0], 0.13, 0.83, 0.82, [0, 0, 0], 14);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU;
+    b.box(GOLD, [Math.sin(a) * 0.76, 1.97, Math.cos(a) * 0.76], [0.38, 0.07, 0.24], [0, a, 0]);
+  }
 
   return {
     mesh: b.build(gl),
-    bones: 5,
+    bones: 11,
     pose(out, off, base, s) {
       copy(out, off, base);
-      const size = 0.85 + s.level * 0.2;
+      const stage = STAGE_LOOKS[s.level] || STAGE_LOOKS[0];
+      const size = stage.size;
+      // A part that this stage does not have is put away, deep under the ground.
+      const show = (i, on, like) => {
+        if (on) copy(out, off + i * 16, out, off + like * 16);
+        else { copy(out, off + i * 16, base); translate(out, off + i * 16, 0, -1e4, 0); }
+      };
       copy(scratch, 0, base);
       translate(scratch, 0, 0, 1.78, 0);
       rotY(scratch, 0, s.aim);
@@ -673,16 +741,22 @@ export function buildTower(gl, type) {
         // Hexed: curled up and snoring.
         const snore = Math.sin(s.t * 1.6 + s.phase) * 0.03;
         bone(out, off + 16, scratch, 0, 1.9, 0, 0.15, 0, 0, 0, snore - 0.06, 0);
-        bone(out, off + 32, scratch, 0, 2.45, -0.15, 0.95, 0.5, 0, 0, snore - 0.08, 0);
-        bone(out, off + 48, scratch, -0.3, 2.36, 0.14, 0, 0, -0.75, 0, snore - 0.06, 0);
-        bone(out, off + 64, scratch, 0.3, 2.36, 0.14, 0, 0, 0.75, 0, snore - 0.06, 0);
-        return;
+        bone(out, off + 32, scratch, 0, 2.45, -0.15, 0.95, 0.5, 0, 0, snore - 0.08, 0, stage.head);
+        bone(out, off + 48, scratch, -0.3, 2.36, 0.14, 0, 0, -0.75, 0, snore - 0.06, 0, stage.wing);
+        bone(out, off + 64, scratch, 0.3, 2.36, 0.14, 0, 0, 0.75, 0, snore - 0.06, 0, stage.wing);
+      } else {
+        bone(out, off + 16, scratch, 0, 1.9, 0, fire * 0.12, 0, 0, 0, bob, 0);
+        bone(out, off + 32, scratch, 0, 2.45, -0.15, s.scared ? 0.45 : Math.sin(s.t * 1.5 + s.phase) * 0.06 - fire * 0.45, shake, 0, 0, bob, 0, stage.head);
+        const flap = 0.15 + Math.sin(s.t * 3 + s.phase) * 0.14 + fire * 0.7 + (s.scared ? 0.5 : 0);
+        bone(out, off + 48, scratch, -0.3, 2.36, 0.14, 0, 0, flap, 0, bob, 0, stage.wing);
+        bone(out, off + 64, scratch, 0.3, 2.36, 0.14, 0, 0, -flap, 0, bob, 0, stage.wing);
       }
-      bone(out, off + 16, scratch, 0, 1.9, 0, fire * 0.12, 0, 0, 0, bob, 0);
-      bone(out, off + 32, scratch, 0, 2.45, -0.15, s.scared ? 0.45 : Math.sin(s.t * 1.5 + s.phase) * 0.06 - fire * 0.45, shake, 0, 0, bob, 0);
-      const flap = 0.15 + Math.sin(s.t * 3 + s.phase) * 0.14 + fire * 0.7 + (s.scared ? 0.5 : 0);
-      bone(out, off + 48, scratch, -0.3, 2.36, 0.14, 0, 0, flap, 0, bob, 0);
-      bone(out, off + 64, scratch, 0.3, 2.36, 0.14, 0, 0, -flap, 0, bob, 0);
+      show(5, s.level === 0, 1);
+      show(6, s.level === 0, 2);
+      show(7, s.level >= 2, 1);
+      show(8, s.level >= 2, 2);
+      show(9, s.level >= 1, 0);
+      show(10, s.level >= 2, 0);
     },
   };
 }
@@ -691,6 +765,8 @@ export function buildTower(gl, type) {
 export function buildSidekick(gl, type) {
   const b = new MeshBuilder();
   addDragon(b, DRAGON_LOOKS[type], 0);
+  dragonGrown(b, DRAGON_LOOKS[type], 0, 1); // only a fully grown dragon leaves its roost, and it looks it
+  const wing = STAGE_LOOKS[2].wing;
   return {
     mesh: b.build(gl),
     bones: 4,
@@ -706,8 +782,8 @@ export function buildSidekick(gl, type) {
       bone(out, off, scratch, 0, 1.9, 0, fire * 0.12 - 0.1, 0, 0);
       bone(out, off + 16, scratch, 0, 2.45, -0.15, s.scared ? 0.45 : Math.sin(s.t * 1.5 + s.phase) * 0.06 - fire * 0.45, shake, 0);
       const flap = 0.1 + Math.sin(s.t * 13 + s.phase) * 0.5 + fire * 0.3;
-      bone(out, off + 32, scratch, -0.3, 2.36, 0.14, 0, 0, flap);
-      bone(out, off + 48, scratch, 0.3, 2.36, 0.14, 0, 0, -flap);
+      bone(out, off + 32, scratch, -0.3, 2.36, 0.14, 0, 0, flap, 0, 0, 0, wing);
+      bone(out, off + 48, scratch, 0.3, 2.36, 0.14, 0, 0, -flap, 0, 0, 0, wing);
     },
   };
 }
