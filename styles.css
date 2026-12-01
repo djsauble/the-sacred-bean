@@ -132,7 +132,12 @@ kbd {
 details { margin-top: 0.7rem; }
 summary { cursor: pointer; font-weight: 700; }
 details[open] summary { margin-bottom: 0.4rem; }
-.options { margin: 0.5rem 0 0.3rem; }
+.options { margin: 0.6rem 0 0.3rem; display: grid; gap: 0.5rem; justify-items: start; }
+/* The setting that the players' buttons are on. */
+.options label { padding: 0 0.3rem; }
+.options label.on { outline: 3px solid var(--lime); outline-offset: 3px; }
+.options label::before { content: "\25B8 "; color: transparent; }
+.options label.on::before { color: var(--lime); }
 .plain { margin: 0; padding-left: 1.1em; }
 
 table.keys { border-collapse: collapse; width: 100%; font-size: 0.92rem; }

@@ -12,6 +12,7 @@ import { Maze } from '../src/sim/maze.js';
 import { makeRng } from '../src/sim/rng.js';
 
 import { BUBBLES } from '../src/story.js';
+import { menuDir } from '../src/input.js';
 
 const DT = 1 / 60;
 const idle = { move: 0, strafe: 0, turn: 0, fire: false, build: false, swap: false, jump: false };
@@ -34,6 +35,15 @@ test('angles wrap and point the right way', () => {
   assert.ok(Math.abs(wrapAngle(Math.PI * 3) - Math.PI) < 1e-9 || Math.abs(wrapAngle(Math.PI * 3) + Math.PI) < 1e-9);
   assert.ok(Math.abs(yawTo(0, -1)) < 1e-9); // facing -z is yaw 0
   assert.ok(Math.abs(yawTo(-1, 0) - Math.PI / 2) < 1e-9); // turning left raises yaw
+});
+
+test('in the menus either stick of a gamepad goes sideways, and a slanted push does one thing', () => {
+  assert.deepEqual(menuDir({ turn: 1, strafe: 0, move: 0 }), { x: 1, y: 0 }, 'the right stick, the D-pad, or the turn keys');
+  assert.deepEqual(menuDir({ turn: 0, strafe: -1, move: 0 }), { x: -1, y: 0 }, 'the left stick, or the sidestep keys');
+  assert.deepEqual(menuDir({ turn: 0, strafe: 0, move: -1 }), { x: 0, y: -1 });
+  assert.deepEqual(menuDir({ turn: 0, strafe: 0.6, move: 0.9 }), { x: 0, y: 0.9 }, 'mostly up is up');
+  assert.deepEqual(menuDir({ turn: 0, strafe: 0.9, move: 0.6 }), { x: 0.9, y: 0 }, 'mostly sideways is sideways');
+  assert.deepEqual(menuDir({}), { x: 0, y: 0 }, 'a device that has not been read yet points nowhere');
 });
 
 test('a new game starts in the build phase with everyone around the unicorn', () => {

@@ -19,6 +19,15 @@ export function deviceInfo(id) {
 const GAME_CODES = new Set([...Object.values(KEYS.kb1), ...Object.values(KEYS.kb2), 'Escape']);
 const dead = (v) => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
 
+// Which way a device points in the menus. Sideways is the turn or the sidestep, whichever is
+// pushed harder, so on a gamepad either stick will do, and so will the D-pad. A push counts
+// as sideways or as up and down, never both, so a stick held at a slant does one thing.
+export function menuDir(o) {
+  const turn = o.turn || 0, strafe = o.strafe || 0, y = o.move || 0;
+  const x = Math.abs(turn) >= Math.abs(strafe) ? turn : strafe;
+  return Math.abs(x) > Math.abs(y) ? { x, y: 0 } : { x: 0, y };
+}
+
 export class Input {
   constructor() {
     this.down = new Set();
@@ -80,6 +89,7 @@ export class Input {
   poll(id) {
     const now = this.read(id);
     const before = this.prev.get(id) || {};
+    const dir = menuDir(now), was = menuDir(before);
     const edge = {
       fire: now.fire && !before.fire,
       build: now.build && !before.build,
@@ -87,10 +97,10 @@ export class Input {
       jump: now.jump && !before.jump,
       pause: now.pause && !before.pause,
       back: now.back && !before.back,
-      left: now.turn < -0.5 && !(before.turn < -0.5),
-      right: now.turn > 0.5 && !(before.turn > 0.5),
-      up: now.move > 0.5 && !(before.move > 0.5), // for the menus
-      down: now.move < -0.5 && !(before.move < -0.5),
+      left: dir.x < -0.5 && !(was.x < -0.5), // these four are for the menus
+      right: dir.x > 0.5 && !(was.x > 0.5),
+      up: dir.y > 0.5 && !(was.y > 0.5),
+      down: dir.y < -0.5 && !(was.y < -0.5),
     };
     this.prev.set(id, now);
     return { now, edge };

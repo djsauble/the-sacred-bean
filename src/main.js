@@ -45,6 +45,7 @@ const app = {
   screen: 'players', // the title page's screens: 'players', then 'level'
   row: 1, // which row of choices on the level screen the players' buttons are on: place, part, or orcs
   help: false, // the controls and settings are showing
+  setting: 0, // which of the settings the players' buttons are on, while they are showing
   chosen: false, // somebody has picked a place or a part by hand, so the story does not pick for them
   game: null,
   players: [], // seats in play: { device, animal, color, view, bot }
@@ -128,6 +129,14 @@ function savePrefs() {
 
 // ------------------------------------------------------------------ lobby
 
+// The settings, in the order they are listed under the controls. Each is a checkbox, for a
+// mouse, and the players' buttons can tick it too.
+const SETTINGS = [
+  { id: 'opt-steady', set: (on) => { app.steady = on; savePrefs(); } },
+  { id: 'opt-music', set: (on) => audio.setMusic(on) },
+  { id: 'opt-sfx', set: (on) => audio.setSfx(on) },
+];
+
 function buildLobby() {
   const box = $('difficulty');
   for (const [key, d] of Object.entries(DIFFICULTY)) {
@@ -160,9 +169,12 @@ function buildLobby() {
   setPlace(app.place, false);
   setQuest(app.quest, false);
   $('opt-steady').checked = app.steady;
-  $('opt-steady').addEventListener('change', (e) => { app.steady = e.target.checked; savePrefs(); e.target.blur(); });
-  $('opt-music').addEventListener('change', (e) => { audio.setMusic(e.target.checked); e.target.blur(); });
-  $('opt-sfx').addEventListener('change', (e) => { audio.setSfx(e.target.checked); e.target.blur(); });
+  SETTINGS.forEach((s, i) => $(s.id).addEventListener('change', (e) => {
+    s.set(e.target.checked);
+    app.setting = i;
+    showScreen();
+    e.target.blur();
+  }));
   $('help-toggle').addEventListener('click', (e) => { toggleHelp(); e.target.blur(); });
   $('btn-back').addEventListener('click', (e) => { backToPlayers(); e.target.blur(); });
   $('btn-start').addEventListener('click', (e) => { if (app.countdown <= 0) app.countdown = 3; e.target.blur(); });
@@ -183,10 +195,12 @@ function showScreen() {
   $('help-toggle').setAttribute('aria-pressed', String(app.help));
   $('help-hint').hidden = app.help;
   [...document.querySelectorAll('#screen-level .pick-row')].forEach((row, i) => row.classList.toggle('on', i === app.row));
+  SETTINGS.forEach((s, i) => $(s.id).parentElement.classList.toggle('on', i === app.setting));
 }
 
 function toggleHelp() {
   app.help = !app.help;
+  app.setting = 0;
   app.countdown = 0;
   showScreen();
 }
@@ -382,11 +396,28 @@ function updateLobby(dt) {
   let helpPressed = input.keyPressed('KeyH');
   const polls = input.devices().map((device) => ({ device, edge: input.poll(device).edge }));
   for (const { edge } of polls) if (edge.pause) helpPressed = true;
+  const helpWas = app.help;
   if (helpPressed) toggleHelp();
   else if (app.help && polls.some(({ edge }) => edge.back || edge.build)) toggleHelp();
 
-  if (app.help) {
-    // The controls are showing. Nothing else happens until they are put away.
+  if (app.help !== helpWas) {
+    // The button that put the controls up, or away, has done its job. It must not also go
+    // back a screen, or take its player out of a seat.
+  } else if (app.help) {
+    // The controls are showing. Nothing else happens until they are put away, but anybody
+    // can change a setting, joined or not: pick one, and throw to tick it or clear it.
+    for (const { edge } of polls) {
+      if (edge.up || edge.down) {
+        app.setting = (app.setting + (edge.down ? 1 : SETTINGS.length - 1)) % SETTINGS.length;
+        audio.play('swap');
+        showScreen();
+      } else if (edge.fire || edge.left || edge.right) {
+        const s = SETTINGS[app.setting], box = $(s.id);
+        box.checked = !box.checked;
+        s.set(box.checked);
+        audio.play('swap');
+      }
+    }
   } else if (app.screen === 'players') {
     for (const { device, edge } of polls) {
       const index = app.seats.findIndex((s) => s && s.device === device);
