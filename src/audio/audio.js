@@ -495,6 +495,8 @@ export class GameAudio {
     switch (name) {
       case 'puff': this.hiss({ from: 1800, to: 600, dur: 0.07, vol: 0.25 }); this.tone({ from: 620, to: 320, dur: 0.06, vol: 0.12 }); break;
       case 'puffHit': this.tone({ type: 'triangle', from: 330, to: 170, dur: 0.06, vol: 0.2 }); break;
+      case 'friendFluff': this.notes([79, 84], 'sine', 0.14, 0.05, 0.1); break;
+      case 'teamFluff': this.notes([72, 79], 'triangle', 0.16, 0.04, 0.08); break;
       case 'orcDied': this.tone({ type: 'sawtooth', from: 190, to: 60, dur: 0.24, vol: 0.2 }); this.hiss({ kind: 'lowpass', from: 900, to: 200, dur: 0.2, vol: 0.2 }); break;
       case 'bean': this.notes([84, 91], 'sine', 0.16, 0.06, 0.1); break;
       case 'build': this.notes([60, 64, 67, 72], 'triangle', 0.2, 0.06); this.hiss({ kind: 'lowpass', from: 500, to: 2500, dur: 0.25, vol: 0.12 }); break;
@@ -592,6 +594,7 @@ export class GameAudio {
       kettle: 'kettle', bounce: 'bounce', interest: 'coins',
       whistle: 'whistle', mount: 'sidekick', hopOff: 'jump', blast: 'blast', rideFail: 'fail',
       trap: 'snap', trapSprung: 'snap', trapOrc: 'snap', trapSet: 'tick', palisadeBuilt: 'fortBuilt', trapFree: 'swap',
+      friendFluff: 'friendFluff', teamFluff: 'teamFluff',
     };
     const fluff = { ember: 'fireFluff', frost: 'iceFluff', boom: 'boomFluff', cyborg: 'laser', mother: 'hatch' };
     // A fort that is under dragon fire is hit many times a second. One thud in a while is plenty.

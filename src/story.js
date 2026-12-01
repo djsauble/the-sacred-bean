@@ -208,6 +208,11 @@ export const QUIPS = {
   hicBlast: ['HIC! The orcs near the unicorn went flying.', 'A mighty hiccup. The unicorn looks as surprised as anyone.', 'HIC! That one had some bean in it.'],
   mount: ['All aboard.', 'Hold on to the spines.', 'Seat belts are not provided.', 'Up, up, and away.'],
   hopOff: ['Wheee!', 'Geronimo!', 'Mind the landing.', 'Thank you for flying.'],
+  // The ways the animals help each other, said the first time each one happens.
+  teamFluff: ['Team fluff! Two animals on one orc hit half again as hard.', 'Two of you on one orc. That is team fluff, and it hits harder.'],
+  friendFluff: ['Fluff is soft. It does a friend good.', 'A faceful of fluff. Just what the doctor ordered.'],
+  trapHelp: ['Four paws are better than two.', 'That is what friends are for.', 'Out you come.'],
+  trapBear: ['The Bear Cub had it open in no time.', 'Bears know all about these.'],
   trapStart: ['An Engineer is setting a bear trap. Watch where you tread.', 'An Engineer is up to something on the ground. It has teeth.'],
   trapSet: ['A bear trap is set, with a cupcake in it. Jump over it.', 'There is a bear trap out there. The cupcake is not real.'],
   trapped: ['Snap! It was not a real cupcake.', 'Snap! Caught in a bear trap.', 'Snap! Should have jumped.'],

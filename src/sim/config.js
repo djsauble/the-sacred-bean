@@ -99,6 +99,22 @@ export const PUFF = {
   aimRange: 32,
 };
 
+// Ways the animals help each other. None of it does anything for an animal that plays alone.
+export const TEAM = {
+  // Fluff is soft. Thrown at a friend, it does them good.
+  fluff: {
+    heal: 3, // health a hurt friend gets back from one fluff
+    help: 0.4, // seconds of helping up that one fluff is worth to a dizzy friend
+    radius: 0.9, // how close to a friend a fluff has to pass
+    cone: 0.2, // aim help finds a friend this close to the middle of the view, with no orc there
+    range: 22,
+  },
+  // A friend who stands close gets a bear trap open sooner. A Bear Cub has it open at once.
+  trap: { speed: 4 }, // the trap's time runs this many times as fast
+  // Team fluff. When two animals fluff the same orc, one after the other, the fluff hits harder.
+  combo: { window: 1.2, damage: 1.5 },
+};
+
 // A sidekick changes the fluff its player throws. Out of every `every` fluffs, each sidekick
 // makes one special. What the special fluff does depends on the kind of dragon.
 export const PET_FLUFF = {

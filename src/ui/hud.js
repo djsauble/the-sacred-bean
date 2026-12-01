@@ -400,6 +400,9 @@ export class Hud {
       else if (e.type === 'siteStart') { if (this.first(`start${e.what}`)) this.flashAll(pickOne(e.what === 'trap' ? QUIPS.trapStart : QUIPS.wallStart), true); }
       else if (e.type === 'trapSet') { if (this.first('trapSet')) this.flashAll(pickOne(QUIPS.trapSet), true); }
       else if (e.type === 'trap') { if (this.views[e.player]) this.views[e.player].trapQuip = pickOne(QUIPS.trapped); }
+      else if (e.type === 'trapFree') { if (e.helper >= 0) this.flash(e.player, pickOne(game.players[e.helper].animal === 'bear' ? QUIPS.trapBear : QUIPS.trapHelp)); }
+      else if (e.type === 'teamFluff') { if (this.first('teamFluff')) this.flashAll(pickOne(QUIPS.teamFluff), false); }
+      else if (e.type === 'friendFluff') { if (this.first(`friendFluff${e.player}`)) this.flash(e.player, pickOne(QUIPS.friendFluff), false, 2.5); }
       else if (e.type === 'trapSprung') { if (e.player >= 0) this.flash(e.player, pickOne(e.proof ? QUIPS.trapBear : QUIPS.trapSprung)); }
       else if (e.type === 'trapOrc') this.flashAll(pickOne(QUIPS.trapOrc));
       else if (e.type === 'palisadeBuilt') this.flashAll(pickOne(QUIPS.wallBuilt), true);
@@ -488,6 +491,7 @@ export class Hud {
       v.hpFill.style.width = `${(hf * 100).toFixed(0)}%`;
       v.hp.classList.toggle('low', hf < 0.35);
       v.cross.classList.toggle('lock', p.aimLock);
+      v.cross.classList.toggle('pal', !!p.aimFriend); // fluff thrown now goes to a friend
       v.cross.hidden = p.dizzy > 0;
       const bw = Math.round(p.hurtFlash * 14);
       if (v.hurt._bw !== bw) { v.hurt._bw = bw; v.hurt.style.borderWidth = `${bw}px`; }
@@ -495,7 +499,7 @@ export class Hud {
       v.dizzy.hidden = p.dizzy <= 0;
       if (p.dizzy > 0) {
         const alone = game.players.length < 2;
-        set(v.dizzyText, p.help > 0 ? 'A friend is helping you up.' : `Back up in ${Math.ceil(p.dizzy)}.${alone ? '' : ' A friend can help you up sooner.'}`);
+        set(v.dizzyText, p.help > 0 ? 'A friend is helping you up.' : `Back up in ${Math.ceil(p.dizzy)}.${alone ? '' : ' A friend can help you up sooner: by standing close, or by throwing fluff at you.'}`);
       }
 
       const pv = p.preview;
@@ -546,15 +550,21 @@ export class Hud {
       let text = '', bad = false;
       if (p.trapped > 0) {
         // A bear trap has this player. Say so until it lets go.
-        text = `${v.trapQuip || 'Snap!'} It lets go in ${Math.ceil(p.trapped)}.`;
-        bad = true;
+        const helped = game.players.some((q) => q.helping === i);
+        text = `${v.trapQuip || 'Snap!'} ${helped ? 'A friend is getting it open.' : `It lets go in ${Math.ceil(p.trapped)}.${game.players.length > 1 ? ' A friend close by can open it sooner.' : ''}`}`;
+        bad = !helped;
         v.flashTimer = Math.max(0, v.flashTimer - dt);
       } else if (v.flashTimer > 0) {
         v.flashTimer -= dt;
         text = v.flashText;
         bad = v.flashBad;
       } else if (p.helping >= 0 && game.players[p.helping]) {
-        text = `Helping ${ANIMAL_NAMES[game.players[p.helping].animal]} up…`;
+        const friend = game.players[p.helping];
+        text = friend.dizzy > 0 ? `Helping ${ANIMAL_NAMES[friend.animal]} up…` : `Getting ${ANIMAL_NAMES[friend.animal]} out of the trap…`;
+      } else if (p.aimFriend && !p.buildHeld) {
+        // With no orc in the way, fluff goes to a friend who needs it.
+        const friend = p.aimFriend;
+        text = friend.dizzy > 0 ? `Throw fluff at ${ANIMAL_NAMES[friend.animal]} to get them up sooner.` : `Throw fluff at ${ANIMAL_NAMES[friend.animal]} to give them health back.`;
       } else if (p.aimTarget && p.aimTarget.fort && !p.buildHeld) {
         const f = p.aimTarget;
         text = `${f.def.name} · ${Math.ceil((f.hp / f.maxHp) * 100)}%`;

@@ -370,6 +370,15 @@ export class Renderer {
   handleEvents(game, events) {
     for (const e of events) {
       switch (e.type) {
+        case 'friendFluff':
+          // Fluff does a friend good: a soft puff of it, and pink sparkles that float up.
+          this.burst(this.smoke, 4, e.x, e.y, e.z, 1.2, { color: [1, 1, 1], life: 0.35, size: 0.22, grow: 2, a: 0.7, drag: 3 });
+          this.burst(this.sparks, 6, e.x, e.y + 0.2, e.z, 1.6, { color: [1, 0.56, 0.78], life: 0.7, size: 0.16, a: 1, up: 2.5, drag: 2 });
+          break;
+        case 'teamFluff':
+          // Team fluff: two animals on one orc. Sparks in every color.
+          this.burst(this.sparks, 12, e.x, e.y, e.z, 5, { rainbow: true, life: 0.4, size: 0.2, a: 1, drag: 3 });
+          break;
         case 'puffHit': {
           const c = this.playerLooks[e.player]?.rgb || WHITE3;
           this.burst(this.smoke, 5, e.x, e.y, e.z, 1.6, { color: [1, 1, 1], life: 0.35, size: 0.22, grow: 2, a: 0.8, drag: 3 });
@@ -929,7 +938,10 @@ export class Renderer {
       this.add(M.animals[look.key], { t, walk: p.walk, speed: p.speedNow, throwing: p.throwAnim, dizzy: p.dizzy > 0, air: p.vy !== 0 },
         { hide: i, flash: Math.max(p.hurtFlash * 0.5, blink) });
       this.shadow(p.x, p.z, 0.6 / (1 + p.y * 0.4), 0.45 / (1 + p.y * 0.5));
-      if (p.dizzy > 0) this.ring(p.x, p.z, PLAYER.helpRadius, look.rgb, 0.5 + Math.sin(t * 6) * 0.2);
+      // A ring around an animal that a friend can help, by coming to stand inside it: one that
+      // is dizzy, or one that a bear trap has hold of.
+      const stuck = p.trapped > 0 && game.players.length > 1;
+      if (p.dizzy > 0 || stuck) this.ring(p.x, p.z, PLAYER.helpRadius, look.rgb, 0.5 + Math.sin(t * 6) * 0.2);
     });
 
     for (const o of game.orcs) {

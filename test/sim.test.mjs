@@ -5,7 +5,7 @@ import { Game, wrapAngle, yawTo, wallDist, gateSpot } from '../src/sim/game.js';
 import { runBots, botInput, makeBot } from '../src/sim/bots.js';
 import {
   ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, ENGINEER, FORMATION, FORT, LEADER, MAGE, NECRO, ORCS, PET_FLUFF,
-  PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, STAGES, START_DRAGONS, SUPER, TOWER, TRICKS, UNICORN, UPGRADES,
+  PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, STAGES, START_DRAGONS, SUPER, TEAM, TOWER, TRICKS, UNICORN, UPGRADES,
   UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, DIFFICULTY,
 } from '../src/sim/config.js';
 
@@ -2804,6 +2804,106 @@ test('upgrades for the team and the unicorn: bouncy fluff, big finish, piggy ban
   assert.ok(blast && blast.count === 1);
   assert.ok(close.hp < close.maxHp && close.stun > 0 && close.kz > 0, 'knocked back, away from the unicorn');
   assert.equal(away.hp, away.maxHp);
+});
+
+// ---------------------------------------------------------------- team help
+
+test('a friend who stands close opens a bear trap sooner, and a bear cub opens it at once', () => {
+  const T = ENGINEER.trap;
+  const caught = (friend) => {
+    const game = calm({ players: [{ animal: 'bunny' }, { animal: friend }] });
+    const [a, b] = game.players;
+    a.x = 0; a.z = 10;
+    b.x = 20; b.z = 20;
+    game.traps.push({ id: game.nextId++, x: 0, z: 10, age: 1, held: null, hold: 0 });
+    game.step(DT, [idle, idle]);
+    assert.ok(a.trapped > 0);
+    return { game, a, b };
+  };
+  // Alone, it holds for its full time.
+  const alone = caught('kitten');
+  run(alone.game, T.hold * 0.5, [idle, idle]);
+  assert.ok(alone.a.trapped > 0);
+  // With a friend beside it, it opens several times as fast, and the friend gets the thanks.
+  const helped = caught('kitten');
+  helped.b.x = 1; helped.b.z = 10;
+  helped.game.events.length = 0;
+  run(helped.game, T.hold / TEAM.trap.speed + 0.1, [idle, idle]);
+  assert.equal(helped.a.trapped, 0);
+  assert.equal(helped.b.stats.helps, 1);
+  const free = helped.game.events.find((e) => e.type === 'trapFree');
+  assert.ok(free && free.helper === 1);
+  // A friend who is in a trap too is no help.
+  const both = caught('kitten');
+  both.b.x = 1; both.b.z = 10; both.b.trapped = 99;
+  run(both.game, T.hold * 0.5, [idle, idle]);
+  assert.ok(both.a.trapped > 0);
+  // A bear cub has it open at once.
+  const bear = caught('bear');
+  bear.b.x = 1; bear.b.z = 10;
+  bear.game.step(DT, [idle, idle]);
+  assert.equal(bear.a.trapped, 0);
+  assert.equal(bear.b.stats.helps, 1);
+});
+
+test('fluff thrown at a friend gives a hurt one health back, and gets a dizzy one up sooner', () => {
+  const game = calm({ players: [{}, {}] });
+  const [a, b] = game.players;
+  a.x = 0; a.z = 10; a.yaw = yawTo(0, -1);
+  b.x = 0; b.z = 4;
+  // A friend who is fine is not aimed at, and fluff goes straight past.
+  game.step(DT, [idle, idle]);
+  assert.equal(a.aimFriend, null);
+  // A hurt friend is, when there is no orc to aim at.
+  b.hp = 20; b.sinceHurt = 0;
+  game.step(DT, [idle, idle]);
+  assert.equal(a.aimFriend, b);
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, fire: true }, idle]);
+  run(game, 0.4, [idle, idle]);
+  assert.ok(Math.abs(b.hp - (20 + TEAM.fluff.heal)) < 1e-9);
+  assert.ok(types(game).includes('friendFluff'));
+  // An orc comes first.
+  const grunt = orcAt(game, 'grunt', 0, 6);
+  grunt.stun = 1e9;
+  game.step(DT, [idle, idle]);
+  assert.equal(a.aimTarget, grunt);
+  assert.equal(a.aimFriend, null);
+  grunt.hp = 0;
+  game.orcs.length = 0;
+  // A dizzy friend gets up sooner, from all the way over there, and the thrower gets the thanks.
+  game.hurtPlayer(b, 999, { x: b.x, z: b.z - 1 });
+  b.x = 0; b.z = 4; b.kx = 0; b.kz = 0;
+  assert.ok(b.dizzy > 0);
+  run(game, 3, [{ ...idle, fire: true }, idle]);
+  assert.equal(b.dizzy, 0, 'up well before the dizziness would have worn off');
+  assert.equal(a.stats.helps, 1);
+  // Fluff does nothing for the one who throws it, or for anyone when thrown at an orc.
+  assert.equal(game.needsFluff(a), false);
+});
+
+test('team fluff: two animals on one orc hit harder than one animal twice', () => {
+  const C = TEAM.combo;
+  const hitBy = (owners, gap = 0.1) => {
+    const game = calm({ players: [{}, {}] });
+    const grunt = orcAt(game, 'grunt', 0, 20);
+    grunt.hp = grunt.maxHp = 1000;
+    grunt.stun = 1e9;
+    for (const owner of owners) {
+      game.puffs.push({ id: game.nextId++, owner, x: 0, z: 22, y: 0.8, vx: 0, vz: -PUFF.speed, vy: 0, life: 1, kind: null, pet: 0, seen: null, pal: -1 });
+      run(game, gap, [idle, idle]);
+    }
+    return { harm: 1000 - grunt.hp, events: types(game) };
+  };
+  const solo = hitBy([0, 0]);
+  assert.ok(Math.abs(solo.harm - PUFF.damage * 2) < 1e-9);
+  assert.ok(!solo.events.includes('teamFluff'));
+  const team = hitBy([0, 1]);
+  assert.ok(Math.abs(team.harm - PUFF.damage * (1 + C.damage)) < 1e-9);
+  assert.ok(team.events.includes('teamFluff'));
+  // Too long after the first fluff, the second is only a fluff.
+  const late = hitBy([0, 1], C.window + 0.3);
+  assert.ok(Math.abs(late.harm - PUFF.damage * 2) < 1e-9);
 });
 
 // ------------------------------------------------------------ growth stages

@@ -8,7 +8,7 @@ import { makeRng } from './rng.js';
 import {
   TAU, ARENA, TIMING, CHOICE, UNICORN, PLAYER, POWERS, PUFF, PET_FLUFF, ORCS, RIDER, ARROW, MAGE, NECRO, LEADER,
   ENGINEER, FORMATION, DRAGONS, DRAGON_ORDER, START_DRAGONS, BABY, BARRICADE, UPGRADES, UPGRADE_ORDER, TRICKS, TOWER,
-  SIDEKICK, SUPER, WAVES, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT,
+  SIDEKICK, SUPER, WAVES, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM,
 } from './config.js';
 
 export function wrapAngle(a) {
@@ -254,8 +254,8 @@ export class Game {
         y: 0, vy: 0, jumpBuf: 0, prevJump: false, // y is the height of the feet above the ground
         vx: 0, vz: 0, kx: 0, kz: 0, turnVel: 0,
         hp: maxHp, maxHp, sinceHurt: 99, hurtFlash: 0, invuln: 0,
-        dizzy: 0, help: 0, helping: -1,
-        fireCd: 0, throwAnim: 0, aimLock: false, aimTarget: null, thrown: 0,
+        dizzy: 0, help: 0, helping: -1, helpBy: -1, // helpBy: who last threw fluff to get this player up
+        fireCd: 0, throwAnim: 0, aimLock: false, aimTarget: null, aimFriend: null, thrown: 0,
         pick: START_DRAGONS[0], // what the build button builds: a kind of dragon, or 'barricade'
         prevSwap: false, prevBuild: false, buildHeld: false, preview: null,
         powerCd: 0, prevPower: false, powerAnim: 0, thump: false,
@@ -805,11 +805,7 @@ export class Game {
 
     if (p.dizzy > 0) {
       if (p.riding != null) this.hopOff(p, true); // nobody stays on a dragon with stars going round their head
-      let helper = null;
-      for (const q of this.players) {
-        if (q === p || q.dizzy > 0) continue;
-        if (Math.hypot(q.x - p.x, q.z - p.z) < PLAYER.helpRadius) { helper = q; break; }
-      }
+      const helper = this.friendBy(p);
       if (helper) {
         p.help += dt;
         helper.helping = p.index;
@@ -818,12 +814,15 @@ export class Game {
       }
       p.dizzy -= dt;
       if (p.help >= PLAYER.helpTime || p.dizzy <= 0) {
+        // The friend who stood by gets the thanks, or else the one whose fluff did it from afar.
+        const by = helper || (p.help >= PLAYER.helpTime && this.players[p.helpBy]) || null;
         p.dizzy = 0;
         p.help = 0;
+        p.helpBy = -1;
         p.hp = PLAYER.recoverHp;
         p.invuln = PLAYER.invuln;
-        if (helper) helper.stats.helps++;
-        this.emit('recovered', { player: p.index, helper: helper ? helper.index : -1, x: p.x, z: p.z });
+        if (by) by.stats.helps++;
+        this.emit('recovered', { player: p.index, helper: by ? by.index : -1, x: p.x, z: p.z });
       }
       const kd = Math.exp(-6 * dt);
       p.vx *= kd; p.vz *= kd; p.kx *= kd; p.kz *= kd;
@@ -831,7 +830,7 @@ export class Game {
       this.collidePlayer(p);
       this.fall(p, dt);
       p.speedNow = 0; p.turnVel = 0;
-      p.aimLock = false; p.aimTarget = null; p.preview = null;
+      p.aimLock = false; p.aimTarget = null; p.aimFriend = null; p.preview = null;
       p.buildHeld = false; p.prevBuild = false; p.prevSwap = false; p.prevJump = false; p.jumpBuf = 0;
       p.prevPower = false; p.thump = false;
       p.trapped = 0;
@@ -841,9 +840,16 @@ export class Game {
     // A bear trap holds an animal where it is. It can still turn, throw, and use its power.
     const stuck = p.trapped > 0;
     if (stuck) {
-      p.trapped = Math.max(0, p.trapped - dt);
+      // A friend who stands close gets the trap open sooner. A Bear Cub knows these, and has it open at once.
+      const friend = this.friendBy(p, true);
+      if (friend) friend.helping = p.index;
+      const bear = friend && POWERS[friend.animal].trapProof;
+      p.trapped = bear ? 0 : Math.max(0, p.trapped - dt * (friend ? TEAM.trap.speed : 1));
       p.kx = 0; p.kz = 0;
-      if (p.trapped <= 0) this.emit('trapFree', { player: p.index, x: p.x, z: p.z });
+      if (p.trapped <= 0) {
+        if (friend) friend.stats.helps++;
+        this.emit('trapFree', { player: p.index, x: p.x, z: p.z, helper: friend ? friend.index : -1 });
+      }
     }
 
     // Turning ramps up over a moment, so a quick tap makes a small, exact turn.
@@ -884,8 +890,10 @@ export class Game {
     const target = this.findAimTarget(p);
     p.aimLock = !!target;
     p.aimTarget = target;
+    // With no orc to aim at, the fluff can go to a friend who needs it.
+    p.aimFriend = target ? null : this.findFriend(p);
     if (inp.fire && p.fireCd <= 0) {
-      this.firePuff(p, target);
+      this.firePuff(p, target, p.aimFriend);
       p.fireCd = PUFF.interval;
     }
     if (inp.power && !p.prevPower) {
@@ -985,6 +993,7 @@ export class Game {
     const target = this.findAimTarget(p);
     p.aimLock = !!target;
     p.aimTarget = target;
+    p.aimFriend = null;
     if (inp.fire && p.fireCd <= 0) {
       this.firePuff(p, target);
       p.fireCd = PUFF.interval;
@@ -1035,6 +1044,18 @@ export class Game {
       if (d <= def.range[L] * this.fx.dragonRange * SUPER.reach + aim.def.radius && !(def.minRange && d < def.minRange)) return aim;
     }
     return this.dragonTarget(s.x, s.z, def, L, false, SUPER.reach);
+  }
+
+  // The friend who is close enough to help this player: up when they are dizzy, or out of a
+  // bear trap. A trap takes paws on the ground, so for that the friend must be `free`: not
+  // stuck in a trap too, and not up on a dragon.
+  friendBy(p, free = false) {
+    for (const q of this.players) {
+      if (q === p || q.dizzy > 0) continue;
+      if (free && (q.trapped > 0 || q.riding != null)) continue;
+      if (Math.hypot(q.x - p.x, q.z - p.z) < PLAYER.helpRadius) return q;
+    }
+    return null;
   }
 
   // How high the ground is under a player: the top of a stump or stone, or 0.
@@ -1234,28 +1255,54 @@ export class Game {
     return best;
   }
 
-  firePuff(p, target) {
+  // True for a player that fluff would do some good: one who is dizzy, or hurt.
+  needsFluff(q) {
+    return q.dizzy > 0 || q.hp <= q.maxHp - TEAM.fluff.heal;
+  }
+
+  // The friend this player's fluff would go to: one who needs it, near the middle of the view.
+  // Aim help looks for a friend only when it has found no orc.
+  findFriend(p) {
+    const F = TEAM.fluff;
+    let best = null, bestAng = Infinity;
+    for (const q of this.players) {
+      if (q === p || q.riding != null || !this.needsFluff(q)) continue;
+      const dx = q.x - p.x, dz = q.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > F.range || d < 0.05) continue;
+      const ang = Math.abs(wrapAngle(yawTo(dx, dz) - p.yaw));
+      if (ang > F.cone + Math.atan2(F.radius, d)) continue;
+      if (ang < bestAng) { bestAng = ang; best = q; }
+    }
+    return best;
+  }
+
+  firePuff(p, target, friend = null) {
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
     const x = p.x + fx * 0.5 + rx * 0.22;
     const z = p.z + fz * 0.5 + rz * 0.22;
     const y = 0.8 + p.y;
     let dx = fx, dz = fz, vy = 0;
-    if (target) {
-      const d = Math.hypot(target.x - x, target.z - z);
+    // Throw at where the mark will be when the fluff gets there, `my` above the ground.
+    const throwAt = (mx, mz, mvx, mvz, my) => {
+      const d = Math.hypot(mx - x, mz - z);
       const t = d / PUFF.speed;
-      const ax = target.x + target.vx * t - x;
-      const az = target.z + target.vz * t - z;
+      const ax = mx + mvx * t - x;
+      const az = mz + mvz * t - z;
       const al = Math.hypot(ax, az) || 1;
       dx = ax / al; dz = az / al;
-      vy = (target.def.scale * 0.95 - y) / Math.max(t, 0.05);
-    }
+      vy = (my - y) / Math.max(t, 0.05);
+    };
+    if (target) throwAt(target.x, target.z, target.vx, target.vz, target.def.scale * 0.95);
+    else if (friend) throwAt(friend.x, friend.z, friend.vx, friend.vz, friend.y + (friend.dizzy > 0 ? 0.4 : 0.8));
     p.thrown++;
     const pet = this.petFluff(p);
     this.puffs.push({
       id: this.nextId++, owner: p.index, x, z, y,
       vx: dx * PUFF.speed, vz: dz * PUFF.speed, vy, life: PUFF.life,
       kind: pet ? pet.type : null, pet: pet ? pet.id : 0, seen: null,
+      pal: !target && friend ? friend.index : -1, // the friend it was thrown to, if it was
     });
     p.throwAnim = 1;
     this.emit('puff', { player: p.index, x, z, kind: pet ? pet.type : null });
@@ -3071,7 +3118,7 @@ export class Game {
           if (o.hp <= 0 || f.seen.has(o.id) || (o.fort && !o.open)) continue;
           if (near(o.x, o.z) > o.def.radius + PUFF.radius) continue;
           f.seen.add(o.id);
-          this.hit(o, damage, f.owner);
+          this.hit(o, this.teamFluff(o, f, damage), f.owner);
           if (!o.fort && o.hp > 0 && this.has('sticky')) this.chill(o, TRICKS.sticky.slow, TRICKS.sticky.time);
           this.petHit({ ...f, x: o.x, z: o.z }, o);
           this.emit('puffHit', { player: f.owner, x: o.x, z: o.z, y: f.y });
@@ -3090,9 +3137,17 @@ export class Game {
           const d = Math.hypot(o.x - x0, o.z - z0);
           if (d < hd) { hd = d; hit = o; }
         }
+        // Fluff thrown to a friend lands on the friend, unless an orc is in the way.
+        const pal = this.players[f.pal];
+        if (pal && pal.riding == null && Math.abs(f.y - pal.y - 0.6) < 1.5 && near(pal.x, pal.z) <= TEAM.fluff.radius
+          && Math.hypot(pal.x - x0, pal.z - z0) < hd) {
+          f.done = true;
+          this.fluffFriend(f, pal);
+          continue;
+        }
         if (hit) {
           f.done = true;
-          this.hit(hit, damage, f.owner);
+          this.hit(hit, this.teamFluff(hit, f, damage), f.owner);
           if (!hit.fort && hit.hp > 0 && this.has('sticky')) this.chill(hit, TRICKS.sticky.slow, TRICKS.sticky.time);
           if (f.kind) this.petHit(f, hit);
           this.emit('puffHit', { player: f.owner, x: f.x, z: f.z, y: f.y });
@@ -3117,6 +3172,33 @@ export class Game {
       }
     }
     if (this.puffs.some((f) => f.done)) this.puffs = this.puffs.filter((f) => !f.done);
+  }
+
+  // Team fluff. When two animals fluff the same orc, one after the other, the fluff hits harder.
+  // This takes the harm a fluff would do to `o`, and gives back the harm it does.
+  teamFluff(o, f, damage) {
+    if (o.fort) return damage;
+    const C = TEAM.combo;
+    const team = o.fluffBy != null && o.fluffBy !== f.owner && this.time - o.fluffAt <= C.window;
+    o.fluffBy = f.owner;
+    o.fluffAt = this.time;
+    if (!team) return damage;
+    this.emit('teamFluff', { player: f.owner, x: o.x, y: f.y, z: o.z });
+    return damage * C.damage;
+  }
+
+  // Fluff lands on a friend. It is soft: it gets a dizzy friend up sooner, and gives a hurt
+  // one some health back.
+  fluffFriend(f, q) {
+    const F = TEAM.fluff;
+    const dizzy = q.dizzy > 0;
+    if (dizzy) {
+      q.help += F.help;
+      q.helpBy = f.owner;
+    } else {
+      q.hp = Math.min(q.maxHp, q.hp + F.heal);
+    }
+    this.emit('friendFluff', { player: f.owner, friend: q.index, x: q.x, y: q.y + (dizzy ? 0.4 : 0.9), z: q.z, dizzy });
   }
 
   // Bouncy Fluff: off the orc it hit, and onto the nearest other orc that is close by.

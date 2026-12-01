@@ -124,7 +124,12 @@ Both choices are remembered for next time.
 - **Walls.** Every clearing has a few long, low walls. Orcs cannot climb them. Most walk around the ends, which bends their path and bunches them up. Brutes smash through. You can jump over a wall, or stand on top of one, and your fluff flies over it. Look at where the walls are before you choose where to hatch a dragon.
 - **Barricades** are an upgrade. Once you have it, swap to the barricade and build one like a dragon, for 10 beans. It lies across the way you are facing. Orcs walk around it or stop to smash it. Spiked Barricades are tougher and prick any orc that hits them.
 - **Jumping** gets you over walls, arrows, warg bites, and anything low: stumps, stones, tombstones, and bones. You can stand on those too. A warg cannot bite you while you stand on a wall.
-- **Dizzy.** An orc's club makes you dizzy for a few seconds. A friend who stands close gets you up sooner.
+- **Dizzy.** An orc's club makes you dizzy for a few seconds.
+- **Helping each other.** With more than one animal, there are four ways to help a friend.
+  - **Help a friend up.** A friend who stands close to a dizzy animal gets it up sooner. The ring around the dizzy animal shows how close.
+  - **Open a trap.** A friend who stands close to an animal in a bear trap gets the trap open four times as fast. The same ring shows how close. A Bear Cub has it open at once.
+  - **Fluff a friend.** Fluff is soft. Face a friend who is hurt, with no orc in your aim, and your crosshair turns pink. Now your fluff goes to the friend, and each one gives back a little health. Thrown at a dizzy friend, it gets them up sooner, from all the way across the clearing.
+  - **Team fluff.** When two animals fluff the same orc, one after the other, the fluff hits half again as hard. Pick an orc together.
 - **Hurry.** Between waves, everyone can hold their throw button to bring the orcs on early.
 
 ### The upgrade tree
@@ -164,7 +169,7 @@ In each row, an upgrade leads to the one after it. You cannot be offered one unt
 
 ## Tinker
 
-Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, special fluff, super dragons and riding them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
+Every number that shapes the game lives in `src/sim/config.js`: waves, costs, speeds, health, walls, the fort, squads, the upgrade tree, the animals' powers, the ways animals help each other, special fluff, super dragons and riding them, the orc leaders' powers, the engineers and their traps and log walls, the unicorn's hiccups, and what each place helps and hinders. The tunes live in `src/audio/audio.js`, one for each place. The look of each place lives in `src/gfx/places.js`. The words live in `src/story.js`: the story, the lines on the ending card, the names of super dragons, the things the game says when something silly happens, what the orcs say in their caption bubbles, and the orc facts on the pause card.
 
 ```sh
 npm test                # checks the rules of the game

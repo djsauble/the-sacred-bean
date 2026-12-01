@@ -231,6 +231,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .pv.leftcol.toprow .radar { top: 0.6rem; }
 .pv .cross { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid var(--paper); border-radius: 50%; box-shadow: 0 0 0 1px var(--ink); }
 .pv .cross.lock { border-color: var(--lime); width: 22px; height: 22px; margin: -11px 0 0 -11px; border-width: 3px; }
+.pv .cross.pal { border-color: var(--pink); width: 22px; height: 22px; margin: -11px 0 0 -11px; border-width: 3px; }
 .pv .pips { letter-spacing: 0.12em; color: #ffd24a; }
 .pv .prompt { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); text-align: center; font-weight: 700; white-space: nowrap; }
 .pv .prompt.bad { border-color: var(--warn); color: var(--warn); }
