@@ -1272,6 +1272,8 @@ export class Game {
 
   collidePlayer(p) {
     const r = PLAYER.radius;
+    // Orcs shove first, and solid things after, so that a crowd of orcs cannot push anybody into a stone.
+    for (const o of this.orcs) if (o.hp > 0 && !o.def.flies) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
     // Anything the player is above can be crossed, or stood on.
     for (const o of this.obstacles) if (p.y < o.h - 0.05) pushOut(p, o.x, o.z, o.r + r);
     for (const w of this.walls) if (p.y < w.h - 0.05) pushOutWall(p, w, w.r + r);
@@ -1283,7 +1285,6 @@ export class Game {
     for (const t of this.towers) pushOut(p, t.x, t.z, TOWER.radius + r);
     // Inside the keep the unicorn is in the passage with everybody else, and it lets a friend squeeze past.
     if (!this.delve) pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
-    for (const o of this.orcs) if (o.hp > 0 && !o.def.flies) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
     const d = Math.hypot(p.x, p.z);
     const max = ARENA.radius - r;
     if (d > max) { p.x *= max / d; p.z *= max / d; }
