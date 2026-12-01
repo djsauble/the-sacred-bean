@@ -8,7 +8,7 @@ There are three games to play, and they follow one another:
 
 - **Guard the Unicorn.** Outlast ten waves of orcs and the bean is gone for good.
 - **Storm the Fortress.** The orcs have a spare bean in a fort. Break down the door of the keep and get inside, while war parties march out to get the unicorn.
-- **Inside the Keep.** Indoors, in a maze of stone passages. Find the captain who has the key, open the throne room, and take the bean from the chief.
+- **Inside the Keep.** Indoors, in a maze of stone passages. Take the unicorn through it. Find the captain who has the key, open the throne room, and take the bean from the chief.
 
 It runs in a browser. There is no framework, no build step, and nothing to install but Node.
 
@@ -189,10 +189,13 @@ The third game is indoors. The keep is a maze of stone passages, lit by torches 
 - **The map.** The radar is a map in here. It draws the passages you have been down or looked into, and nothing else, so it fills in as you explore. Chests are gold squares. The key is a gold ring, on the captain who carries it or on the floor where he dropped it. The throne room's door is a gold line.
 - **Orcs stand guard.** They do not come in waves. They stand about in the passages and rooms until one of them sees you. Then it shouts, the orcs near it come too, and they follow you through the maze, round every corner. Fluff an orc from far off and it wakes up all the same. The deeper into the keep, the tougher the orcs.
 - **Walls are walls.** Fluff does not go through them. Nor does dragon fire, an arrow, or your aim help. A corner is a good place to stand.
-- **Hearts.** The unicorn waits outside, so there is nothing to guard. The bar at the top is the team's hearts. Every time one of you is knocked dizzy, the team loses some, and when they are all gone the orcs throw you out. Thick Hide gives you more.
+- **The unicorn comes too.** It will not be left outside, so this is an escort. It follows whichever animal is nearest, round every corner, and stops a little short of them. You can squeeze past it in a passage. It will not walk towards trouble: while an orc it can see is awake and close, it stays where it is, so step out in front and deal with the orc. It still zaps and rams, but not through walls, and it leaves sleeping orcs lie. When no orc is awake, it gets its health back.
+- **Who the orcs go for.** Half of them go for the unicorn, to get their bean back, and so do the Brutes and the chief. The other half go for you, and so do Sneaks and wargs. A club does the unicorn less harm in here than it does outside, because in here there is no ring of dragons to hide behind. If the unicorn's health runs out, you lose.
 - **Chests.** There are five, mostly down dead ends. Walk into one to open it. Each is worth some beans and an upgrade for the team to pick.
 - **Dragons.** You can hatch a dragon anywhere there is room, and grow it. A sidekick comes with you, so growing a dragon all the way is worth more in here than a roost you will walk away from.
-- **Super dragons walk.** There is no room to fly, and nothing to ride. A super dragon shrinks to fit the passage and walks behind the animal that made it, and its three heads go for whatever that animal aims at. It has a trick of its own in here: press swap until you see Bash a Wall, face a wall, and build. The dragon knocks a hole in it, through to the next passage. Then it needs a while to get its breath back. It will not do the outside wall, or the throne room's.
+- **Super dragons walk.** There is no room to fly. A super dragon shrinks to fit the passage and walks behind the animal that made it, and its three heads go for whatever that animal aims at.
+- **Ride it along the floor.** Swap to Ride and build, and a super dragon trots over for you to climb on. Anybody can. It carries you down the passages faster than you can walk, it goes round the walls like everybody else, and your power button is the Triple Blast. You aim the way you do on foot. It is low enough in here that a club can reach you. Jump to hop off.
+- **Bash a wall.** A super dragon can knock a hole in a wall, through to the next passage. From the saddle, face the wall and press build. On foot, the animal that made it can swap to Bash a Wall and build. Then the dragon needs a while to get its breath back. It will not do the outside wall, or the throne room's: that takes the key.
 
 ## Tinker
 
@@ -202,6 +205,7 @@ Every number that shapes the game lives in `src/sim/config.js`: waves and how to
 npm test                # checks the rules of the game
 npm run balance         # bots play many games and report how they went
 npm run balance storm   # the same, for Storm the Fortress
+npm run balance delve   # and for Inside the Keep
 ```
 
 For Guard the Unicorn the report has a second table, wave by wave: how much harm the unicorn took in each wave, and how far from the unicorn the orcs were when they fell. A game that is as hard at the end as in the middle has numbers that stay level from the third wave on. If the harm drops to nothing, or the orcs fall farther and farther out, the late waves are too easy.

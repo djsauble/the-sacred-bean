@@ -32,7 +32,7 @@ export const STORY = {
         'The orcs had a spare bean all along. They keep it in a fort at the edge of the forest.',
         'The unicorn found out. It has been staring at the fort since breakfast.',
       ],
-      win: 'The door of the keep is down, and you are through it. The spare bean is somewhere inside. The unicorn waits on the step, drooling a little.',
+      win: 'The door of the keep is down, and you are through it. The spare bean is somewhere inside. The unicorn pushes past you. It can smell it.',
       lose: 'While you were busy at the fort, the orcs fetched the first bean back. Now they have two.',
     },
     delve: {
@@ -42,7 +42,7 @@ export const STORY = {
         'One of the captains has the key. Chief Grumblegut is sitting on the bean.',
       ],
       win: 'Chief Grumblegut topples off his throne. You carry the spare bean out to the unicorn, who eats it in one bite and looks around for a third.',
-      lose: 'The orcs carry you out by your tails and shut what is left of the door. The bean stays where it is.',
+      lose: 'The orcs have the unicorn cornered in the crypt, and the first bean back. They shut what is left of the door behind you.',
     },
   },
 
@@ -85,7 +85,7 @@ export const STORY = {
         'A captain has the key to the back room. Warlord Dustbelly is in there with the bean, guarding it from himself.',
       ],
       win: 'Warlord Dustbelly gives up the bean. The unicorn eats it, three onions, and a boot.',
-      lose: 'The Dustbellies see you out, firmly. The larder is shut again, and they have counted everything in it.',
+      lose: 'The Dustbellies have their bean back, and the larder is shut again. They have counted everything in it.',
     },
   },
 
@@ -128,7 +128,7 @@ export const STORY = {
         'The deep freeze is locked, and a captain has the key. The chief is in there, keeping the bean cold by sitting on it.',
       ],
       win: 'The chief slides off the bean. The unicorn licks it like a lolly, and makes it last.',
-      lose: 'The orcs slide you out across the ice. The deep freeze stays shut.',
+      lose: 'The orcs have their bean back on ice, and they slide you out of the door after it.',
     },
   },
 
@@ -171,7 +171,7 @@ export const STORY = {
         'The bean is toasting in the oven room. A captain has the key, and the chief is turning the bean with a very long fork.',
       ],
       win: 'The chief drops his fork. The bean is warm, crisp, and gone.',
-      lose: 'The orcs show you the door, and it is the hot side of it. The bean goes on toasting.',
+      lose: 'The orcs have their bean back, and they show you the door. It is the hot side of it.',
     },
   },
 };
@@ -372,7 +372,7 @@ export const HEADLINES = {
   },
   delve: {
     won: ['The bean is yours', 'Seconds are served', 'The chief is down', 'Bean number two', 'Out of the dark'],
-    lost: ['Thrown out', 'Out of hearts', 'Back out in the cold'],
+    lost: ['The bean is lost', 'Thrown out', 'Back out in the cold'],
   },
 };
 
@@ -428,19 +428,19 @@ const ENDINGS = {
 ENDINGS.delve = {
   won: [
     { text: 'The chief is down, the bean is out, and the unicorn has eaten it before anyone could object.' },
-    { text: 'You come out blinking, with the bean. The unicorn does not say thank you. It never does.' },
+    { text: 'You come out blinking. The unicorn does not say thank you. It never does.' },
     { text: 'The orcs are beanless. They blame the captain who had the key, loudly.' },
-    { text: 'Not a heart lost. The orcs never laid a club on you.', when: (g) => g.unicorn.hp >= g.unicorn.maxHp * 0.98 },
-    { text: 'One heart left. You walk out very carefully, in case it falls off.', when: (g) => g.unicorn.hp < g.unicorn.maxHp * 0.2 },
+    { text: 'Not a scratch on the unicorn. It trotted through the whole keep as if it owned the place.', when: (g) => g.unicorn.hp >= g.unicorn.maxHp * 0.98 },
+    { text: 'The unicorn was nearly done for, and it ate the bean anyway. It has its priorities.', when: (g) => g.unicorn.hp < g.unicorn.maxHp * 0.2 },
     { text: 'Every chest opened. There is nothing left in the keep worth having, which is how the unicorn likes it.', when: (g) => g.chests.every((c) => c.open) },
     { text: 'You went straight past the chests. The orcs will be glad of them, now that they have no bean.', when: (g) => g.chests.every((c) => !c.open) },
     { text: 'The super dragon has left some new doors. The orcs can decide later which walls they wanted.', when: (g) => g.supers.length >= 1 },
   ],
   lost: [
-    { text: 'The orcs carry you out and put you down outside, quite gently. They have done this before.' },
-    { text: 'Too many knocks on the head. The unicorn looks at you, and then at the door, and sighs.' },
+    { text: 'The orcs got to the unicorn in the dark. A passage is a bad place to be surrounded.' },
+    { text: 'The unicorn went where you went, and you went into trouble. It would like a word.' },
     { text: 'You never found the key. It was the captain with the gold buttons.', when: (g) => !g.key },
-    { text: 'So close. You were in the throne room when the last heart went.', when: (g) => g.maze.door.open },
+    { text: 'So close. You were in the throne room when the unicorn went down.', when: (g) => g.maze.door.open },
   ],
 };
 

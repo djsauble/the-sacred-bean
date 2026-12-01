@@ -6,12 +6,13 @@
 // the harm drops to nothing, or the orcs fall farther and farther out, the late waves are too easy.
 //   npm run balance            guard the unicorn
 //   npm run balance storm      storm the fortress
+//   npm run balance delve      inside the keep
 import { Game } from '../src/sim/game.js';
 import { runBots } from '../src/sim/bots.js';
 
-const mode = process.argv[2] === 'storm' ? 'storm' : 'guard';
+const mode = ['storm', 'delve'].includes(process.argv[2]) ? process.argv[2] : 'guard';
 const seeds = [1, 2, 3, 4, 5, 6];
-console.log(mode === 'storm' ? 'Storm the Fortress. A "wave" here is a war party.' : 'Guard the Unicorn.');
+console.log(mode === 'storm' ? 'Storm the Fortress. A "wave" here is a war party.' : mode === 'delve' ? 'Inside the Keep. There are no waves: avg-wave is always 1. The bots know the way through the maze, so people take longer.' : 'Guard the Unicorn.');
 // In a raid, the bots are tried twice: playing as usual, and in a rush, where everyone but the
 // builder goes for the fort and stays there. Bots are slow at knocking a fort down, so take the
 // minutes with a pinch of salt. A game that is not over after 25 minutes counts as not won.

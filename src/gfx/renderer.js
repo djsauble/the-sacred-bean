@@ -1028,7 +1028,7 @@ export class Renderer {
       // is dizzy, or one that a bear trap has hold of.
       const stuck = p.trapped > 0 && game.players.length > 1;
       if (p.dizzy > 0 || stuck) this.ring(p.x, p.z, PLAYER.helpRadius, look.rgb, 0.5 + Math.sin(t * 6) * 0.2);
-      if (p.riding != null) {
+      if (p.riding != null && !game.delve) {
         // What a rider is aiming at. A ring in the rider's color marks the spot on the ground.
         // When the aim help has hold of an orc, the orc gets a bright double ring, and the spot fades.
         const spot = game.rideSpot(p), mark = p.aimTarget;

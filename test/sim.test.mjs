@@ -3050,11 +3050,11 @@ const emptyKeep = (opts = {}) => {
   return game;
 };
 
-test('inside the keep: no unicorn to guard, stone walls, orcs that sleep, chests, and a captain with the key', () => {
+test('inside the keep: stone walls, the unicorn at the way in, orcs that sleep, chests, and a captain with the key', () => {
   const game = new Game({ players: [{}, {}], seed: 4, mode: 'delve' });
   assert.equal(game.delve, true);
   assert.equal(game.phase, 'wave');
-  assert.equal(game.unicorn.away, true);
+  assert.deepEqual(game.maze.cellOf(game.unicorn.x, game.unicorn.z), game.maze.start, 'the unicorn comes in with the team');
   assert.ok(game.walls.length > 10 && game.walls.every((w) => w.kind === 'stone' || w.kind === 'door'));
   assert.equal(game.walls.filter((w) => w.kind === 'door').length, 1);
   assert.equal(game.obstacles.length, 0);
@@ -3070,7 +3070,6 @@ test('inside the keep: no unicorn to guard, stone walls, orcs that sleep, chests
   run(game, 3, [idle, idle]);
   assert.ok(game.orcs.every((o) => o.asleep), 'nobody has seen them yet');
   assert.equal(game.unicorn.hp, game.unicorn.maxHp);
-  assert.ok(!game.buildList(game.players[0]).includes('ride'));
   // The deeper in, the tougher.
   const grunts = game.orcs.filter((o) => o.type === 'grunt');
   assert.ok(Math.max(...grunts.map((o) => o.maxHp)) > Math.min(...grunts.map((o) => o.maxHp)));
@@ -3080,6 +3079,7 @@ test('an orc inside the keep wakes when it sees an animal, shouts, and comes thr
   const game = emptyKeep();
   const M = game.maze, p = game.players[0];
   p.invuln = 1e9;
+  game.unicorn.zapCd = 1e9; game.unicorn.ramCd = 1e9;
   // One orc in plain sight down the passage, one beside it, and one round a corner, far away.
   const start = M.center(M.start.i, M.start.j);
   const far = M.center(0, 0);
@@ -3103,10 +3103,13 @@ test('an orc inside the keep wakes when it sees an animal, shouts, and comes thr
   game.damageOrc(away, 1, 0);
   assert.equal(away.asleep, false);
   // It finds its way through the maze to the animal, and does not walk through walls to do it.
+  // (To the animal or to the unicorn beside it, whichever this orc is after. The unicorn holds its fire.)
+  const u = game.unicorn;
+  u.zapCd = 1e9; u.ramCd = 1e9;
   let nearest = Infinity;
   for (let i = 0; i < 60 * 40; i++) {
     game.step(DT, [idle]);
-    nearest = Math.min(nearest, Math.hypot(away.x - p.x, away.z - p.z));
+    nearest = Math.min(nearest, Math.hypot(away.x - p.x, away.z - p.z), Math.hypot(away.x - u.x, away.z - u.z) - UNICORN.radius);
     assert.ok(game.walls.every((w) => wallDist(w, away.x, away.z) > w.r - 0.05), 'never inside a wall');
   }
   assert.ok(nearest < 2.5, 'it got there');
@@ -3124,7 +3127,6 @@ test('inside the keep: chests give upgrades, the key opens the throne room, and 
   assert.equal(chest.open, true);
   assert.equal(game.bank, bank + DELVE.chestBeans);
   assert.ok(game.choice, 'and the team picks an upgrade');
-  assert.ok(game.choice.options.every((id) => !['horn', 'thunder', 'hiccups', 'flock'].includes(id)), 'nothing for the unicorn: it is not here');
   game.resolveChoice();
   // The key. The captain who has it drops it where he falls.
   const captain = game.spawnOrc({ type: 'captain', x: p.x + 3, z: p.z });
@@ -3153,20 +3155,50 @@ test('inside the keep: chests give upgrades, the key opens the throne room, and 
   assert.equal(game.phase, 'won');
 });
 
-test('inside the keep, being knocked dizzy costs the team hearts, and with no hearts left the game is lost', () => {
-  const game = emptyKeep({ difficulty: 'hard' });
-  const p = game.players[0];
-  const cost = DELVE.dizzy.hard;
-  let knocks = 0;
-  while (!game.over && knocks < 20) {
-    p.dizzy = 0; p.invuln = 0;
-    game.hurtPlayer(p, 999, { x: p.x + 1, z: p.z });
-    knocks++;
-    assert.ok(Math.abs(game.unicorn.hp - Math.max(0, 100 - cost * knocks)) < 1e-6 || game.unicorn.hp <= 0);
+test('inside the keep the unicorn follows the team through the maze, hangs back from a fight, and the orcs go for it', () => {
+  const game = emptyKeep();
+  const M = game.maze, p = game.players[0], u = game.unicorn;
+  p.invuln = 1e9;
+  // Walk the animal a long way off. The unicorn comes after it, round the walls, and stops a little short.
+  const far = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ i, j: M.n - 1 })).concat([{ i: 0, j: 0 }, { i: 6, j: 3 }]).find((c) => M.flow(M.start.i, M.start.j)[c.j][c.i] >= 4);
+  const at = M.center(far.i, far.j);
+  p.x = at.x; p.z = at.z;
+  const start = { x: u.x, z: u.z };
+  for (let i = 0; i < 60 * 40; i++) {
     game.step(DT, [idle]);
+    assert.ok(game.walls.every((w) => wallDist(w, u.x, u.z) > w.r + UNICORN.radius - 0.1), 'it does not walk through walls');
   }
+  assert.ok(Math.hypot(u.x - start.x, u.z - start.z) > 5, 'it left the way in');
+  const gap = Math.hypot(u.x - p.x, u.z - p.z);
+  assert.ok(gap < DELVE.unicorn.follow + 0.6 && gap > DELVE.unicorn.follow - 1.5, 'and it is beside the animal now, not on top of it');
+  assert.deepEqual(game.home, { x: u.x, z: u.z }, 'where the unicorn stands is where the orcs are headed');
+  // An animal can squeeze past it in a passage.
+  p.x = u.x + 0.3; p.z = u.z;
+  game.step(DT, [idle]);
+  assert.ok(Math.hypot(u.x - p.x, u.z - p.z) < 1);
+  // An orc that is after the bean goes for the unicorn, and its club does less than it would outside.
+  const brute = game.spawnOrc({ type: 'brute', x: u.x + 2.6, z: u.z });
+  brute.asleep = false;
+  const hp = u.hp;
+  u.zapCd = 1e9; u.ramCd = 1e9;
+  const spot = { x: u.x, z: u.z };
+  p.x = at.x; p.z = at.z; // the animal walks off again, but the unicorn stays put while there is an orc about
+  run(game, 4, [idle]);
+  assert.ok(Math.hypot(u.x - spot.x, u.z - spot.z) < 0.6, 'it does not walk towards trouble, or away with its back turned');
+  assert.ok(u.hp < hp, 'the brute got to it');
+  const one = ORCS.brute.hit * DELVE.unicorn.hide;
+  assert.ok((hp - u.hp) / one >= 1 && (hp - u.hp) / one <= 4.01, 'and each blow did a share of the usual harm');
+  // With no orc awake, it gets its health back.
+  game.orcs.length = 0;
+  const low = u.hp;
+  run(game, 3, [idle]);
+  assert.ok(u.hp > low);
+  // And if its health runs out, the game is lost, as anywhere.
+  u.hp = 0.001;
+  const grunt = game.spawnOrc({ type: 'grunt', x: u.x + 1.9, z: u.z });
+  grunt.asleep = false; grunt.id = 1000; // one of the half that go for the bean
+  run(game, 4, [idle]);
   assert.equal(game.phase, 'lost');
-  assert.equal(knocks, Math.ceil(100 / cost));
 });
 
 test('dragons and aim help do not reach through the walls of the keep', () => {
@@ -3191,7 +3223,7 @@ test('dragons and aim help do not reach through the walls of the keep', () => {
   assert.equal(game.dragonTarget(a.x, a.z, DRAGONS.ember, 2), orc);
 });
 
-test('inside the keep a super dragon walks behind its maker, and knocks a hole in a wall when asked', () => {
+test('inside the keep a super dragon walks behind its maker, knocks a hole in a wall when asked, and can be ridden along the floor', () => {
   const game = emptyKeep();
   const M = game.maze, p = game.players[0];
   ['ember', 'frost', 'boom'].forEach((type, i) => pet(game, type, i));
@@ -3200,7 +3232,7 @@ test('inside the keep a super dragon walks behind its maker, and knocks a hole i
   run(game, 4, [idle]);
   assert.ok(sup.y < 3, 'it does not fly in here');
   assert.ok(Math.hypot(sup.x - p.x, sup.z - p.z) < DELVE.super.behind + 1.5, 'it stays close');
-  assert.ok(game.buildList(p).includes('bash') && !game.buildList(p).includes('ride'));
+  assert.ok(game.buildList(p).includes('bash') && game.buildList(p).includes('ride'));
   // Face a wall with a cell behind it.
   const at = M.center(1, 4);
   M.setWay(1, 4, 1, 0, false);
@@ -3229,6 +3261,39 @@ test('inside the keep a super dragon walks behind its maker, and knocks a hole i
   p.x = by.x + 1; p.z = by.z; p.yaw = yawTo(1, 0);
   game.step(DT, [idle]);
   assert.equal(p.preview.reason, 'throne');
+
+  // Riding. It trots over, and carries its rider along the floor: no higher than the walls,
+  // round them and not through them, and low enough for a club to reach.
+  const home = M.center(3, 4);
+  p.x = home.x; p.z = home.z; p.yaw = yawTo(0, -1);
+  mountUp(game, p);
+  assert.equal(p.riding, sup.id);
+  run(game, 1, [idle]);
+  assert.ok(p.y > 1.5 && p.y < DELVE.wall.height - 1, 'on its back, under the roof');
+  for (let i = 0; i < 60 * 6; i++) {
+    game.step(DT, [{ ...idle, move: 1, turn: i % 120 < 30 ? 1 : 0 }]);
+    assert.ok(game.walls.every((w) => wallDist(w, p.x, p.z) > w.r + DELVE.super.girth - 0.05), 'it goes round the walls');
+  }
+  const orc = game.spawnOrc({ type: 'grunt', x: p.x + 0.6, z: p.z });
+  const hp = p.hp;
+  p.invuln = 0;
+  run(game, 1.5, [idle]);
+  assert.ok(p.hp < hp, 'a club reaches the rider in here');
+  game.orcs.length = 0;
+  // From the saddle, the build button bashes the wall ahead.
+  sup.bashCd = 0;
+  const cell = M.center(1, 4);
+  M.setWay(1, 4, -1, 0, false);
+  game.rebuildWalls();
+  p.x = cell.x - 1; p.z = cell.z; p.yaw = yawTo(-1, 0); p.vx = 0; p.vz = 0;
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, build: true }]);
+  game.step(DT, [idle]);
+  assert.ok(types(game).includes('bash'));
+  assert.equal(M.way(1, 4, -1, 0), true);
+  // Jump hops off.
+  game.step(DT, [{ ...idle, jump: true }]);
+  assert.equal(p.riding, null);
 });
 
 test('bots can find their way through a gentle keep and take the bean', () => {

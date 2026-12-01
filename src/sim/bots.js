@@ -231,6 +231,9 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     }
     const friend = game.players.find((q) => q !== p && q.dizzy > 0);
     if (friend) { mazeTo(friend.x, friend.z, 1.6); return finish(); }
+    // The unicorn is coming too, and it is slower than a bot. Do not leave it behind.
+    const u = game.unicorn;
+    if (Math.hypot(u.x - p.x, u.z - p.z) > 8) { mazeTo(u.x, u.z, 4); return finish(); }
     // With a full set of sidekicks and the beans for it, make a super dragon.
     if (mem.merge && game.canMerge(p) && game.bank >= SUPER.cost) {
       mem.swapTick++;
@@ -354,7 +357,7 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   const rank = game.players.filter((q) => q.dizzy <= 0 && q.riding == null).indexOf(p);
   if (rank > 0 && game.bank >= HELP_BUILD * rank) mem.building = true;
   else if (rank <= 0 || game.bank < HELP_BUILD * 0.4) mem.building = false;
-  const plan = (builder === p || mem.building) && !saving ? nextBuild(game, mem, Math.max(0, rank)) : null;
+  const plan = (builder === p || mem.building) && !saving && game.time >= (mem.noBuild || 0) ? nextBuild(game, mem, Math.max(0, rank)) : null;
   if (plan) {
     const out = Math.hypot(plan.x - H.x, plan.z - H.z) || 1;
     const sx = plan.x - ((plan.x - H.x) / out) * TOWER.reach;
@@ -372,8 +375,12 @@ export function botInput(game, index, mem, dt = 1 / 60) {
         mem.hold++;
         inp.build = mem.hold < 4; // hold for a few frames, then let go to confirm
         if (mem.hold >= 4) mem.hold = 0;
+        mem.waitT = 0;
       } else {
         mem.hold = 0;
+        // A spot that turns out to be no good is given up on for a while, or the bot would stand there for ever.
+        mem.waitT = (mem.waitT || 0) + dt;
+        if (mem.waitT > 3) { mem.waitT = 0; mem.noBuild = game.time + 8; }
       }
     }
     return finish();

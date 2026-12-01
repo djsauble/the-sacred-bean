@@ -616,7 +616,7 @@ export const WALL = {
 // The two ways to play. The story for each lives in src/story.js.
 export const MODE_ORDER = ['guard', 'storm', 'delve'];
 export const MODES = {
-  delve: { name: 'Inside the Keep', goal: 'Find the key, find the throne room, and take the bean from the chief.' },
+  delve: { name: 'Inside the Keep', goal: 'Take the unicorn through the keep. Find the key, find the throne room, and take the bean from the chief.' },
   guard: { name: 'Guard the Unicorn', goal: 'Protect the unicorn from ten waves of orcs.' },
   storm: { name: 'Storm the Fortress', goal: 'Break down the door of the orc keep, and get inside. Keep the unicorn safe while you do.' },
 };
@@ -649,8 +649,9 @@ export const FORT = {
   // gate, around the front, and off into the trees. `from` and `to` are angles.
   fence: { ring: 17.5, from: 0.2, to: 2.62, steps: 11, radius: 0.6, height: 99 },
   // In a raid the unicorn stands well back from the fort, on the far side of the clearing's middle.
-  home: { x: 0, z: 17 },
+  home: { x: 0, z: 16 },
   keepOut: 15, // nothing else stands this close to the gate
+  alone: 1.2, // an animal that raids alone gets this much longer between war parties: 1.2 is a fifth longer
   firstParty: 6, // seconds after the horn. How long between parties depends on how angry the orcs are: see DIFFICULTY.
   // When a watchtower falls, the orcs let the wargs out, and they go for whoever knocked it down.
   // This is how many, for a wolf pack of the smallest size: DIFFICULTY says how many packs.
@@ -680,10 +681,10 @@ export const FORT = {
 };
 
 // Inside the Keep. The team is indoors, in a maze of stone passages: see src/sim/maze.js.
-// There is no unicorn to guard in here. It waits outside. There are orcs in the passages, a
-// key that one of their captains carries, chests, and a locked throne room where the chief
-// sits on the bean. The team has hearts, not a unicorn: every time an animal is knocked
-// dizzy, some are lost, and when they are all gone the orcs throw everybody out.
+// The unicorn comes too: it will not be left outside, so the team has to see it safely through.
+// There are orcs in the passages, a key that one of their captains carries, chests, and a
+// locked throne room where the chief sits on the bean. The orcs go for the unicorn, as they
+// always do, and if its health runs out the game is lost.
 export const DELVE = {
   cells: 7, // the maze is this many cells each way
   size: 7, // and each cell is this wide. Seven sevens just fit inside the clearing's round edge.
@@ -706,17 +707,30 @@ export const DELVE = {
   ],
   room: [['captain', 1], ['grunt', 3], ['archer', 1]], // every room has a captain and his squad
   keyGuard: [['captain', 1], ['grunt', 2]], // the first captain here carries the key
-  court: [['chief', 1], ['brute', 2], ['archer', 2], ['mage', 1]], // who is in the throne room
-  tough: 0.9, // the orcs at the far end have this much more health than the ones by the door
-  chiefHp: 0.8, // the chief, next to the chief of the tenth wave
+  court: [['chief', 1], ['brute', 2], ['archer', 3], ['mage', 1], ['warg', 2]], // who is in the throne room
+  hp: 1, // how much health every orc in here has, next to an orc of the first wave outside
+  tough: 0.9, // and the orcs at the far end have this much more again than the ones by the door
+  chiefHp: 1.1, // the chief, next to the chief of the tenth wave
   chests: 5, // each one is worth an upgrade, and some beans
   chestBeans: 15,
   doorReach: 3.6, // an animal this close to the throne room door opens it, if the team has the key
-  // What being knocked dizzy costs the team, out of 100.
-  dizzy: { easy: 8, normal: 12, hard: 17 },
+  // The unicorn follows whichever animal is nearest, and stops this far short of it. When no
+  // orc is awake it gets its health back, `rest` each second.
+  // It will not walk towards trouble: with an orc awake this close, and in sight, it stays where it is.
+  // And in here, with no ring of dragons round it and orcs round every corner, a club does it only
+  // this share of the usual harm. `npm run balance delve` shows what a change to it does.
+  unicorn: { speed: 5.2, follow: 3.4, rest: 1, wary: 13, hide: 0.2 },
+  // Half the orcs go for the unicorn, to get their bean back, and so do the brutes and the
+  // chief. The other half go for the animals, and so do sneaks and wargs. An orc that is after
+  // the bean turns on an animal only if the animal is this much nearer, through the maze.
+  bean: 6,
   // A super dragon cannot fly in here. It walks behind the animal that made it, and it can
   // knock a hole in a wall.
-  super: { size: 0.55, behind: 2.6, hover: 1.7, speed: 11 },
+  // Anybody can whistle for it and ride it along the floor. It is slower than in the open air,
+  // it has to go round the walls like everybody else, and it is low enough that clubs can reach
+  // its rider. `girth` is how much room it needs.
+  super: { size: 0.55, behind: 2.6, hover: 1.7, speed: 11, ride: 0.85, girth: 1.0 },
+  rideBlurb: 'Whistle, and a super dragon comes for you to climb on. It carries you down the passages, and bashes walls when you press build.',
   bash: { name: 'Bash a Wall', blurb: 'Your super dragon knocks a hole in the wall in front of you.', cooldown: 25, reach: 5.5 },
 };
 

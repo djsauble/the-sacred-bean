@@ -236,7 +236,6 @@ export class Game {
       zapCd: 2, ramCd: 3, ram: null, hurtFlash: 0, zapAnim: 0, hic: 0, hicCd: UNICORN.hiccup.first, hics: 0, hicLeft: 0,
     };
 
-    if (this.delve) Object.assign(this.unicorn, { x: 0, z: 1e4, away: true }); // not in here: its health is the team's hearts
     const n = Math.max(1, players.length);
     this.countScale = (0.55 + 0.45 * n) * this.diff.count;
     this.walls = this.delve ? this.stoneWalls() : makeWalls(this.rng, this.storm, this.home);
@@ -250,7 +249,7 @@ export class Game {
     this.breached = false; // true once the keep's door is down, and the way in is open
     this.players = players.map((p, i) => {
       const ang = (i / n) * TAU + Math.PI;
-      const spread = this.delve ? (n > 1 ? 1.7 : 0) : 6.5; // indoors, everybody fits in the first cell
+      const spread = this.delve ? 2.3 : 6.5; // indoors, everybody fits in the first cell, round the unicorn
       const ox = Math.sin(ang) * spread, oz = Math.cos(ang) * spread;
       const x = this.home.x + ox, z = this.home.z + oz;
       const animal = POWERS[p.animal] ? p.animal : ANIMALS[i % ANIMALS.length];
@@ -337,7 +336,7 @@ export class Game {
     this.updatePhase(dt, inputs);
     for (const p of this.players) p.helping = -1;
     for (const p of this.players) this.updatePlayer(p, inputs[p.index] || {}, dt);
-    if (!this.delve) this.updateUnicorn(dt);
+    this.updateUnicorn(dt);
     this.updateTowers(dt);
     this.updateSidekicks(dt);
     this.updateSupers(dt);
@@ -396,7 +395,7 @@ export class Game {
   // The super dragon that would come if this player whistled: the nearest one with nobody on
   // it and nobody waiting for it. Null when there is none, or the player is riding already.
   freeSuper(p) {
-    if (p.riding != null || this.delve) return null; // nothing flies inside the keep
+    if (p.riding != null) return null;
     let best = null, bd = Infinity;
     for (const s of this.supers) {
       if (s.rider != null || s.fetch != null) continue;
@@ -446,9 +445,7 @@ export class Game {
 
   // The upgrades that could be offered next: not picked yet, and with everything they need.
   openUpgrades() {
-    // Inside the keep there is no unicorn to make lightning, and no room for another super dragon.
-    const noUse = this.delve ? ['horn', 'thunder', 'hiccups', 'flock'] : [];
-    return UPGRADE_ORDER.filter((id) => !this.has(id) && !noUse.includes(id) && (UPGRADES[id].needs || []).every((n) => this.has(n)));
+    return UPGRADE_ORDER.filter((id) => !this.has(id) && (UPGRADES[id].needs || []).every((n) => this.has(n)));
   }
 
   // Put a few upgrades to the vote. Returns false if there are none left.
@@ -549,7 +546,7 @@ export class Game {
         // War parties keep coming until the keep falls. A crowd at the gate holds the next one back.
         this.partyTimer -= dt;
         if (this.partyTimer <= 0 && this.orcs.length + this.spawnQueue.length < 26 * this.countScale) {
-          this.partyTimer = this.diff.raid.every;
+          this.partyTimer = this.diff.raid.every * (this.players.length === 1 ? FORT.alone : 1);
           // Past the end of the list, the last party comes again, with more orcs in it every time.
           const last = FORT.parties.length - 1;
           this.sendParty(FORT.parties[Math.min(this.wave + 1, last)], this.wave + 1, 1 + FORT.grow * Math.max(0, this.wave + 1 - last));
@@ -1002,9 +999,10 @@ export class Game {
     let mv = clamp1(inp.move), st = clamp1(inp.strafe);
     const len = Math.hypot(mv, st);
     if (len > 1) { mv /= len; st /= len; }
-    const fs = mv > 0 ? R.speed : R.speed * 0.55;
-    const tx = fx * mv * fs + rx * st * R.speed * 0.55;
-    const tz = fz * mv * fs + rz * st * R.speed * 0.55;
+    const top = R.speed * (this.delve ? DELVE.super.ride : 1);
+    const fs = mv > 0 ? top : top * 0.55;
+    const tx = fx * mv * fs + rx * st * top * 0.55;
+    const tz = fz * mv * fs + rz * st * top * 0.55;
     const k = 1 - Math.exp(-3 * dt); // a big dragon takes a moment to get going, and to stop
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
@@ -1013,11 +1011,13 @@ export class Game {
     p.z += p.vz * dt;
     const out = Math.hypot(p.x, p.z), max = ARENA.radius - 1;
     if (out > max) { p.x *= max / out; p.z *= max / out; }
+    // Inside the keep it goes along the floor, and round the walls.
+    if (this.delve) for (const w of this.walls) if (w.h > 2) pushOutWall(p, w, w.r + DELVE.super.girth);
     s.x = p.x; s.z = p.z;
-    s.y += (SUPER.height - s.y) * (1 - Math.exp(-1.5 * dt));
+    s.y += ((this.delve ? DELVE.super.hover : SUPER.height) - s.y) * (1 - Math.exp(-1.5 * dt));
     s.yaw = turnToward(s.yaw, p.yaw, 6 * dt);
     s.speedNow = Math.hypot(p.vx, p.vz);
-    p.y = s.y + R.seat;
+    p.y = this.seatOf(s);
     p.vy = 0;
     p.speedNow = 0;
     p.trapped = 0;
@@ -1036,15 +1036,30 @@ export class Game {
       else this.emit('powerFail', { player: p.index });
     }
     p.prevPower = !!inp.power;
-    // There is nothing to build from up here. Jump to hop off.
-    if (!inp.build && p.prevBuild) this.emit('buildFail', { player: p.index, reason: 'riding' });
-    p.preview = null;
-    p.buildHeld = false;
+    if (this.delve) {
+      // Inside the keep, the build button has the dragon knock a hole in the wall ahead.
+      p.preview = this.bashPreview(p);
+      if (!inp.build && p.prevBuild) {
+        if (p.preview.ok) this.bash(p, p.preview);
+        else this.emit('buildFail', { player: p.index, reason: p.preview.reason });
+      }
+      p.buildHeld = !!inp.build;
+    } else {
+      // There is nothing to build from up here. Jump to hop off.
+      if (!inp.build && p.prevBuild) this.emit('buildFail', { player: p.index, reason: 'riding' });
+      p.preview = null;
+      p.buildHeld = false;
+    }
     p.prevBuild = !!inp.build;
     p.prevSwap = !!inp.swap;
     const hop = inp.jump && !p.prevJump;
     p.prevJump = !!inp.jump;
     if (hop) this.hopOff(p);
+  }
+
+  // How high up a super dragon's rider sits. The dragon is smaller inside the keep, and so is the climb.
+  seatOf(s) {
+    return s.y + SUPER.ride.seat * (this.delve ? DELVE.super.size : 1);
   }
 
   // The rider's power: every head fires at once, right now, at whatever it can reach.
@@ -1266,7 +1281,8 @@ export class Game {
       else if (f.kind === 'keep' && !(Math.abs(p.x - f.x) < FORT.keep.door - r * 0.5 && p.z > f.z)) pushOut(p, f.x, f.z, f.def.radius + r);
     }
     for (const t of this.towers) pushOut(p, t.x, t.z, TOWER.radius + r);
-    pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
+    // Inside the keep the unicorn is in the passage with everybody else, and it lets a friend squeeze past.
+    if (!this.delve) pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
     for (const o of this.orcs) if (o.hp > 0 && !o.def.flies) pushOut(p, o.x, o.z, o.def.radius + r - 0.15);
     const d = Math.hypot(p.x, p.z);
     const max = ARENA.radius - r;
@@ -1276,7 +1292,7 @@ export class Game {
   // Aim help: find the orc closest to the middle of the player's view. With no orc there,
   // a part of the fort will do.
   findAimTarget(p) {
-    if (p.riding != null) return this.findRideTarget(p);
+    if (p.riding != null && !this.delve) return this.findRideTarget(p); // on the floor of the keep, a rider aims like anybody else
     let best = null, bestScore = Infinity;
     const look = (o, extra) => {
       if (o.hp <= 0) return;
@@ -1349,7 +1365,7 @@ export class Game {
     const x = p.x + fx * 0.5 + rx * 0.22;
     const z = p.z + fz * 0.5 + rz * 0.22;
     const y = 0.8 + p.y;
-    const sky = p.riding != null;
+    const sky = p.riding != null && !this.delve;
     let dx = fx, dz = fz, vy = 0;
     // Throw at where the mark will be when the fluff gets there, `my` above the ground.
     const throwAt = (mx, mz, mvx, mvz, my) => {
@@ -1587,8 +1603,6 @@ export class Game {
       p.help = 0;
       p.stats.dizzies++;
       this.emit('dizzy', { player: p.index, x: p.x, z: p.z });
-      // Inside the keep, every knock costs the team some of its hearts.
-      if (this.delve) this.unicorn.hp -= DELVE.dizzy[this.difficulty] * (this.unicorn.maxHp / UNICORN.maxHp);
     }
   }
 
@@ -1618,6 +1632,8 @@ export class Game {
     }
     // The unicorn gets its breath back between waves, or in a raid, whenever no orc is about.
     if (this.phase !== 'wave' || (this.storm && !this.orcs.length)) u.hp = Math.min(u.maxHp, u.hp + UNICORN.regen * this.fx.uniRegen * dt);
+    // Inside the keep, it does whenever no orc is awake.
+    else if (this.delve && !this.orcs.some((o) => !o.asleep)) u.hp = Math.min(u.maxHp, u.hp + DELVE.unicorn.rest * this.fx.uniRegen * dt);
     const H = this.home;
 
     if (u.ram) {
@@ -1654,6 +1670,8 @@ export class Game {
     for (const o of this.orcs) {
       if (o.hp <= 0) continue;
       const d = Math.hypot(o.x - H.x, o.z - H.z);
+      // Inside the keep, it leaves sleeping orcs lie, and its lightning does not go through walls.
+      if (this.delve && (o.asleep || d > 20 || this.fenceBetween(H.x, H.z, o.x, o.z))) continue;
       if (d < nd) { nd = d; near = o; }
     }
     if (!near) return;
@@ -1713,6 +1731,7 @@ export class Game {
   }
 
   hurtUnicorn(dmg, orc) {
+    if (this.delve) dmg *= DELVE.unicorn.hide;
     const u = this.unicorn;
     u.hp -= dmg;
     u.hurtFlash = 1;
@@ -2047,9 +2066,7 @@ export class Game {
       const rider = s.rider != null ? this.players[s.rider] : null;
       const caller = s.fetch != null ? this.players[s.fetch] : null;
       s.bashCd = Math.max(0, (s.bashCd || 0) - dt);
-      if (this.delve) {
-        this.walkSuper(s, dt);
-      } else if (rider) {
+      if (rider) {
         // It goes where its rider steers: see ride().
       } else if (caller && caller.dizzy <= 0 && caller.riding == null) {
         // Somebody whistled. Swoop down to them, and pick them up.
@@ -2062,17 +2079,21 @@ export class Game {
           s.z += (dz / d) * step;
           if (d > 0.5) s.yaw = turnToward(s.yaw, yawTo(dx, dz), 5 * dt);
         }
-        const low = caller.y + R.swoop;
-        s.y += ((d < 9 ? low : SUPER.height) - s.y) * (1 - Math.exp(-3.5 * dt));
+        // Inside the keep it does not swoop. It trots over, along the floor.
+        const low = this.delve ? DELVE.super.hover : caller.y + R.swoop;
+        s.y += ((d < 9 || this.delve ? low : SUPER.height) - s.y) * (1 - Math.exp(-3.5 * dt));
         if (d < R.reach && s.y < low + 1.2) {
           s.fetch = null;
           s.rider = caller.index;
           caller.riding = s.id;
           caller.vy = 0; caller.vx = 0; caller.vz = 0; caller.trapped = 0;
-          caller.y = s.y + R.seat;
+          caller.y = this.seatOf(s);
           caller.stats.rides++;
           this.emit('mount', { player: caller.index, x: s.x, y: s.y, z: s.z, dragon: s.id });
         }
+      } else if (this.delve) {
+        s.fetch = null;
+        this.walkSuper(s, dt);
       } else {
         s.fetch = null;
         s.angle += (s.dir * SUPER.speed * dt) / s.ring;
@@ -2099,7 +2120,7 @@ export class Game {
         h.fireAnim = Math.max(0, h.fireAnim - dt * 3);
         const def = DRAGONS[h.type];
         if (def.hatches) { this.tendBrood(h, L, s.y - 1); continue; }
-        const best = this.headTarget(s, def, this.delve ? this.players[s.owner] : rider);
+        const best = this.headTarget(s, def, this.delve ? rider || this.players[s.owner] : rider);
         if (best && !look) look = best;
         if (!best || h.cd > 0) continue;
         h.cd = def.cooldown[L];
@@ -2608,14 +2629,15 @@ export class Game {
         for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') pushOut(o, f.x, f.z, f.def.radius + r);
         if (!o.def.boss) for (const t of this.towers) pushOut(o, t.x, t.z, TOWER.radius + r);
       }
-      if (!this.delve) pushOut(o, this.home.x, this.home.z, UNICORN.radius + r);
+      pushOut(o, this.home.x, this.home.z, UNICORN.radius + r);
     }
 
     for (const p of this.players) {
       if (p.dizzy > 0 || p.invuln > 0) continue;
       for (const o of orcs) {
         if (o.hp <= 0 || o.stun > 0 || o.bonkCd > 0 || !o.def.bonk) continue;
-        if (p.y > (o.def.low ? PLAYER.jumpDodge : 1.15)) continue; // jumped clear
+        // Jumped clear, or up on a dragon. Inside the keep a dragon goes along the floor, and its rider is in reach.
+        if (p.y > (o.def.low ? PLAYER.jumpDodge : 1.15) && !(this.delve && p.riding != null)) continue;
         if (Math.hypot(o.x - p.x, o.z - p.z) > o.def.radius + PLAYER.radius + 0.35) continue;
         o.bonkCd = 1.1;
         o.attackAnim = 1;
@@ -2665,7 +2687,7 @@ export class Game {
         const n = boss ? count : Math.max(1, Math.round(count * this.countScale));
         for (let q = 0; q < n; q++) {
           const a = made.length * 2.4 + c.i * 1.3 + c.j, r = boss ? 0 : Math.min(2.3, 0.9 + made.length * 0.45);
-          const o = this.spawnOrc({ type, x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r, tough: 1 + D.tough * depth });
+          const o = this.spawnOrc({ type, x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r, tough: D.hp * (1 + D.tough * depth) });
           Object.assign(o, { asleep: true, yaw: this.rng.range(0, TAU) }, more);
           made.push(o);
         }
@@ -2726,7 +2748,7 @@ export class Game {
       this.emit('keyDrop', { x: o.x, z: o.z });
     }
     if (o.def.boss && !this.over) {
-      this.score += Math.round((this.unicorn.hp / this.unicorn.maxHp) * 1000) + this.bank * 2;
+      this.score += Math.round(this.unicorn.hp) * 10 + this.bank * 2;
       this.phase = 'won';
       this.emit('won', {});
     }
@@ -2745,11 +2767,16 @@ export class Game {
     if (this.flowT <= 0) {
       this.flowT = 0.2;
       this.flows = this.players.map((p) => { const c = M.cellOf(p.x, p.z); return p.dizzy > 0 ? null : M.flow(c.i, c.j); });
+      const uc = M.cellOf(this.home.x, this.home.z);
+      this.flowU = M.flow(uc.i, uc.j); // and from the unicorn
     }
     const up = this.players.filter((p) => p.dizzy <= 0);
+    this.leadUnicorn(up, dt);
+    const u = this.unicorn;
     for (const o of this.orcs) {
       if (!o.asleep || o.hp <= 0) continue;
-      if (up.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < DELVE.notice && !this.fenceBetween(o.x, o.z, p.x, p.z))) this.wake(o);
+      // An orc wakes when it sees an animal. A pink unicorn is hard to miss, too.
+      if ([...up, u].some((p) => Math.hypot(p.x - o.x, p.z - o.z) < DELVE.notice && !this.fenceBetween(o.x, o.z, p.x, p.z))) this.wake(o);
     }
     for (const c of this.chests) {
       if (c.open) continue;
@@ -2777,6 +2804,42 @@ export class Game {
     }
   }
 
+  // The unicorn comes along. It follows whichever animal is nearest through the maze, and stops
+  // a little short of it. `home` is where the unicorn stands, so that moves with it.
+  leadUnicorn(up, dt) {
+    const M = this.maze, U = DELVE.unicorn, u = this.unicorn, H = this.home;
+    if (u.ram) return; // busy
+    const c = M.cellOf(H.x, H.z);
+    let lead = null, best = Infinity;
+    for (const p of up) {
+      const flow = this.flows[p.index];
+      if (!flow || flow[c.j][c.i] === Infinity) continue;
+      // It sticks with the animal it is following, when two are about as near.
+      const far = flow[c.j][c.i] * M.size + Math.hypot(p.x - H.x, p.z - H.z) * 0.05 - (p.index === this.leader ? 3 : 0);
+      if (far < best) { best = far; lead = p; }
+    }
+    if (!lead) return;
+    this.leader = lead.index;
+    // It hangs back while there is fighting to be done.
+    if (this.orcs.some((o) => !o.asleep && Math.hypot(o.x - H.x, o.z - H.z) < U.wary && !this.fenceBetween(H.x, H.z, o.x, o.z))) return;
+    let tx = lead.x, tz = lead.z, stop = U.follow;
+    const clear = !this.walls.some((w) => w.h > 2 && segSeg(H.x, H.z, lead.x, lead.z, w.ax, w.az, w.bx, w.bz) < w.r + UNICORN.radius * 0.8);
+    if (!clear) {
+      const next = M.step(this.flows[lead.index], c.i, c.j);
+      if (next) { const at = M.center(next.i, next.j); tx = at.x; tz = at.z; stop = 0.3; }
+    }
+    const dx = tx - H.x, dz = tz - H.z;
+    const d = Math.hypot(dx, dz);
+    if (d > stop) {
+      const step = Math.min(d - stop, U.speed * dt);
+      H.x += (dx / d) * step;
+      H.z += (dz / d) * step;
+      u.yaw = turnToward(u.yaw, yawTo(dx, dz), 6 * dt);
+    }
+    for (const w of this.walls) if (w.h > 2) pushOutWall(H, w, w.r + UNICORN.radius);
+    u.x = H.x; u.z = H.z;
+  }
+
   // The middle of the throne room's door.
   doorSpot() {
     const M = this.maze;
@@ -2790,26 +2853,37 @@ export class Game {
     return this.key && this.key.held ? 'door' : 'key';
   }
 
-  // Which animal an orc inside the keep goes for, and the next spot to walk to on the way.
-  // It goes straight at an animal it can see, and through the maze, cell by cell, to one it cannot.
+  // What an orc inside the keep goes for, and the next spot to walk to on the way. Some orcs
+  // want their bean, and go for the unicorn unless an animal is a good deal nearer. The rest go
+  // for the animals: see DELVE.bean. An orc goes straight at what it can see, and through the
+  // maze, cell by cell, to what it cannot.
   delveHunt(o) {
     const M = this.maze, c = M.cellOf(o.x, o.z);
-    let prey = null, best = Infinity;
+    let prey = null, best = Infinity, flowTo = null;
+    const def = o.def;
+    const greedy = def.boss || def.smashes || (!def.sniff && o.type !== 'runner' && o.id % 2 === 0); // after the bean
     for (const p of this.players) {
       const flow = this.flows[p.index];
       if (p.dizzy > 0 || !flow || flow[c.j][c.i] === Infinity) continue;
-      const far = flow[c.j][c.i] * M.size + Math.hypot(p.x - o.x, p.z - o.z) * 0.05;
-      if (far < best) { best = far; prey = p; }
+      const far = flow[c.j][c.i] * M.size + Math.hypot(p.x - o.x, p.z - o.z) * 0.05 + (greedy ? DELVE.bean : 0);
+      if (far < best) { best = far; prey = p; flowTo = flow; }
+    }
+    const u = this.unicorn, H = this.home;
+    // An orc with no animal to go for makes do with the unicorn.
+    if ((greedy || !prey) && this.flowU && this.flowU[c.j][c.i] !== Infinity) {
+      const far = this.flowU[c.j][c.i] * M.size + Math.hypot(H.x - o.x, H.z - o.z) * 0.05;
+      if (far < best) { best = far; prey = H; flowTo = this.flowU; }
     }
     if (!prey) return null;
+    const unicorn = prey === H;
     const d = Math.hypot(prey.x - o.x, prey.z - o.z);
     const sees = !this.fenceBetween(o.x, o.z, prey.x, prey.z);
     // Room to walk straight there, and not just a crack to see through.
     const clear = sees && !this.walls.some((w) => w.h > 2 && segSeg(o.x, o.z, prey.x, prey.z, w.ax, w.az, w.bx, w.bz) < w.r + o.def.radius * 0.8);
-    if (clear) return { prey, gx: prey.x, gz: prey.z, d, sees, direct: true };
-    const next = M.step(this.flows[prey.index], c.i, c.j);
+    if (clear) return { prey: unicorn ? u : prey, unicorn, gx: prey.x, gz: prey.z, d, sees, direct: true };
+    const next = M.step(flowTo, c.i, c.j);
     const at = next ? M.center(next.i, next.j) : M.center(c.i, c.j);
-    return { prey, gx: at.x, gz: at.z, d, sees, direct: false };
+    return { prey: unicorn ? u : prey, unicorn, gx: at.x, gz: at.z, d, sees, direct: false };
   }
 
   // What one orc inside the keep does this moment. This stands in for marching on the unicorn.
@@ -2823,10 +2897,15 @@ export class Game {
     const hunt = this.delveHunt(o);
     if (!hunt) { plan.hold = true; o.draw = 0; return plan; }
     plan.gx = hunt.gx; plan.gz = hunt.gz;
-    if (hunt.direct) { plan.stop = def.radius + PLAYER.radius + 0.1; plan.face = hunt.prey; }
+    if (hunt.direct) {
+      plan.face = hunt.prey;
+      // It clubs the unicorn when it gets there. An animal it just walks into: see the end of updateOrcs.
+      plan.stop = hunt.unicorn ? UNICORN.radius + def.radius + 0.4 : def.radius + PLAYER.radius + 0.1;
+      plan.clubs = hunt.unicorn;
+    }
     if (def.shoots) {
       // Archers stop and shoot as soon as they can see their mark.
-      if (hunt.sees && hunt.d < ARROW.playerRange && o.stun <= 0) {
+      if (hunt.sees && hunt.d < (hunt.unicorn ? ARROW.range : ARROW.playerRange) && o.stun <= 0) {
         plan.hold = true;
         plan.face = hunt.prey;
         if (o.draw > 0) {
@@ -2836,7 +2915,7 @@ export class Game {
             o.draw = 0;
             o.attackCd = def.hitEvery;
             o.attackAnim = 1;
-            this.shootArrow(o, hunt.prey, true);
+            this.shootArrow(o, hunt.prey, !hunt.unicorn);
           }
         } else if (o.attackCd <= 0) {
           o.draw = ARROW.aimTime;
@@ -2869,7 +2948,6 @@ export class Game {
   walkSuper(s, dt) {
     const S = DELVE.super;
     const p = this.players[s.owner] || this.players[0];
-    s.rider = null; s.fetch = null;
     const tx = p.x + Math.sin(p.yaw) * S.behind, tz = p.z + Math.cos(p.yaw) * S.behind;
     const dx = tx - s.x, dz = tz - s.z;
     const d = Math.hypot(dx, dz);
@@ -2884,8 +2962,9 @@ export class Game {
   }
 
   // The super dragon that would knock a hole in a wall for this player: their own, inside the keep.
+  // Or, for a rider, the one they are sitting on.
   basher(p) {
-    return this.delve ? this.supers.find((s) => s.owner === p.index) || null : null;
+    return this.delve ? this.mount(p) || this.supers.find((s) => s.owner === p.index && s.rider == null) || null : null;
   }
 
   canBash(p) {

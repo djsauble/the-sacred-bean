@@ -534,7 +534,7 @@ function startUpgrades() {
 
 const GOALS = {
   guard: 'Your job: protect the pink unicorn. Throw fluff at the orcs, and hatch dragons to help. If the unicorn runs out of health, the orcs take their bean back and you lose.',
-  delve: 'Your job: take the bean from the chief. He is in the throne room, at the far end of the keep, and it is locked. Find the captain who has the key. Look out for chests. The unicorn is waiting outside, so there is nothing to guard: but every time one of you is knocked dizzy, the team loses some hearts, and when the hearts are gone the orcs throw you out.',
+  delve: 'Your job: take the unicorn through the keep to the bean. The chief is sitting on it, in the throne room at the far end, and the door is locked. Find the captain who has the key. Look out for chests. The unicorn follows whoever is nearest, and the orcs go for it, as they always do. If the unicorn runs out of health, you lose.',
   storm: 'Your job: get inside the keep, where the green bean glows. Knock down the gate, break down the keep\u2019s door, and walk in. Orcs will march out of the gate to get the unicorn, so somebody has to guard it. If the unicorn runs out of health, you lose.',
 };
 
@@ -590,7 +590,7 @@ function beginPlay() {
   $('hud').hidden = false;
   const P = PLACES[app.game.place];
   const here = `${P.buff.name}: ${P.buff.text} ${P.debuff.name}: ${P.debuff.text}`;
-  if (app.game.delve) hud.announce('Inside the keep', 'Find the captain who has the key. Look out for chests.', 6, STORY[app.game.place].delve.intro[0]);
+  if (app.game.delve) hud.announce('Inside the keep', 'The unicorn is coming with you. Keep it safe, and find the captain who has the key.', 6, STORY[app.game.place].delve.intro[0]);
   else if (app.game.storm) hud.announce('Get ready', 'Hatch a dragon to guard the unicorn. The fort is the red squares on your radar.', 6, here);
   else hud.announce('Protect the unicorn', 'Hatch a dragon before the orcs come.', 6, here);
 }
@@ -617,7 +617,7 @@ const RIDE_CAM = { eyes: [-1.7, PLAYER.eye + 2.7], behind: [1, 11.5] };
 // behind, which is always steady and keeps the animal on screen as a fixed point to look at.
 function playerCam(game, p, seat, t, dt) {
   const behind = seat.view === 'behind';
-  if (p.riding != null) {
+  if (p.riding != null && !game.delve) {
     // On a super dragon the camera is always steady. It looks straight down at the spot on the
     // ground the rider is aiming at, so the middle of the view is where the fluff will land.
     seat.camY = p.y;
