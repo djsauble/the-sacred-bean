@@ -310,3 +310,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
   html, body { font-size: 15px; }
   .seats { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* What the game says when something has gone wrong with the game itself. It sits over everything. */
+.trouble {
+  position: fixed; left: 50%; bottom: 0.6rem; transform: translateX(-50%); z-index: 50;
+  max-width: min(60rem, 94vw); margin: 0; padding: 0.4rem 0.8rem;
+  background: var(--ink); color: var(--paper); border: 3px solid var(--warn);
+  font-size: 0.95rem; text-align: center; overflow-wrap: anywhere; pointer-events: none;
+}
+.trouble b { color: var(--warn); }

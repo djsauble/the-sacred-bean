@@ -222,6 +222,10 @@ In a raid the bots are tried two ways: playing as usual, and in a rush, where ev
 
 The bots can be told to play other ways, to see what each does to the game: `runBots(game, { bot: { order, wishes, grow, merge, ride } })`. `order` is which dragons to hatch, `wishes` is which upgrades to vote for, `grow` is how many times to grow each dragon, `merge: false` is a team that makes no super dragons, and `ride: true` is a team that rides them. When beans pile up, more than one bot builds, the way people do.
 
+If something goes wrong while you play, the game says so in a box at the bottom of the screen: which part of it failed, what the error was, and where. It carries on if it can. If the same part fails on every frame, the box says the game is stuck, and stays up. A photo of that box is enough to find the bug. Everything that has gone wrong is also kept in `sacredBean.errors`, for the console.
+
+If the graphics card drops the picture, which a driver restart or a waking computer can do, the game waits, says so, and draws everything again when the browser hands the picture back.
+
 Two links help when testing by eye:
 
 - `/?demo=2` starts a game played by two bots. Use 1 to 4.

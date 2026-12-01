@@ -812,38 +812,99 @@ function showOver(game) {
 // A bug must not stop the game. Each part of a frame runs inside a guard: an error in it is
 // logged, the rest of the frame goes on without that part, and the next frame tries again.
 // An error that comes back on every frame is logged once, and counted after that.
+// It is also said on screen: see tellTrouble. A game that stops moving with nothing on screen
+// to say why cannot be mended from a photo of it.
 app.errors = new Map(); // what has gone wrong, and how many times: look here from the console
+app.trouble = null; // the last thing that went wrong: { part, what, where, count, at, run }
+app.runs = new Map(); // for each part, the last frame it failed on, and how many frames in a row that makes
+app.frames = 0;
 function guard(part, run) {
   try {
     run();
   } catch (err) {
-    const key = `${part}: ${(err && err.stack) || err}`;
+    const stack = String((err && err.stack) || '');
+    const key = `${part}: ${stack || err}`;
     const count = (app.errors.get(key) || 0) + 1;
     app.errors.set(key, count);
     if (count === 1) console.error(`The Sacred Bean: something went wrong in the ${part}. The game carries on.`, err);
+    // Where it happened: the first line of the stack that names a file, as "hud.js:278, in Hud.update".
+    const line = stack.split('\n').find((l) => /\.m?js:\d+/.test(l)) || '';
+    const file = (line.match(/([\w.-]+\.m?js):(\d+)/) || []).slice(1).join(':');
+    const fn = (line.match(/at ([\w.$<>]+) /) || [])[1];
+    // `run` counts the frames in a row on which this part has failed. A long run means it is stuck.
+    const was = app.runs.get(part);
+    const run = !was || app.frames - was.frame > 1 ? 1 : was.run + (app.frames > was.frame ? 1 : 0);
+    app.runs.set(part, { frame: app.frames, run });
+    app.trouble = { part, what: String((err && err.message) || err).slice(0, 160), where: file ? `${file}${fn ? `, in ${fn}` : ''}` : '', count, at: app.time, run };
   }
 }
 
+// Says on screen what has gone wrong, for a few seconds after it last went wrong. If the game
+// is stuck, the message stays, and a photo of it says what to mend.
+const TROUBLE = { show: 8, stuck: 45 }; // seconds a message stays up, and failed frames in a row that mean "stuck"
+function tellTrouble() {
+  const box = $('trouble');
+  const t = app.trouble;
+  let html = '';
+  if (app.lost) {
+    html = '<b>The picture was lost.</b> The graphics card let go of it, which is the computer and not the game. The game is waiting to get it back. If nothing happens, reload the page.';
+  }
+  if (t && app.time - t.at < TROUBLE.show) {
+    const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const stuck = t.run >= TROUBLE.stuck;
+    html += `${html ? '<br>' : ''}<b>Something went wrong in the ${t.part}${stuck ? ', and it is stuck' : ''}.</b> ${esc(t.what)}${t.where ? ` (${esc(t.where)})` : ''}. ${t.count > 1 ? `That is ${t.count} times. ` : ''}`
+      + (stuck && t.part === 'game' ? 'Press Esc and then Backspace to go back to camp. ' : '') + 'A photo of this message will help to mend it.';
+  }
+  if (box._html !== html) { box._html = html; box.innerHTML = html; box.hidden = !html; }
+}
+
+// The graphics card can drop the picture: a driver that restarts, a computer that wakes up, a
+// card with too much to do. Everything the renderer made is gone then, and nothing it draws
+// shows. The game waits, so that nobody loses a fight they cannot see, and when the browser
+// hands the picture back, the renderer is made again from nothing.
+app.lost = false;
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); // without this the browser never gives it back
+  app.lost = true;
+  console.warn('The Sacred Bean: the picture was lost. Waiting to get it back.');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  guard('picture', () => {
+    renderer = new Renderer(canvas);
+    if (app.mode === 'playing' && app.game) renderer.setGame(app.game, app.players.map((p) => ({ animal: p.animal, color: p.color })));
+    else if (app.demo) renderer.setGame(app.demo);
+    app.lost = false;
+  });
+});
+
 let last = performance.now() / 1000;
 function frame(ms) {
-  const now = ms / 1000;
-  const dt = Math.min(0.1, Math.max(0.001, now - last));
-  last = now;
-  app.time += dt;
-  const w = window.innerWidth, h = window.innerHeight;
+  // Whatever happens in this frame, there is a next one.
+  try {
+    const now = ms / 1000;
+    const dt = Math.min(0.1, Math.max(0.001, now - last));
+    last = now;
+    app.time += dt;
+    app.frames++;
+    const w = window.innerWidth, h = window.innerHeight;
 
-  if (app.mode === 'lobby') guard('title page', () => updateLobby(dt));
-  if (app.mode === 'lobby') {
-    guard('picture', () => {
-      // In a raid, the camera swings between the unicorn and the fort, so both are seen.
-      const dh = app.demo.home;
-      renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: app.demo.delve ? mazeCam(app.time) : orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
-    });
+    if (!app.lost) {
+      if (app.mode === 'lobby') guard('title page', () => updateLobby(dt));
+      if (app.mode === 'lobby') {
+        guard('picture', () => {
+          // In a raid, the camera swings between the unicorn and the fort, so both are seen.
+          const dh = app.demo.home;
+          renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: app.demo.delve ? mazeCam(app.time) : orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
+        });
+      }
+      if (app.mode === 'playing') guard('game', () => updatePlaying(dt));
+      if (app.mode === 'playing') guard('picture', () => drawPlaying(dt, w, h));
+    }
+    guard('trouble notice', tellTrouble);
+    input.endFrame();
+  } finally {
+    requestAnimationFrame(frame);
   }
-  if (app.mode === 'playing') guard('game', () => updatePlaying(dt));
-  if (app.mode === 'playing') guard('picture', () => drawPlaying(dt, w, h));
-  input.endFrame();
-  requestAnimationFrame(frame);
 }
 
 // Draws a frame of the game that is being played.
