@@ -570,6 +570,18 @@ export class GameAudio {
       case 'fireFluff': this.hiss({ kind: 'lowpass', from: 2000, to: 500, dur: 0.18, vol: 0.16 }); break;
       case 'iceFluff': this.notes([96, 100, 103], 'sine', 0.08, 0.03, 0.08); break;
       case 'boomFluff': this.tone({ from: 150, to: 50, dur: 0.2, vol: 0.3 }); this.hiss({ kind: 'lowpass', from: 1800, to: 200, dur: 0.2, vol: 0.2 }); break;
+      case 'powerup': this.notes([76, 83, 88, 95], 'triangle', 0.2, 0.05, 0.16); break;
+      case 'fuse': this.hiss({ kind: 'highpass', from: 3000, to: 6500, dur: 0.6, vol: 0.14 }); this.tone({ type: 'square', from: 900, to: 1500, dur: 0.05, vol: 0.08 }); break;
+      case 'bolt': this.tone({ from: 950, to: 300, dur: 0.35, vol: 0.12 }); this.tone({ type: 'triangle', from: 1500, to: 500, dur: 0.3, vol: 0.07 }); break;
+      case 'boltHit': this.notes([75, 70, 63], 'square', 0.1, 0.05, 0.14); break;
+      case 'fling': this.tone({ type: 'triangle', from: 200, to: 900, dur: 0.5, vol: 0.14 }); this.hiss({ kind: 'lowpass', from: 600, to: 2400, dur: 0.45, vol: 0.2 }); break;
+      case 'beat': this.tone({ from: 95, to: 50, dur: 0.22, vol: 0.34 }); break;
+      case 'whoosh': this.hiss({ kind: 'lowpass', from: 400, to: 2600, dur: 0.6, vol: 0.3 }); this.tone({ from: 120, to: 60, dur: 0.5, vol: 0.2 }); break;
+      case 'boing': this.tone({ type: 'triangle', from: 180, to: 760, dur: 0.22, vol: 0.2 }); this.tone({ from: 760, to: 420, dur: 0.18, vol: 0.12, delay: 0.2 }); break;
+      case 'steam': this.hiss({ kind: 'highpass', from: 2500, to: 7000, dur: 0.9, vol: 0.28 }); break;
+      case 'spikes': this.tone({ type: 'square', from: 1800, to: 500, dur: 0.05, vol: 0.1 }); this.hiss({ kind: 'highpass', from: 5000, dur: 0.06, vol: 0.12 }); break;
+      case 'poomf': this.tone({ from: 240, to: 70, dur: 0.22, vol: 0.4 }); this.hiss({ kind: 'lowpass', from: 1200, to: 300, dur: 0.2, vol: 0.3 }); break;
+      case 'raspberry': this.tone({ type: 'sawtooth', from: 110, to: 68, dur: 0.55, vol: 0.3 }); this.tone({ type: 'square', from: 74, to: 52, dur: 0.5, vol: 0.2, delay: 0.04 }); this.hiss({ kind: 'lowpass', from: 500, to: 200, dur: 0.5, vol: 0.2 }); break;
       case 'fortDown': this.tone({ from: 120, to: 28, dur: 0.9, vol: 0.5 }); this.hiss({ kind: 'lowpass', from: 2600, to: 100, dur: 1.1, vol: 0.45 }); this.notes([60, 55, 48], 'triangle', 0.14, 0.12, 0.3); break;
       default:
     }
@@ -596,6 +608,12 @@ export class GameAudio {
       trap: 'snap', trapSprung: 'snap', trapOrc: 'snap', trapSet: 'tick', palisadeBuilt: 'fortBuilt', trapFree: 'swap',
       friendFluff: 'friendFluff', teamFluff: 'teamFluff',
       chest: 'unlock', keyDrop: 'coins', key: 'ready', doorOpen: 'fortDown', bash: 'wallDown', alarm: 'warcry',
+      powerup: 'powerup', powerupDrop: 'coins', bubbleHit: 'shieldHit', bubblePop: 'pop',
+      fuse: 'fuse', barrelDrop: 'fuse', kaboom: 'boom', spill: 'wallDown', bolt: 'bolt', boltHit: 'boltHit',
+      chargeStart: 'windup', chargeHit: 'thump', fling: 'fling', flungLand: 'thump', shellShot: 'bombShot', shellLand: 'boom',
+      drumBeat: 'beat', tarFire: 'whoosh', spring: 'boing', ventWarn: 'windup', vent: 'steam', spikes: 'spikes', spiked: 'playerHurt',
+      fountain: 'recovered', cannonBuilt: 'build', cannonShot: 'poomf', cannonDown: 'wallDown', cushionSet: 'swap', cushion: 'raspberry',
+      climbIn: 'jump', climbOut: 'jump',
     };
     const fluff = { ember: 'fireFluff', frost: 'iceFluff', boom: 'boomFluff', cyborg: 'laser', mother: 'hatch' };
     // A fort that is under dragon fire is hit many times a second. One thud in a while is plenty.

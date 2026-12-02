@@ -12,6 +12,8 @@ import {
   buildMushroom, buildTuft, buildPumpkin, buildSpire, buildBones, buildSnowman, buildCrystal,
   buildKeep, buildWatchtower, buildGate, buildRubble, buildWall, buildWallEnd, buildFence, buildBarricade, buildPalisade, buildTrap,
   buildStone, buildDoorPiece, buildChest, buildKey,
+  buildTrebuchet, buildBombard, buildDrumTower, buildSentry, buildKeg, buildCannon, buildCushion, buildPowerup,
+  buildToadstool, buildVent, buildSpikes, buildFountain, POWERUP_COLORS,
   buildTorch, buildBanner, buildIcicles, buildOnions, buildBarrel, buildCrate, buildSack, buildCobweb, buildRug, buildCarpet, buildSign, buildWashing, buildThrone,
   RAINBOW, DRAGON_COLORS, KEEP_BEAN_Y,
 } from './models.js';
@@ -19,7 +21,9 @@ import { PLACE_LOOKS, DAWN, keepLook } from './places.js';
 import { keepDecor } from './decor.js';
 import { Particles } from './particles.js';
 import { makeRng } from '../sim/rng.js';
-import { ARENA, BARRICADE, DELVE, DRAGON_ORDER, FORT, PLAYER, PLAYER_COLORS, SUPER } from '../sim/config.js';
+import {
+  ARENA, BARRICADE, CANNON, DELVE, DRAGON_ORDER, FORT, PLAYER, PLAYER_COLORS, POWERUPS, POWERUP_ORDER, SUPER, TERRAIN,
+} from '../sim/config.js';
 import { yawTo } from '../sim/game.js';
 
 const TAU = Math.PI * 2;
@@ -35,6 +39,7 @@ const AIM_RGB = [0.45, 1, 0.3]; // the ring around what a dragon's rider is aimi
 // What each kind of special fluff looks like in the air.
 const FLUFF_RGB = { ember: [1, 0.5, 0.15], frost: [0.55, 0.85, 1], boom: [0.75, 0.5, 1], cyborg: [1, 0.25, 0.4], mother: [1, 0.85, 0.4] };
 const RAINBOW_RGB = RAINBOW.map(hexRgb);
+const ORCS_SCALE = { grunt: 1, runner: 0.75 }; // how big the orcs a trebuchet throws are drawn
 const lerp = (a, b, t) => a + (b - a) * t;
 const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
@@ -76,6 +81,7 @@ export class Renderer {
         warg: buildWarg(gl), archer: buildOrc(gl, 'archer'), mage: buildOrc(gl, 'mage'),
         necro: buildOrc(gl, 'necro'), bat: buildBat(gl),
         captain: buildOrc(gl, 'captain'), engineer: buildOrc(gl, 'engineer'),
+        sapper: buildOrc(gl, 'sapper'), giant: buildOrc(gl, 'giant'),
       },
       supers: {}, // built when one is first made, since each has its own three heads
       rider: buildOrc(gl, 'rider'),
@@ -83,7 +89,17 @@ export class Renderer {
       yarn: buildYarn(gl),
       towers: Object.fromEntries(DRAGON_ORDER.map((type) => [type, buildTower(gl, type)])),
       sidekicks: Object.fromEntries(DRAGON_ORDER.map((type) => [type, buildSidekick(gl, type)])),
-      forts: { keep: buildKeep(gl), keepOpen: buildKeep(gl, true), watch: buildWatchtower(gl), gate: buildGate(gl) },
+      forts: {
+        keep: buildKeep(gl), keepOpen: buildKeep(gl, true), watch: buildWatchtower(gl), gate: buildGate(gl),
+        treb: buildTrebuchet(gl), bombard: buildBombard(gl), drum: buildDrumTower(gl), sentry: buildSentry(gl), keg: buildKeg(gl),
+      },
+      cannon: buildCannon(gl),
+      cushion: buildCushion(gl),
+      powerups: Object.fromEntries(POWERUP_ORDER.map((kind) => [kind, buildPowerup(gl, kind)])),
+      toadstool: buildToadstool(gl),
+      vent: buildVent(gl),
+      spikes: buildSpikes(gl),
+      fountain: buildFountain(gl),
       chest: buildChest(gl),
       key: buildKey(gl),
       rubble: buildRubble(gl),
@@ -160,7 +176,9 @@ export class Renderer {
     this.vps = []; // what each view's camera saw last frame, so the HUD can pin words to things in the world
     this.vpRects = [];
     this.beams = []; // laser beams, drawn for a moment each
-    this.warns = []; // rings on the ground that say a stomp is coming
+    this.warns = []; // rings on the ground that say something is coming: a stomp, a shell, an orc out of the sky
+    this.lanes = []; // the way a brute is about to charge
+    this.arenaR = ARENA.radius; // how big the world of this game is
     this.fortSparkAt = 0;
   }
 
@@ -202,6 +220,8 @@ export class Renderer {
     this.sparks.clear();
     this.beams.length = 0;
     this.warns.length = 0;
+    this.lanes.length = 0;
+    this.arenaR = game.arena.radius;
     this.dawn = 0;
     this.zapFlash = 0;
 
@@ -226,7 +246,7 @@ export class Renderer {
     let tries = 0;
     while (trunks.length < L.woods.count && tries++ < 4000) {
       const ang = rng.range(0, TAU);
-      const rad = ARENA.radius + 3.5 + Math.pow(rng(), 1.5) * 62;
+      const rad = this.arenaR + 3.5 + Math.pow(rng(), 1.5) * 62;
       const x = Math.sin(ang) * rad, z = Math.cos(ang) * rad;
       if (trunks.some((t) => Math.hypot(t.x - x, t.z - z) < 3.4)) continue;
       trunks.push({ x, z });
@@ -244,6 +264,7 @@ export class Renderer {
     // Things in the clearing that the game treats as solid.
     for (const o of game.obstacles) {
       const face = yawTo(-o.x, -o.z);
+      if (o.kind === 'fountain') continue; // drawn with the things that change: see drawKeepThings
       if (o.kind === 'tomb') {
         put(o.rot > Math.PI ? E.cross : E.tomb, o.x, o.z, face + (o.rot % 0.5) - 0.25, o.size * 1.15);
         if (o.rot % 1 > 0.4) {
@@ -274,9 +295,14 @@ export class Renderer {
         shade(o.x, o.z, 3.4, 0.45);
       }
     }
+    // What the ground does: tar is a black pool, and a frozen pond is a pale one.
+    for (const t of game.terrain) {
+      if (t.kind === 'tar') decals.push(t.x, t.z, t.r, 2, 0.035, 0.03, 0.05, 0.96);
+      else if (t.kind === 'ice') decals.push(t.x, t.z, t.r, 2, 0.72, 0.88, 1.0, 0.8);
+    }
     // A few odds and ends at the edge of the clearing.
     for (let i = 0; i < (L.edge ? 16 : 0); i++) {
-      const ang = rng.range(0, TAU), rad = ARENA.radius + rng.range(1.5, 9);
+      const ang = rng.range(0, TAU), rad = this.arenaR + rng.range(1.5, 9);
       const x = Math.sin(ang) * rad, z = Math.cos(ang) * rad;
       const size = rng.range(0.9, 1.3), turn = rng.range(-0.3, 0.3);
       if (trunks.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) continue;
@@ -749,6 +775,12 @@ export class Renderer {
           if (e.freeze) this.burst(this.sparks, 40, e.x, 1.2, e.z, e.range / 0.5, { color: [0.9, 0.98, 1], life: 0.6, size: 0.3, a: 0.9, drag: 3 });
           break;
         case 'bombLand':
+          if (e.fluff) {
+            // A ball of fluff from a cannon bursts into a great many small ones.
+            this.burst(this.smoke, 26, e.x, 0.7, e.z, e.radius * 2.2, { color: [1, 1, 1], life: 0.55, size: 0.5, grow: 2, a: 0.85, drag: 3.5 });
+            this.burst(this.sparks, 16, e.x, 0.8, e.z, 6, { rainbow: true, life: 0.5, size: 0.18, a: 1, gravity: 6, up: 4 });
+            break;
+          }
           if (e.mini) {
             this.burst(this.sparks, 12, e.x, 0.5, e.z, 5, { color: [1, 0.6, 0.9], life: 0.35, size: 0.35, a: 0.9, drag: 4 });
             this.burst(this.smoke, 5, e.x, 0.6, e.z, 2, { color: [0.3, 0.24, 0.36], life: 0.6, size: 0.5, grow: 2.2, a: 0.5, up: 1, drag: 2 });
@@ -844,6 +876,148 @@ export class Renderer {
           this.burst(this.sparks, 40, e.x, 1.5, e.z, 8, { color: [1, 0.8, 0.4], life: 0.9, size: 0.18, a: 1, gravity: 9, up: 6 });
           break;
         }
+        case 'powerupDrop': {
+          const c = hexRgb(POWERUP_COLORS[e.kind]);
+          this.burst(this.sparks, 14, e.x, 1, e.z, 3, { color: c, life: 0.7, size: 0.16, a: 1, up: 2.5, gravity: 4 });
+          break;
+        }
+        case 'powerup': {
+          const c = hexRgb(POWERUP_COLORS[e.kind]);
+          this.burst(this.sparks, 30, e.x, 1.1, e.z, 5, { color: c, life: 0.8, size: 0.22, a: 1, up: 3, drag: 2 });
+          this.burst(this.sparks, 16, e.x, 1.1, e.z, 3, { rainbow: true, life: 1, size: 0.14, a: 1, up: 4, gravity: 4 });
+          break;
+        }
+        case 'bubbleHit':
+          this.burst(this.sparks, 6, e.x, e.y, e.z, 3, { rainbow: true, life: 0.3, size: 0.14, a: 0.9, drag: 2 });
+          break;
+        case 'bubblePop':
+          for (let i = 0; i < 22; i++) {
+            const a = (i / 22) * TAU, c = rainbowAt(i / 22);
+            this.sparks.add({ x: e.x, y: e.y, z: e.z, vx: Math.cos(a) * 4, vy: 1 + Math.sin(i * 2.4) * 2, vz: Math.sin(a) * 4, life: 0.5, size: 0.14, r: c[0], g: c[1], b: c[2], a: 1, drag: 3, gravity: 3 });
+          }
+          break;
+        case 'fuse':
+        case 'barrelDrop':
+        case 'ventWarn':
+          this.warns.push({ x: e.x, z: e.z, radius: e.radius, time: e.time, t: 0 });
+          break;
+        case 'fling':
+          // The orc goes up from the trebuchet in a puff of dust, and a ring shows where it will come down.
+          this.warns.push({ x: e.tx, z: e.tz, radius: e.radius, time: e.time, t: 0 });
+          this.burst(this.smoke, 10, e.x, 5, e.z, 3, { color: [0.62, 0.48, 0.34], life: 0.7, size: 0.6, grow: 2, a: 0.6, drag: 3 });
+          break;
+        case 'shellShot':
+          this.warns.push({ x: e.tx, z: e.tz, radius: e.radius, time: e.time, t: 0 });
+          this.burst(this.smoke, 12, e.x, 4.4, e.z, 3, { color: [0.3, 0.26, 0.3], life: 0.9, size: 0.7, grow: 2.2, a: 0.65, up: 2, drag: 2 });
+          this.burst(this.sparks, 10, e.x, 4.6, e.z, 5, { color: [1, 0.6, 0.2], life: 0.4, size: 0.2, a: 1, up: 4, drag: 2 });
+          break;
+        case 'kaboom':
+        case 'shellLand': {
+          // A proper bang: a flash, a ring of smoke, and bits.
+          const r = e.radius, sp = r / 0.32;
+          for (let i = 0; i < 40; i++) {
+            const a = (i / 40) * TAU;
+            this.smoke.add({ x: e.x, y: 0.4, z: e.z, vx: Math.cos(a) * sp, vy: 0.8, vz: Math.sin(a) * sp, life: 0.55, size: 0.8, grow: 2.4, r: 0.32, g: 0.28, b: 0.3, a: 0.7, drag: 2.6 });
+          }
+          this.burst(this.sparks, 34, e.x, 0.8, e.z, 10, { color: [1, 0.62, 0.2], life: 0.5, size: 0.5, a: 0.95, drag: 4 });
+          this.burst(this.sparks, 18, e.x, 0.8, e.z, 7, { color: [1, 0.95, 0.6], life: 0.7, size: 0.2, a: 1, gravity: 9, up: 5 });
+          this.burst(this.smoke, 12, e.x, 1.2, e.z, 2.5, { color: [0.2, 0.18, 0.2], life: 1.2, size: 0.9, grow: 2.2, a: 0.6, up: 2, drag: 2 });
+          break;
+        }
+        case 'spill':
+          this.burst(this.smoke, 20, e.x, 1.2, e.z, 4.5, { color: [0.62, 0.48, 0.34], life: 0.9, size: 0.8, grow: 2.2, a: 0.65, drag: 3 });
+          this.burst(this.sparks, 16, e.x, 2, e.z, 6, { color: [1, 0.85, 0.5], life: 0.7, size: 0.16, a: 1, gravity: 9, up: 5 });
+          break;
+        case 'bolt':
+          this.burst(this.sparks, 10, e.x, 2.4, e.z, 3, { color: [0.8, 0.5, 1], life: 0.4, size: 0.2, a: 1, drag: 2 });
+          break;
+        case 'boltHit':
+          this.burst(this.sparks, 20, e.x, e.y, e.z, 5, { color: [0.78, 0.45, 1], life: 0.5, size: 0.24, a: 1, drag: 3 });
+          this.burst(this.sparks, 8, e.x, e.y, e.z, 3, { color: [1, 1, 1], life: 0.3, size: 0.14, a: 1, drag: 2 });
+          break;
+        case 'boltFizz':
+          this.burst(this.sparks, 8, e.x, e.y, e.z, 2, { color: [0.7, 0.45, 0.9], life: 0.35, size: 0.14, a: 0.8, drag: 2 });
+          break;
+        case 'chargeStart':
+          this.lanes.push({ x: e.x, z: e.z, yaw: e.yaw, reach: e.reach, time: e.time + 0.25, t: 0 });
+          this.burst(this.smoke, 8, e.x, 0.3, e.z, 2.5, { color: [0.75, 0.68, 0.6], life: 0.5, size: 0.5, grow: 2.2, a: 0.6, drag: 3 });
+          break;
+        case 'chargeHit':
+          this.burst(this.sparks, 16, e.x, 1, e.z, 7, { color: [1, 0.95, 0.5], life: 0.4, size: 0.2, a: 1, drag: 2 });
+          break;
+        case 'chargeEnd':
+          this.burst(this.smoke, 10, e.x, 0.4, e.z, 3, { color: [0.75, 0.68, 0.6], life: 0.6, size: 0.5, grow: 2.2, a: 0.55, drag: 3 });
+          break;
+        case 'flungLand': {
+          const sp = e.radius / 0.3;
+          for (let i = 0; i < 26; i++) {
+            const a = (i / 26) * TAU;
+            this.smoke.add({ x: e.x, y: 0.3, z: e.z, vx: Math.cos(a) * sp, vy: 0.8, vz: Math.sin(a) * sp, life: 0.5, size: 0.6, grow: 2.4, r: 0.75, g: 0.68, b: 0.6, a: 0.65, drag: 2.5 });
+          }
+          this.burst(this.sparks, 10, e.x, 1.6, e.z, 3, { color: [1, 0.95, 0.4], life: 0.8, size: 0.14, a: 1, up: 2 }); // stars
+          break;
+        }
+        case 'drumBeat':
+          for (let i = 0; i < 30; i++) {
+            const a = (i / 30) * TAU;
+            this.sparks.add({ x: e.x, y: 4.4, z: e.z, vx: Math.cos(a) * e.radius * 1.5, vy: -1.5, vz: Math.sin(a) * e.radius * 1.5, life: 0.65, size: 0.4, grow: 0.5, r: 1, g: 0.3, b: 0.25, a: 0.4 });
+          }
+          break;
+        case 'tarFire':
+          this.burst(this.sparks, 40, e.x, 0.4, e.z, e.radius * 2.2, { color: [1, 0.5, 0.12], life: 0.6, size: 0.5, a: 0.9, up: 2, drag: 3 });
+          this.burst(this.smoke, 14, e.x, 0.8, e.z, 2, { color: [0.12, 0.1, 0.12], life: 1.4, size: 1, grow: 2.2, a: 0.7, up: 2.5 });
+          break;
+        case 'spring':
+          this.burst(this.sparks, 18, e.x, 0.9, e.z, 4, { color: [1, 0.45, 0.4], life: 0.5, size: 0.16, a: 1, up: 4, gravity: 6 });
+          this.burst(this.smoke, 6, e.x, 0.8, e.z, 2, { color: [1, 1, 1], life: 0.4, size: 0.3, grow: 2, a: 0.6, drag: 3 });
+          break;
+        case 'vent':
+          for (let i = 0; i < 34; i++) {
+            this.smoke.add({ x: e.x + (Math.random() - 0.5) * e.radius, y: 0.2 + i * 0.1, z: e.z + (Math.random() - 0.5) * e.radius, vx: (Math.random() - 0.5) * 1.5, vy: 7 + Math.random() * 6, vz: (Math.random() - 0.5) * 1.5, life: 1, size: 0.5, grow: 2.6, r: 1, g: 1, b: 1, a: 0.7, drag: 1.4 });
+          }
+          this.burst(this.sparks, 14, e.x, 0.5, e.z, 5, { color: [1, 0.6, 0.25], life: 0.5, size: 0.16, a: 1, up: 6, gravity: 8 });
+          break;
+        case 'spikes':
+          this.burst(this.sparks, 8, e.x, 0.3, e.z, 3, { color: [0.9, 0.95, 1], life: 0.25, size: 0.1, a: 1, up: 3, gravity: 9 });
+          break;
+        case 'spiked':
+          this.burst(this.sparks, 10, e.x, 0.6, e.z, 4, { color: [1, 0.95, 0.5], life: 0.4, size: 0.14, a: 1, drag: 2 });
+          break;
+        case 'fountain':
+          this.burst(this.sparks, 50, e.x, 1.2, e.z, 5, { color: [0.55, 0.9, 1], life: 1.1, size: 0.18, a: 1, up: 6, gravity: 8 });
+          this.burst(this.sparks, 20, e.x, 1.5, e.z, 3, { rainbow: true, life: 1, size: 0.14, a: 1, up: 4, gravity: 4 });
+          break;
+        case 'cannonBuilt':
+          this.burst(this.smoke, 16, e.x, 1, e.z, 3.5, { color: [1, 1, 1], life: 0.6, size: 0.7, grow: 2, a: 0.7, drag: 3 });
+          this.burst(this.sparks, 24, e.x, 1.6, e.z, 6, { color: [1, 0.7, 0.25], life: 0.8, size: 0.2, a: 1, gravity: 7, up: 5 });
+          break;
+        case 'cannonShot': {
+          const c = this.playerLooks[e.player]?.rgb || WHITE3;
+          this.burst(this.smoke, 12, e.x, 2.3, e.z, 3, { color: [1, 1, 1], life: 0.5, size: 0.45, grow: 2.2, a: 0.75, drag: 3 });
+          this.burst(this.sparks, 10, e.x, 2.3, e.z, 5, { color: c, life: 0.4, size: 0.18, a: 1, drag: 2 });
+          break;
+        }
+        case 'cannonDown':
+          this.burst(this.smoke, 24, e.x, 0.8, e.z, 4, { color: [0.62, 0.48, 0.34], life: 1, size: 0.8, grow: 2.2, a: 0.7, drag: 2.5 });
+          this.burst(this.smoke, 20, e.x, 1.4, e.z, 5, { color: [1, 1, 1], life: 0.9, size: 0.4, grow: 2, a: 0.8, up: 3, drag: 2 }); // the fluff that was in it
+          break;
+        case 'cushionSet':
+          this.burst(this.smoke, 6, e.x, 0.3, e.z, 1.5, { color: [1, 0.6, 0.8], life: 0.4, size: 0.3, grow: 2, a: 0.6, drag: 3 });
+          break;
+        case 'cushion': {
+          // PFFFRRRT. A ring of pink, and a cloud nobody wants to stand in.
+          const sp = e.radius / 0.35;
+          for (let i = 0; i < 36; i++) {
+            const a = (i / 36) * TAU;
+            this.smoke.add({ x: e.x, y: 0.4, z: e.z, vx: Math.cos(a) * sp, vy: 0.6, vz: Math.sin(a) * sp, life: 0.5, size: 0.6, grow: 2.4, r: 1, g: 0.62, b: 0.8, a: 0.6, drag: 2.5 });
+          }
+          this.burst(this.smoke, 10, e.x, 0.8, e.z, 1.5, { color: [0.75, 0.85, 0.4], life: 1.1, size: 0.7, grow: 2.2, a: 0.5, up: 1.2 });
+          break;
+        }
+        case 'climbIn':
+        case 'climbOut':
+          this.burst(this.smoke, 8, e.x, 1.4, e.z, 2, { color: [1, 1, 1], life: 0.5, size: 0.3, grow: 2, a: 0.7, drag: 3 });
+          break;
         case 'lastStand':
           for (let i = 0; i < 36; i++) {
             const a = (i / 36) * TAU;
@@ -864,7 +1038,7 @@ export class Renderer {
   weather() {
     const kind = this.look.weather;
     const spot = () => {
-      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (ARENA.radius + 6);
+      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (this.arenaR + 6);
       return [Math.sin(a) * r, Math.cos(a) * r];
     };
     if (kind === 'snow') {
@@ -932,6 +1106,54 @@ export class Renderer {
         }
         if (o.burn > 0 && Math.random() < 0.4) this.smoke.add({ x: o.x, y: 1.4 * o.def.scale, z: o.z, vx: 0.2, vy: 1.4, life: 0.6, size: 0.25, grow: 2.2, r: 0.25, g: 0.2, b: 0.22, a: 0.45 });
       }
+      // The fuse of a demolition orc spits sparks, and so does a keg that is about to go.
+      for (const o of game.orcs) {
+        if (!o.def.bombs) continue;
+        const hs = o.def.scale;
+        this.sparks.add({ x: o.x + Math.cos(o.yaw) * 0.29 * hs + Math.sin(o.yaw) * 0.4 * hs, y: 1.95 * hs, z: o.z - Math.sin(o.yaw) * 0.29 * hs + Math.cos(o.yaw) * 0.4 * hs, vx: (Math.random() - 0.5) * 2, vy: 1.5 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.3, size: o.fuse > 0 ? 0.16 : 0.09, r: 1, g: 0.75, b: 0.25, a: 1, gravity: 6 });
+      }
+      for (const f of game.forts) {
+        if (f.kind === 'keg' && f.fuse != null) this.sparks.add({ x: f.x + 0.08, y: 1.3, z: f.z + 0.08, vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 0.3, size: 0.16, r: 1, g: 0.75, b: 0.25, a: 1, gravity: 6 });
+      }
+      // A bolt of magic leaves a purple trail, and an orc in the air leaves a dusty one.
+      for (const b of game.bolts) this.sparks.add({ x: b.x, y: b.y, z: b.z, life: 0.4, size: 0.3, grow: 0.2, r: 0.7, g: 0.4, b: 1, a: 0.75 });
+      for (const f of game.flung) this.smoke.add({ x: f.x, y: f.y + 0.6, z: f.z, life: 0.6, size: 0.3, grow: 2, r: 0.8, g: 0.76, b: 0.7, a: 0.4 });
+      for (const sh of game.shells) this.smoke.add({ x: sh.x, y: sh.y, z: sh.z, life: 0.7, size: 0.3, grow: 2.2, r: 0.25, g: 0.22, b: 0.25, a: 0.55 });
+      // What the ground is doing.
+      for (const tr of game.terrain) {
+        const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * tr.r * 0.85;
+        const x = tr.x + Math.cos(a) * r, z = tr.z + Math.sin(a) * r;
+        if (tr.kind === 'tar' && tr.fire > 0) {
+          for (let i = 0; i < 3; i++) {
+            const a2 = Math.random() * TAU, r2 = Math.sqrt(Math.random()) * tr.r * 0.9;
+            this.sparks.add({ x: tr.x + Math.cos(a2) * r2, y: 0.15, z: tr.z + Math.sin(a2) * r2, vy: 2 + Math.random() * 2.5, life: 0.5, size: 0.55, grow: 0.3, r: 1, g: 0.45 + Math.random() * 0.3, b: 0.1, a: 0.8 });
+          }
+          this.smoke.add({ x, y: 1.2, z, vx: 0.3, vy: 2.5, life: 1.3, size: 0.6, grow: 2.4, r: 0.1, g: 0.09, b: 0.1, a: 0.55 });
+        } else if (tr.kind === 'tar' && Math.random() < 0.25) {
+          // A slow bubble, now and then.
+          this.sparks.add({ x, y: 0.1, z, vy: 0.25, life: 0.8, size: 0.14, grow: 1.8, r: 0.45, g: 0.35, b: 0.6, a: 0.7 });
+        } else if (tr.kind === 'vent') {
+          const hot = tr.warn > 0;
+          if (hot || Math.random() < 0.3) this.smoke.add({ x: tr.x + (Math.random() - 0.5) * 0.6, y: 0.2, z: tr.z + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 0.5, vy: hot ? 3.5 : 1.3, life: hot ? 0.7 : 1.1, size: hot ? 0.4 : 0.25, grow: 2.4, r: 1, g: 1, b: 1, a: hot ? 0.6 : 0.3 });
+        } else if (tr.kind === 'ice' && Math.random() < 0.2) {
+          this.sparks.add({ x, y: 0.08, z, life: 0.5, size: 0.08, r: 0.9, g: 0.97, b: 1, a: 0.9 });
+        }
+      }
+      // A powerup twinkles in its own color, and so does an animal that has picked one up.
+      for (const u of game.powerups) {
+        if (Math.random() > 0.4) continue;
+        const c2 = hexRgb(POWERUP_COLORS[u.kind]);
+        this.sparks.add({ x: u.x + (Math.random() - 0.5) * 0.7, y: 0.3 + Math.random() * 0.9, z: u.z + (Math.random() - 0.5) * 0.7, vy: 0.7, life: 0.7, size: 0.08, r: c2[0], g: c2[1], b: c2[2], a: 1 });
+      }
+      for (const p of game.players) {
+        for (const kind of POWERUP_ORDER) {
+          if (!(p.boost[kind] > 0) || Math.random() > 0.5) continue;
+          const c2 = hexRgb(POWERUP_COLORS[kind]);
+          this.sparks.add({ x: p.x + (Math.random() - 0.5) * 0.7, y: p.y + 0.2 + Math.random() * 1.1, z: p.z + (Math.random() - 0.5) * 0.7, vy: 0.9, life: 0.5, size: 0.1, r: c2[0], g: c2[1], b: c2[2], a: 1 });
+        }
+        // Sticky black footprints, for anyone wading through tar.
+        if (p.inTar && p.speedNow > 0.4 && Math.random() < 0.4) this.smoke.add({ x: p.x, y: 0.15, z: p.z, life: 0.6, size: 0.25, grow: 1.6, r: 0.05, g: 0.04, b: 0.07, a: 0.7 });
+      }
       for (const sk of game.sidekicks) {
         if (Math.random() > 0.5) continue;
         const c2 = hexRgb(DRAGON_COLORS[sk.type]);
@@ -966,6 +1188,8 @@ export class Renderer {
     }
     for (const w of this.warns) w.t += dt;
     if (this.warns.some((w) => w.t > w.time)) this.warns = this.warns.filter((w) => w.t <= w.time);
+    for (const l of this.lanes) l.t += dt;
+    if (this.lanes.some((l) => l.t > l.time)) this.lanes = this.lanes.filter((l) => l.t <= l.time);
     for (const b of this.beams) b.t += dt;
     if (this.beams.some((b) => b.t > 0.22)) this.beams = this.beams.filter((b) => b.t <= 0.22);
     this.zapFlash = Math.max(0, this.zapFlash - dt * 4);
@@ -1000,6 +1224,22 @@ export class Renderer {
       if (!c.open) {
         this.ring(c.x, c.z, 1.3, [1, 0.85, 0.3], 0.45 + Math.sin(t * 4 + c.id) * 0.2);
         this.sparks.sprite(c.x, 1.1, c.z, 2.2, 1, 0.8, 0.3, 0.22);
+      }
+    }
+    // Spikes across the passages. They rattle before they come up.
+    for (const k of game.spikes) {
+      const rattle = k.state === 'warn' ? Math.sin(t * 60) * 0.05 : 0;
+      this.place(k.x, 0, k.z, Math.atan2(-(k.bz - k.az), k.bx - k.ax));
+      this.add(M.spikes, { lift: k.lift + rattle });
+      if (k.state !== 'down') for (let i = -2; i <= 2; i++) this.ring(k.x + ((k.bx - k.ax) * i) / 5, k.z + ((k.bz - k.az) * i) / 5, 0.8, [1, 0.3, 0.2], k.state === 'up' ? 0.75 : 0.45);
+    }
+    for (const f of game.fountains) {
+      this.place(f.x, 0, f.z, 0);
+      this.add(M.fountain, { dry: f.used });
+      this.shadow(f.x, f.z, 1.6, 0.4);
+      if (!f.used) {
+        this.ring(f.x, f.z, DELVE.fountains.reach, [0.5, 0.9, 1], 0.4 + Math.sin(t * 3 + f.id) * 0.15);
+        this.sparks.sprite(f.x, 1.6, f.z, 1.5 + Math.sin(t * 2) * 0.1, 0.45, 0.85, 1, 0.35);
       }
     }
     const key = game.key;
@@ -1084,7 +1324,8 @@ export class Renderer {
       if (!look) return;
       // An animal on a super dragon bobs up and down with it.
       const bob = p.riding != null ? Math.sin(t * 1.6 + p.riding) * 0.25 : 0;
-      this.place(p.x, p.y + bob, p.z, p.yaw);
+      // An animal in a tar pit is in it up to the knees.
+      this.place(p.x, p.y + bob - (p.inTar ? TERRAIN.tar.sink : 0), p.z, p.yaw);
       const blink = p.invuln > 0 && Math.sin(t * 30) > 0 ? 0.35 : 0;
       this.add(M.animals[look.key], { t, walk: p.walk, speed: p.speedNow, throwing: p.throwAnim, dizzy: p.dizzy > 0, air: p.vy !== 0 },
         { hide: i, flash: Math.max(p.hurtFlash * 0.5, blink) });
@@ -1119,8 +1360,19 @@ export class Renderer {
         continue;
       }
       const big = o.def.rider ? 1.15 : 1; // a wolf big enough to ride
+      // An orc whose fuse is lit flashes. So does a brute that is about to charge.
+      if ((o.fuse > 0 || o.rev > 0) && Math.sin(t * 34) > 0) look.flash = 0.6;
       this.place(o.x, 0, o.z, o.yaw, s * big);
       this.add(M.orcs[o.type], { t, walk: o.walk / s, attack: o.attackAnim, stun: o.stun > 0 }, look);
+      if (o.crew > 0) {
+        // The archers in a giant's carriage, side by side.
+        const rx = Math.cos(o.yaw), rz = -Math.sin(o.yaw), bx = Math.sin(o.yaw), bz = Math.cos(o.yaw);
+        for (let i = 0; i < o.crew; i++) {
+          const side = (i - (o.crew - 1) / 2) * 0.44 * s, back = (0.42 + (i % 2) * 0.16) * s;
+          this.place(o.x + rx * side + bx * back, 2.07 * s + Math.abs(Math.cos((o.walk / s) * 4.2)) * 0.06 * s, o.z + rz * side + bz * back, o.yaw, 0.9);
+          this.add(M.orcs.archer, { t, walk: 0, attack: i === 0 ? o.crewAnim : 0, stun: o.stun > 0 }, look);
+        }
+      }
       if (o.def.rider) {
         // The rider, bouncing along on the wolf's back.
         const bounce = Math.abs(Math.sin((o.walk / s) * 3.4)) * 0.09;
@@ -1134,6 +1386,68 @@ export class Renderer {
       this.place(b.x, b.y, b.z, b.yaw);
       this.add(M.baby, { t, walk: b.walk, speed: b.speedNow, nip: b.nipAnim, phase: b.id }, { flash: b.flash > 0 ? 0.75 : 0 });
       this.shadow(b.x, b.z, 0.35, 0.35);
+    }
+    // Orcs in the air, on their way from a trebuchet, turning head over heels.
+    for (const f of game.flung) {
+      this.place(f.x, f.y + 0.9, f.z, yawTo(f.tx - f.sx, f.tz - f.sz), ORCS_SCALE[f.type] || 1);
+      rotX(this.base, 0, t * 9 + f.id);
+      translate(this.base, 0, 0, -0.9, 0);
+      this.add(M.orcs[f.type], { t, walk: t * 2, attack: 0.5, stun: false });
+      this.shadow(f.tx, f.tz, 0.7 * Math.min(1, f.t / f.dur + 0.3), 0.4);
+    }
+    // Shells from the bombard towers.
+    for (const sh of game.shells) {
+      this.place(sh.x, sh.y, sh.z, t * 5, 1.5);
+      this.add(M.bomb, null);
+    }
+    // The team's cannons. The horn tips up for a long throw.
+    for (const c of game.cannons) {
+      const pop = Math.min(1, c.age / 0.3);
+      this.place(c.x, 0, c.z, c.yaw, pop * (1 + (1 - pop) * 0.6));
+      const far = (c.dist - CANNON.range[0]) / (CANNON.range[1] - CANNON.range[0]);
+      const hurt = 1 - c.hp / c.maxHp;
+      this.add(M.cannon, { tilt: -0.15 + far * 0.55, fire: c.fireAnim }, { flash: c.flash > 0 ? 0.6 : 0, tint: [1 - hurt * 0.4, 1 - hurt * 0.4, 1 - hurt * 0.4] });
+      this.shadow(c.x, c.z, 1.4);
+      if (c.gunner != null) {
+        // Where the fluff will land, in the gunner's color.
+        const spot = game.cannonSpot(c), rgb = this.playerLooks[c.gunner]?.rgb || WHITE3;
+        this.ring(spot.x, spot.z, CANNON.splash, rgb, 0.75 + Math.sin(t * 6) * 0.15);
+        this.ring(spot.x, spot.z, 0.5, rgb, 0.9);
+      }
+    }
+    for (const c of game.cushions) {
+      const pop = Math.min(1, c.age / 0.2);
+      this.place(c.x, 0, c.z, c.id * 2.3, pop);
+      scale(this.base, 0, 1, 1 + Math.sin(t * 2.5 + c.id) * 0.12, 1); // it breathes, a little
+      this.add(M.cushion, null);
+      this.shadow(c.x, c.z, 0.75, 0.3);
+    }
+    // Powerups float and turn. One that is about to fade away blinks.
+    for (const u of game.powerups) {
+      const left = u.keep ? 99 : POWERUPS.life - u.age;
+      const rgb = hexRgb(POWERUP_COLORS[u.kind]);
+      this.ring(u.x, u.z, 0.7 + Math.sin(t * 4 + u.id) * 0.07, rgb, left < 5 ? 0.35 : 0.7);
+      if (left < 5 && Math.sin(t * 16) > 0.2) continue;
+      const pop = Math.min(1, u.age / 0.25);
+      this.place(u.x, 0.72 + Math.sin(t * 2.6 + u.id) * 0.1, u.z, t * 2.2 + u.id, 0.8 * pop);
+      this.add(M.powerups[u.kind], null, u.kind === 'bubble' ? { alpha: 0.7 } : {});
+      this.shadow(u.x, u.z, 0.4, 0.3);
+    }
+    // What the ground does.
+    for (const tr of game.terrain) {
+      if (tr.kind === 'spring') {
+        this.place(tr.x, 0, tr.z, tr.rot);
+        scale(this.base, 0, 1 + (tr.squash || 0) * 0.15, 1 - (tr.squash || 0) * 0.45, 1 + (tr.squash || 0) * 0.15);
+        this.add(M.toadstool, null);
+        this.shadow(tr.x, tr.z, 1.6, 0.4);
+      } else if (tr.kind === 'vent') {
+        this.place(tr.x, 0, tr.z, tr.rot, tr.r / 1.15);
+        this.add(M.vent, null);
+      } else if (tr.kind === 'tar') {
+        this.ring(tr.x, tr.z, tr.r, tr.fire > 0 ? [1, 0.5, 0.15] : [0.5, 0.4, 0.65], tr.fire > 0 ? 0.9 : 0.5);
+      } else {
+        this.ring(tr.x, tr.z, tr.r, [0.9, 0.97, 1], 0.55);
+      }
     }
     // Bear traps lie open with a faint red ring around them, and snap shut on whoever treads there.
     for (const tr of game.traps) {
@@ -1173,7 +1487,7 @@ export class Renderer {
     // The fort: what still stands, and heaps where the rest was.
     for (const f of game.forts) {
       // The keep and the gate are drawn as big as the rules say they are.
-      const big = FORT_SIZE[f.kind] ? f.def.radius / FORT_SIZE[f.kind] : 1;
+      const big = FORT_SIZE[f.kind] ? f.def.radius / FORT_SIZE[f.kind] : f.kind === 'sentry' ? 1.35 : 1;
       if (f.hp <= 0 && f.kind === 'keep') {
         // The keep does not fall. Its door does, and then the doorway stands open.
         this.place(f.x, 0, f.z, Math.PI, big);
@@ -1190,11 +1504,20 @@ export class Renderer {
       }
       const hurt = 1 - f.hp / f.maxHp;
       const dim = f.rising ? 1 : 1 - hurt * 0.35;
-      this.place(f.x, 0, f.z, f.kind === 'watch' ? 0 : Math.PI, big);
+      // The keep and the gate face the unicorn. A watchtower is the same all round. The rest turn to aim.
+      const turn = f.kind === 'watch' ? 0 : f.kind === 'keep' || f.kind === 'gate' ? Math.PI : f.kind === 'keg' ? f.id * 1.9 : f.yaw;
+      this.place(f.x, 0, f.z, turn, big);
       // A tower the engineers are still hammering together is only as tall as they have got.
       if (f.rising) scale(this.base, 0, 1, 0.2 + 0.8 * (f.hp / f.maxHp), 1);
-      this.add(M.forts[f.kind], null, { flash: f.flash > 0 ? 0.3 : 0, tint: [dim, dim, dim] });
+      // A keg with its fuse lit flashes, faster and faster.
+      const lit = f.kind === 'keg' && f.fuse != null && Math.sin(t * (20 + 30 / (0.3 + f.fuse))) > 0;
+      this.add(M.forts[f.kind], f.kind === 'treb' ? { throw: f.aimAnim } : null, { flash: lit ? 0.7 : f.flash > 0 ? 0.3 : 0, tint: [dim, dim, dim] });
       this.shadow(f.x, f.z, f.def.radius * 1.5);
+      if (f.kind === 'drum' && !f.rising) {
+        // The drummer, behind the drum, giving it everything.
+        this.place(f.x + Math.sin(f.yaw) * 0.45, 3.35, f.z + Math.cos(f.yaw) * 0.45, f.yaw, 0.9);
+        this.add(M.orcs.grunt, { t, walk: 0, attack: f.aimAnim, stun: false });
+      }
       if (f.kind === 'watch' && !f.rising) {
         this.place(f.x, 3.35, f.z, f.yaw, 0.95);
         this.add(M.orcs.archer, { t, walk: 0, attack: f.aimAnim, stun: false });
@@ -1235,10 +1558,18 @@ export class Renderer {
     }
     for (const f of game.puffs) {
       const c = this.playerLooks[f.owner]?.rgb || WHITE3;
-      this.place(f.x, f.y, f.z, t * 12 + f.id, f.kind ? 1.5 : 1);
+      this.place(f.x, f.y, f.z, t * 12 + f.id, (f.kind ? 1.5 : 1) * (f.mega ? 1.7 : 1));
       this.add(M.puff, null, { tint: f.kind ? mix3(FLUFF_RGB[f.kind], WHITE3, 0.25) : mix3(c, WHITE3, 0.55) });
     }
     for (const s of game.shots) {
+      if (s.fluff) {
+        // A ball of fluff from a cannon: like a fluff, and three times the size.
+        const c = this.playerLooks[s.by]?.rgb || WHITE3;
+        this.place(s.x, s.y, s.z, t * 7 + s.id, 3.2);
+        this.add(M.puff, null, { tint: mix3(c, WHITE3, 0.6) });
+        this.shadow(s.x, s.z, 0.5, 0.3);
+        continue;
+      }
       this.place(s.x, s.y, s.z, t * 9, s.mini ? 0.55 : 1 + s.level * 0.25);
       this.add(s.kind === 'fire' ? M.fireball : M.bomb, null);
       if (s.kind === 'bomb') this.ring(s.tx, s.tz, s.splash, [1, 0.5, 0.85], 0.45);
@@ -1260,16 +1591,23 @@ export class Renderer {
         for (let i = -1; i <= 1; i++) this.ring(pv.x + pv.dj * i * 1.2, pv.z + pv.di * i * 1.2, 0.7, color, 0.8);
         continue;
       }
+      if (pv.mode === 'man') {
+        // The cannon this player is about to climb into.
+        this.ring(pv.x, pv.z, 1.5 + Math.sin(t * 6) * 0.08, color, 0.85);
+        continue;
+      }
       if (pv.mode === 'merge') {
         // A ring under each sidekick that is about to become part of something bigger.
         for (const sk of game.sidekicks) if (sk.owner === p.index) this.ring(sk.x, sk.z, 0.9 + Math.sin(t * 6 + sk.slot) * 0.15, pv.ok ? rainbowAt(t * 0.5 + sk.slot * 0.33) : color, 0.85);
         continue;
       }
-      this.ring(pv.x, pv.z, pv.range, color, 0.7);
+      this.ring(pv.x, pv.z, pv.range || 1.2, color, 0.7);
       if (pv.mode === 'place') {
-        this.place(pv.x, 0, pv.z, 0);
-        this.add(M.towers[pv.type], { t, aim: yawTo(pv.x, pv.z), level: 0, fire: 0, scared: false, phase: 0 },
-          { alpha: 0.6, tint: pv.ok ? [0.75, 1.25, 0.75] : [1.3, 0.55, 0.55] });
+        const ghost = { alpha: 0.6, tint: pv.ok ? [0.75, 1.25, 0.75] : [1.3, 0.55, 0.55] };
+        this.place(pv.x, 0, pv.z, pv.type === 'cannon' ? yawTo(pv.x - game.home.x, pv.z - game.home.z) : 0);
+        if (pv.type === 'cannon') this.add(M.cannon, { tilt: 0, fire: 0 }, ghost);
+        else if (pv.type === 'cushion') this.add(M.cushion, null, ghost);
+        else this.add(M.towers[pv.type], { t, aim: yawTo(pv.x, pv.z), level: 0, fire: 0, scared: false, phase: 0 }, ghost);
       }
     }
 
@@ -1298,6 +1636,38 @@ export class Renderer {
         const fat = b.wide ? 1.9 : 1; // an overcharged beam
         if (i % 2 === 0) this.sparks.sprite(x, y, z, (0.42 + b.level * 0.08) * fat, 1, 0.15, 0.3, 0.5 * k);
         this.sparks.sprite(x, y, z, 0.15 * fat, 1, 0.85, 0.85, 0.8 * k);
+      }
+    }
+    // A bolt of magic: a purple glow with a white heart.
+    for (const b of game.bolts) {
+      this.sparks.sprite(b.x, b.y, b.z, 1.3 + Math.sin(t * 30 + b.id) * 0.15, 0.7, 0.35, 1, 0.6);
+      this.sparks.sprite(b.x, b.y, b.z, 0.45, 1, 0.9, 1, 0.95);
+    }
+    // A bubble round an animal that has one, a glow under each powerup, and firelight on burning tar.
+    for (const p of game.players) {
+      if (!(p.bubble > 0)) continue;
+      const wob = 1 + Math.sin(t * 5 + p.index) * 0.05;
+      this.sparks.sprite(p.x, p.y + 0.95, p.z, 1.15 * wob, 0.6, 0.72, 1, 0.3 + 0.08 * p.bubble);
+      for (let j = 0; j < 10; j++) {
+        const a = (j / 10) * TAU + t * 1.4, c = rainbowAt(j / 10 + t * 0.2);
+        this.sparks.sprite(p.x + Math.cos(a) * 0.95 * wob, p.y + 0.75 + Math.sin(a * 2 + t) * 0.5, p.z + Math.sin(a) * 0.95 * wob, 0.16, c[0], c[1], c[2], 0.8);
+      }
+    }
+    for (const u of game.powerups) {
+      const c = hexRgb(POWERUP_COLORS[u.kind]);
+      this.sparks.sprite(u.x, 0.72, u.z, 0.7 + Math.sin(t * 3 + u.id) * 0.04, c[0], c[1], c[2], 0.4);
+    }
+    for (const tr of game.terrain) {
+      if (tr.kind === 'tar' && tr.fire > 0) this.sparks.sprite(tr.x, 1.7, tr.z, 1.7 + Math.sin(t * 17) * 0.1, 1, 0.5, 0.12, 0.45);
+    }
+    // A drum tower's beat shows on every orc that can hear it: a dull red ring at its feet.
+    for (const o of game.orcs) if (o.drum > 0) this.ring(o.x, o.z, o.def.radius + 0.3, [1, 0.3, 0.25], 0.5);
+    // The way a brute is about to charge: a row of rings, getting brighter.
+    for (const l of this.lanes) {
+      const k = Math.min(1, l.t / l.time);
+      for (let i = 1; i <= 5; i++) {
+        const d = (i / 5) * l.reach;
+        this.ring(l.x - Math.sin(l.yaw) * d, l.z - Math.cos(l.yaw) * d, 0.9, [1, 0.35, 0.15], 0.3 + k * 0.6);
       }
     }
     // The chief is about to stomp: a red ring closes in on him. Jump when it gets there.
@@ -1465,7 +1835,7 @@ export class Renderer {
       gl.uniform3fv(P.u.uGlowColor, glowColor);
       gl.uniform3fv(P.u.uFogColor, fogColor);
       gl.uniform1f(P.u.uFogDensity, fogDensity);
-      gl.uniform1f(P.u.uArena, ARENA.radius);
+      gl.uniform1f(P.u.uArena, this.arenaR);
       gl.uniform2f(P.u.uHome, game.delve ? camPos[0] : game.home.x, game.delve ? camPos[2] : game.home.z);
       gl.uniform1f(P.u.uTime, time);
       gl.uniform3fv(P.u.uSoil, G.soil);

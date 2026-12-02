@@ -9,6 +9,7 @@ import {
   TAU, ARENA, TIMING, CHOICE, UNICORN, PLAYER, POWERS, PUFF, PET_FLUFF, ORCS, RIDER, ARROW, MAGE, NECRO, LEADER,
   ENGINEER, FORMATION, DRAGONS, DRAGON_ORDER, START_DRAGONS, BABY, BARRICADE, UPGRADES, UPGRADE_ORDER, TRICKS, TOWER,
   SIDEKICK, SUPER, WAVES, WAVE_HP, DIFFICULTY, ANIMALS, PLACES, WALL, MODES, FORT, TEAM, DELVE, CAMERA,
+  SAPPER, GIANT, CHARGE, CANNON, CUSHION, POWERUPS, POWERUP_ORDER, TERRAIN,
 } from './config.js';
 import { Maze } from './maze.js';
 
@@ -34,6 +35,9 @@ function approach(v, target, step) {
 }
 
 const clamp1 = (v) => (v > 1 ? 1 : v < -1 ? -1 : v || 0);
+
+// Plain ground: nothing slows anybody down, and there is plenty of grip. See Game.groundFor.
+const FLAT = { kind: null, speed: 1, grip: 1, patch: null };
 
 // Moves `e` out of a circle if it is inside. Returns true when it moved.
 function pushOut(e, cx, cz, minDist) {
@@ -146,6 +150,28 @@ function makeFort(game, kind, x, z, hpScale) {
   };
 }
 
+// What the ground does, in Guard the Unicorn: tar pits, and whatever else the place has.
+// Each is a round patch: { kind, x, z, r }. They keep clear of stones, walls, and the unicorn.
+function makeTerrain(rng, kinds, walls, obstacles, home) {
+  const list = [];
+  let tries = 0;
+  for (const kind of kinds) {
+    const T = TERRAIN[kind];
+    while (tries++ < 900) {
+      const ang = rng.range(0, TAU), rad = rng.range(TERRAIN.ring[0], TERRAIN.ring[1]);
+      const r = rng.range(T.r[0], T.r[1]);
+      const x = home.x + Math.sin(ang) * rad, z = home.z + Math.cos(ang) * rad;
+      if (Math.hypot(x, z) > ARENA.radius - r - 3) continue;
+      if (list.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + TERRAIN.apart)) continue;
+      if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 1)) continue;
+      if (walls.some((w) => wallDist(w, x, z) < w.r + r + 1)) continue;
+      list.push({ id: list.length + 1, kind, x, z, r, rot: rng.range(0, TAU), fire: 0, rest: 0, tick: 0, cd: T.every ? rng.range(T.every[0], T.every[1]) : 0, warn: 0 });
+      break;
+    }
+  }
+  return list;
+}
+
 // The parts of the fort that can be knocked down. Each one can be aimed at and hit like an orc.
 function makeForts(game, hpScale) {
   const make = (kind, x, z) => makeFort(game, kind, x, z, hpScale);
@@ -156,9 +182,20 @@ function makeForts(game, hpScale) {
     f.open = false;
     return f;
   };
+  // The trebuchets stand in the yard too.
+  const treb = ([x, z]) => {
+    const f = make('treb', x, z);
+    f.yard = true;
+    f.open = false;
+    f.cd = FORT.treb.first * game.rng.range(0.8, 1.3);
+    f.yaw = 0;
+    f.flung = 0;
+    return f;
+  };
   return [
     ...FORT.watch.spots.map(([x, z]) => make('watch', x, z)),
     ...FORT.watch.yard.map(inYard),
+    ...FORT.treb.spots.map(treb),
     make('gate', gate.x, gate.z),
     make('keep', FORT.keep.x, FORT.keep.z),
   ];
@@ -189,6 +226,8 @@ export class Game {
   // `upgrades` lists upgrades the team has from the start. A normal game starts with none.
   constructor({ players = [{}], difficulty = 'normal', seed = 12345, place = 'forest', mode = 'guard', upgrades = [] } = {}) {
     this.rng = makeRng(seed);
+    // Dice of their own for powerups and the like, so that the orcs of a seed come as they always did.
+    this.luck = makeRng(seed * 13 + 977);
     this.seed = seed;
     this.place = PLACES[place] ? place : 'forest';
     this.mode = MODES[mode] ? mode : 'guard';
@@ -220,6 +259,9 @@ export class Game {
 
     // Inside the keep there is a maze, and the team starts at the way in.
     this.maze = this.delve ? new Maze(this.rng) : null;
+    // How big the world is: the clearing, or inside the keep, a round big enough to hold the maze.
+    const reach = this.maze ? Math.ceil(this.maze.half * Math.SQRT2 + 1.5) : 0;
+    this.arena = this.maze ? { radius: reach, spawnRadius: reach + 5 } : ARENA;
     // Where the unicorn stands: the middle of the clearing, or well back from the fort in a raid.
     // Inside the keep it is where the team comes in, and the unicorn itself waits outside.
     this.home = this.storm ? { x: FORT.home.x, z: FORT.home.z } : this.delve ? this.maze.center(this.maze.start.i, this.maze.start.j) : { x: 0, z: 0 };
@@ -268,9 +310,15 @@ export class Game {
         powerCd: 0, prevPower: false, powerAnim: 0, thump: false,
         trapped: 0, // seconds a bear trap will hold on for
         riding: null, // the number of the super dragon this player is on
+        manning: null, // the number of the cannon this player is in
+        aimDist: CANNON.start, // how far off that cannon is aimed
+        boost: { zoom: 0, storm: 0, mega: 0 }, // seconds left of each powerup that lasts
+        bubble: 0, bubbleT: 0, // knocks a bubble will still soak up, and how long it lasts
+        heavy: 0, // seconds of heavy paws, after a mage's bolt
+        inTar: false, sprung: 0,
         voteFire: false, voteTurn: 0,
         walk: 0, speedNow: 0,
-        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, supers: 0, smashed: 0, powers: 0, rides: 0 },
+        stats: { kills: 0, beans: 0, built: 0, helps: 0, dizzies: 0, sidekicks: 0, supers: 0, smashed: 0, powers: 0, rides: 0, powerups: 0 },
       };
     });
 
@@ -286,6 +334,18 @@ export class Game {
     this.decoys = [];
     this.fogs = [];
     this.beans = [];
+    this.bolts = []; // the magic that mages throw
+    this.shells = []; // what a bombard tower lobs
+    this.flung = []; // orcs in the air, on their way from a trebuchet
+    this.cannons = []; // fluff cannons the team has built
+    this.cushions = []; // and whoopee cushions
+    this.powerups = [];
+    this.powerT = POWERUPS.every * 0.5; // seconds until the next powerup turns up by itself
+    this.drops = 1; // how often orcs drop powerups, next to the chances in POWERUPS: 0 is never
+    this.spikes = []; // inside the keep: see fillKeep
+    this.fountains = [];
+    // What the ground does. It has dice of its own, so that the walls and stones of a seed stay where they were.
+    this.terrain = this.mode === 'guard' ? makeTerrain(makeRng(seed * 7 + 4099), PLACES[this.place].terrain || [], this.walls, this.obstacles, this.home) : [];
     if (this.delve) this.fillKeep();
     for (const id of upgrades) this.applyUpgrade(id);
   }
@@ -323,7 +383,7 @@ export class Game {
       const g = gateSpot();
       return [{ x: g.x, z: g.z + 1.5 }];
     }
-    return this.gates.map((a) => ({ x: Math.sin(a) * (ARENA.radius + 2), z: Math.cos(a) * (ARENA.radius + 2) }));
+    return this.gates.map((a) => ({ x: Math.sin(a) * (this.arena.radius + 2), z: Math.cos(a) * (this.arena.radius + 2) }));
   }
 
   // Advance the game by dt seconds. inputs[i] drives players[i]:
@@ -345,13 +405,20 @@ export class Game {
     this.updateBabies(dt);
     this.updateForts(dt);
     this.updateTraps(dt);
+    this.updateTerrain(dt);
+    this.updateCannons(dt);
+    this.updateCushions();
     this.updatePuffs(dt);
     this.updateShots(dt);
+    this.updateShells(dt);
+    this.updateFlung(dt);
+    this.updateBolts(dt);
     this.updateArrows(dt);
     this.updateYarns(dt);
     this.updateDecoys(dt);
     this.updateFogs(dt);
     this.updateBeans(dt);
+    this.updatePowerups(dt);
     if (this.orcs.some((o) => o.hp <= 0)) this.orcs = this.orcs.filter((o) => o.hp > 0);
     if (this.delve) this.updateDelve(dt);
     // A raid is won by getting inside the keep, once its door is down.
@@ -385,6 +452,9 @@ export class Game {
   // With a player given, the list has that player's super dragon in it, when they can make one.
   buildList(p = null) {
     const list = DRAGON_ORDER.filter((t) => START_DRAGONS.includes(t) || this.has(t));
+    // A cannon lobs its fluff high, and there is a roof inside the keep.
+    if (!this.delve) list.push('cannon');
+    list.push('cushion');
     if (this.has('barricade')) list.push('barricade');
     if (p && this.canMerge(p)) list.push('super');
     if (p && this.canRide(p)) list.push('ride');
@@ -629,7 +699,7 @@ export class Game {
     const tough = this.storm ? 1 + 0.1 * Math.max(0, Math.min(this.wave, FORT.toughest)) : WAVE_HP.each[w] * (1 + WAVE_HP.team[w] * Math.sqrt(this.players.length - 1));
     const hpScale = this.diff.hp * this.fx.orcHp * (def.boss ? (0.6 + 0.4 * this.players.length) * (this.storm ? FORT.chiefHp : this.delve ? DELVE.chiefHp : 1) : tougher || tough);
     if (x == null) {
-      const rad = ARENA.spawnRadius + this.rng.range(0, 3);
+      const rad = this.arena.spawnRadius + this.rng.range(0, 3);
       x = Math.sin(angle) * rad;
       z = Math.cos(angle) * rad;
     }
@@ -651,6 +721,12 @@ export class Game {
       rage: this.diff.rage ? Infinity : 0, cryCd: LEADER.cryFirst, // captains, and the orcs they shout at. Grim orcs are always in a rage.
       stomp: 0, stompCd: LEADER.stompEvery * 0.5, // the chief
       job: null, site: null, hammer: 0, // engineers
+      boltCd: MAGE.bolt.first, // mages: the bolt of magic
+      fuse: 0, // demolition orcs: seconds until the barrel goes up
+      crew: def.carries ? GIANT.crew : 0, crewCd: 2, crewAnim: 0, // giants: the archers in the carriage
+      rev: 0, dash: 0, dashYaw: 0, dashCd: CHARGE.every * 0.4, // brutes: the charge
+      drum: 0, // seconds for which it can still hear a drum tower
+      flung: false, // thrown by a trebuchet: it hunts animals
     };
     this.orcs.push(orc);
     if (gate != null) this.joinSquad(orc, gate);
@@ -704,7 +780,7 @@ export class Game {
       const r = Math.min(F.flankRing, Math.hypot(sq.x - H.x, sq.z - H.z));
       const turn = { x: H.x + Math.sin(a) * r, z: H.z + Math.cos(a) * r, def: sq.def };
       // Not off into the trees.
-      const out = Math.hypot(turn.x, turn.z), max = ARENA.radius - 4;
+      const out = Math.hypot(turn.x, turn.z), max = this.arena.radius - 4;
       if (out > max) { turn.x *= max / out; turn.z *= max / out; }
       this.clearSpot(turn);
       sq.pts.push(turn);
@@ -832,9 +908,17 @@ export class Game {
     p.jumpBuf = Math.max(0, p.jumpBuf - dt);
     p.powerCd = Math.max(0, p.powerCd - dt);
     p.powerAnim = Math.max(0, p.powerAnim - dt * 3);
+    for (const k of Object.keys(p.boost)) p.boost[k] = Math.max(0, p.boost[k] - dt);
+    p.heavy = Math.max(0, p.heavy - dt);
+    p.sprung = Math.max(0, p.sprung - dt);
+    if (p.bubble > 0) {
+      p.bubbleT -= dt;
+      if (p.bubbleT <= 0) { p.bubble = 0; this.emit('bubblePop', { player: p.index, x: p.x, y: p.y + 0.8, z: p.z }); }
+    }
 
     if (p.dizzy > 0) {
       if (p.riding != null) this.hopOff(p, true); // nobody stays on a dragon with stars going round their head
+      if (p.manning != null) this.climbOut(p, true); // or in a cannon
       const helper = this.friendBy(p);
       if (helper) {
         p.help += dt;
@@ -867,6 +951,7 @@ export class Game {
       return;
     }
     if (p.riding != null) { this.ride(p, inp, dt); return; }
+    if (p.manning != null) { this.man(p, inp, dt); return; }
     // A bear trap holds an animal where it is. It can still turn, throw, and use its power.
     const stuck = p.trapped > 0;
     if (stuck) {
@@ -891,10 +976,15 @@ export class Game {
     let mv = stuck ? 0 : clamp1(inp.move), st = stuck ? 0 : clamp1(inp.strafe);
     const len = Math.hypot(mv, st);
     if (len > 1) { mv /= len; st /= len; }
-    const fs = mv > 0 ? PLAYER.speed : PLAYER.backSpeed;
-    const tx = fx * mv * fs + rx * st * PLAYER.strafeSpeed;
-    const tz = fz * mv * fs + rz * st * PLAYER.strafeSpeed;
-    const k = 1 - Math.exp(-12 * dt);
+    // What the ground is like underfoot: tar is slow going, and there is no grip on ice.
+    const ground = this.groundFor(p);
+    p.inTar = ground.kind === 'tar';
+    // Zoomies make an animal faster. Tar, and a mage's bolt, make it slower.
+    const pace = (p.boost.zoom > 0 ? POWERUPS.kinds.zoom.speed : 1) * (p.heavy > 0 ? MAGE.bolt.slow : 1) * ground.speed;
+    const fs = (mv > 0 ? PLAYER.speed : PLAYER.backSpeed) * pace;
+    const tx = fx * mv * fs + rx * st * PLAYER.strafeSpeed * pace;
+    const tz = fz * mv * fs + rz * st * PLAYER.strafeSpeed * pace;
+    const k = 1 - Math.exp(-12 * ground.grip * dt);
     p.vx += (tx - p.vx) * k;
     p.vz += (tz - p.vz) * k;
     p.x += (p.vx + p.kx) * dt;
@@ -908,7 +998,7 @@ export class Game {
     // A press just before landing still counts, so hopping along feels right.
     if (inp.jump && !p.prevJump) p.jumpBuf = 0.14;
     p.prevJump = !!inp.jump;
-    if (p.jumpBuf > 0 && !stuck && p.vy <= 0 && p.y <= this.groundAt(p) + 1e-6) {
+    if (p.jumpBuf > 0 && !stuck && !p.inTar && p.vy <= 0 && p.y <= this.groundAt(p) + 1e-6) {
       p.vy = PLAYER.jumpSpeed * (POWERS[p.animal].jump || 1);
       p.jumpBuf = 0;
       this.emit('jump', { player: p.index, x: p.x, z: p.z });
@@ -924,7 +1014,7 @@ export class Game {
     p.aimFriend = target ? null : this.findFriend(p);
     if (inp.fire && p.fireCd <= 0) {
       this.firePuff(p, target, p.aimFriend);
-      p.fireCd = PUFF.interval;
+      p.fireCd = this.fluffEvery(p);
     }
     if (inp.power && !p.prevPower) {
       if (p.powerCd <= 0) this.usePower(p, target);
@@ -1009,7 +1099,7 @@ export class Game {
     p.kx = 0; p.kz = 0;
     p.x += p.vx * dt;
     p.z += p.vz * dt;
-    const out = Math.hypot(p.x, p.z), max = ARENA.radius - 1;
+    const out = Math.hypot(p.x, p.z), max = this.arena.radius - 1;
     if (out > max) { p.x *= max / out; p.z *= max / out; }
     // Inside the keep it goes along the floor, and round the walls.
     if (this.delve) for (const w of this.walls) if (w.h > 2) pushOutWall(p, w, w.r + DELVE.super.girth);
@@ -1029,7 +1119,7 @@ export class Game {
     p.aimFriend = null;
     if (inp.fire && p.fireCd <= 0) {
       this.firePuff(p, target);
-      p.fireCd = PUFF.interval;
+      p.fireCd = this.fluffEvery(p);
     }
     if (inp.power && !p.prevPower) {
       if (p.powerCd <= 0) this.tripleBlast(p, s);
@@ -1234,7 +1324,7 @@ export class Game {
     for (const y of this.yarns) {
       y.x += y.vx * dt; y.z += y.vz * dt;
       y.life -= dt;
-      if (y.life <= 0 || Math.hypot(y.x, y.z) > ARENA.radius + 2) { y.done = true; continue; }
+      if (y.life <= 0 || Math.hypot(y.x, y.z) > this.arena.radius + 2) { y.done = true; continue; }
       this.springTraps(y.x, y.z, fat, y.owner); // the yarn tangles a trap shut
       for (const o of this.orcs) {
         if (o.hp <= 0 || y.hit.has(o.id)) continue;
@@ -1283,10 +1373,11 @@ export class Game {
       else if (f.kind === 'keep' && !(Math.abs(p.x - f.x) < FORT.keep.door - r * 0.5 && p.z > f.z)) pushOut(p, f.x, f.z, f.def.radius + r);
     }
     for (const t of this.towers) pushOut(p, t.x, t.z, TOWER.radius + r);
+    for (const c of this.cannons) pushOut(p, c.x, c.z, CANNON.radius + r);
     // Inside the keep the unicorn is in the passage with everybody else, and it lets a friend squeeze past.
     if (!this.delve) pushOut(p, this.unicorn.x, this.unicorn.z, UNICORN.radius + r);
     const d = Math.hypot(p.x, p.z);
-    const max = ARENA.radius - r;
+    const max = this.arena.radius - r;
     if (d > max) { p.x *= max / d; p.z *= max / d; }
   }
 
@@ -1307,7 +1398,8 @@ export class Game {
       if (s < bestScore) { bestScore = s; best = o; }
     };
     for (const o of this.orcs) if (!this.hiddenInFog(o, p)) look(o, 0);
-    for (const f of this.forts) if (f.open) look(f, 10);
+    // A powder keg that is right in the middle of the view is worth more than an orc off to one side of it.
+    for (const f of this.forts) if (f.open) look(f, f.kind === 'keg' ? 0.06 : 10);
     return best;
   }
 
@@ -1393,6 +1485,7 @@ export class Game {
       kind: pet ? pet.type : null, pet: pet ? pet.id : 0, seen: null,
       sky, // thrown from a dragon's back: it flies over everything until it has come down
       pal: !target && friend ? friend.index : -1, // the friend it was thrown to, if it was
+      mega: p.boost.mega > 0, // thrown with Mega Fluff: it hits much harder
     });
     p.throwAnim = 1;
     this.emit('puff', { player: p.index, x, z, kind: pet ? pet.type : null });
@@ -1415,6 +1508,7 @@ export class Game {
     const F = PET_FLUFF[f.kind];
     const orc = !hit.fort;
     if (f.kind === 'ember') {
+      this.lightTar(f.x, f.z);
       if (orc && hit.hp > 0) {
         hit.burn = Math.max(hit.burn, F.burn);
         hit.burnDps = Math.max(hit.burnDps, F.dps * this.fx.fire);
@@ -1468,8 +1562,19 @@ export class Game {
       const sidekick = near.level + 1 >= 2 && this.sidekicksOf(p) < this.petRoom();
       return { mode: 'upgrade', tower: near, type: near.type, x: near.x, z: near.z, ok, reason: ok ? null : 'beans', cost, range: def.range[near.level + 1] * this.fx.dragonRange, sidekick };
     }
+    // A cannon the team has built, right in front: the build button climbs into it.
+    const gun = this.cannons.find((c) => Math.hypot(c.x - x, c.z - z) < TOWER.snap);
+    if (gun) {
+      const reason = gun.gunner != null ? 'manned' : null;
+      return { mode: 'man', tower: null, cannon: gun, type: 'cannon', x: gun.x, z: gun.z, ok: !reason, reason, cost: 0, range: 0 };
+    }
     const type = p.pick;
     if (type === 'barricade') return this.barricadePreview(p, x, z);
+    if (type === 'cannon') {
+      const reason = this.cannons.length >= CANNON.max ? 'guns' : this.roostReason(x, z) || (this.bank < CANNON.cost ? 'beans' : null);
+      return { mode: 'place', tower: null, type, x, z, ok: !reason, reason, cost: CANNON.cost, range: 0 };
+    }
+    if (type === 'cushion') return this.cushionPreview(p);
     if (type === 'bash') return this.bashPreview(p);
     if (type === 'ride') {
       // Whistling for a ride is free.
@@ -1483,17 +1588,40 @@ export class Game {
     }
     const def = DRAGONS[type];
     const cost = def.cost[0];
-    const fromHome = Math.hypot(x - this.home.x, z - this.home.z);
-    let reason = null;
-    if (this.towers.length >= TOWER.max) reason = 'full';
-    else if (Math.hypot(x, z) > ARENA.radius - 1.5) reason = 'edge';
-    else if (fromHome < TOWER.keepOut && !this.delve) reason = 'unicorn';
-    else if (this.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + TOWER.radius + 0.5)) reason = 'blocked';
-    else if (this.walls.some((w) => wallDist(w, x, z) < w.r + TOWER.radius + 0.5)) reason = 'blocked';
-    else if (this.forts.some((f) => (f.hp > 0 || f.kind === 'keep') && Math.hypot(f.x - x, f.z - z) < f.def.radius + TOWER.radius + 0.5)) reason = 'blocked';
-    else if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.spacing)) reason = 'close';
-    else if (this.bank < cost) reason = 'beans';
+    const reason = this.towers.length >= TOWER.max ? 'full' : this.roostReason(x, z) || (this.bank < cost ? 'beans' : null);
     return { mode: 'place', tower: null, type, x, z, ok: !reason, reason, cost, range: def.range[0] * this.fx.dragonRange };
+  }
+
+  // Why a roost or a cannon cannot stand at (x, z), or null if it can.
+  roostReason(x, z) {
+    const fromHome = Math.hypot(x - this.home.x, z - this.home.z);
+    const room = TOWER.radius + 0.5;
+    if (Math.hypot(x, z) > this.arena.radius - 1.5) return 'edge';
+    if (fromHome < TOWER.keepOut && !this.delve) return 'unicorn';
+    if (this.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + room)) return 'blocked';
+    if (this.walls.some((w) => wallDist(w, x, z) < w.r + room)) return 'blocked';
+    if (this.forts.some((f) => (f.hp > 0 || f.kind === 'keep') && Math.hypot(f.x - x, f.z - z) < f.def.radius + room)) return 'blocked';
+    if (this.terrain.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + TOWER.radius)) return 'ground';
+    if (this.spikes.some((k) => pointSeg(x, z, k.ax, k.az, k.bx, k.bz) < DELVE.spikes.depth + TOWER.radius)) return 'blocked';
+    if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.spacing)) return 'close';
+    if (this.cannons.some((c) => Math.hypot(c.x - x, c.z - z) < TOWER.spacing)) return 'close';
+    return null;
+  }
+
+  // A whoopee cushion goes down on the ground, a step or two in front.
+  cushionPreview(p) {
+    const x = p.x - Math.sin(p.yaw) * 2.2, z = p.z - Math.cos(p.yaw) * 2.2;
+    const room = CUSHION.radius;
+    let reason = null;
+    if (this.cushions.length >= CUSHION.max) reason = 'cushions';
+    else if (Math.hypot(x, z) > this.arena.radius - 1.5) reason = 'edge';
+    else if (this.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + room)) reason = 'blocked';
+    else if (this.walls.some((w) => wallDist(w, x, z) < w.r + room)) reason = 'blocked';
+    else if (this.forts.some((f) => (f.hp > 0 || f.kind === 'keep') && Math.hypot(f.x - x, f.z - z) < f.def.radius + room)) reason = 'blocked';
+    else if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.radius + room)) reason = 'blocked';
+    else if (this.cushions.some((c) => Math.hypot(c.x - x, c.z - z) < room * 2.5)) reason = 'blocked';
+    else if (this.bank < CUSHION.cost) reason = 'beans';
+    return { mode: 'place', tower: null, type: 'cushion', x, z, ok: !reason, reason, cost: CUSHION.cost, range: CUSHION.splash };
   }
 
   // A barricade goes down across the way the player is facing, a little way in front.
@@ -1505,7 +1633,7 @@ export class Game {
     const near = (cx, cz) => pointSeg(cx, cz, ax, az, bx, bz);
     let reason = null;
     if (this.walls.filter((w) => w.kind === 'barricade').length >= B.max) reason = 'many';
-    else if (Math.max(Math.hypot(ax, az), Math.hypot(bx, bz)) > ARENA.radius - 1.5) reason = 'edge';
+    else if (Math.max(Math.hypot(ax, az), Math.hypot(bx, bz)) > this.arena.radius - 1.5) reason = 'edge';
     else if (near(this.home.x, this.home.z) < TOWER.keepOut && !this.delve) reason = 'unicorn';
     else if (this.obstacles.some((o) => near(o.x, o.z) < o.r + B.radius + 0.3)) reason = 'blocked';
     else if (this.walls.some((w) => segSeg(ax, az, bx, bz, w.ax, w.az, w.bx, w.bz) < w.r + B.radius)) reason = 'blocked';
@@ -1532,6 +1660,10 @@ export class Game {
       p.preview = this.buildPreview(p);
       return;
     }
+    if (pv.mode === 'man') {
+      this.climbIn(p, pv.cannon);
+      return;
+    }
     this.bank -= pv.cost;
     if (pv.mode === 'merge') {
       this.mergePets(p);
@@ -1548,6 +1680,15 @@ export class Game {
       });
       this.wallsVersion++;
       this.emit('barricadeBuilt', { player: p.index, x: pv.x, z: pv.z });
+    } else if (pv.type === 'cannon') {
+      // It starts out aimed away from the unicorn, at the orcs' side of things.
+      const yaw = yawTo(pv.x - this.home.x, pv.z - this.home.z);
+      const c = { id: this.nextId++, x: pv.x, z: pv.z, yaw, dist: CANNON.start, hp: CANNON.hp, maxHp: CANNON.hp, cd: 0.6, fireAnim: 0, age: 0, owner: p.index, gunner: null, aimed: false, flash: 0 };
+      this.cannons.push(c);
+      this.emit('cannonBuilt', { player: p.index, x: pv.x, z: pv.z });
+    } else if (pv.type === 'cushion') {
+      this.cushions.push({ id: this.nextId++, x: pv.x, z: pv.z, owner: p.index, age: 0 });
+      this.emit('cushionSet', { player: p.index, x: pv.x, z: pv.z });
     } else if (pv.mode === 'upgrade' && pv.sidekick) {
       const t = pv.tower;
       this.towers = this.towers.filter((o) => o !== t);
@@ -1597,6 +1738,13 @@ export class Game {
 
   hurtPlayer(p, dmg, from) {
     if (p.dizzy > 0 || p.invuln > 0) return;
+    if (p.bubble > 0) {
+      // A bubble soaks the knock up. The last one bursts it.
+      p.bubble--;
+      p.hurtFlash = 0.4;
+      this.emit(p.bubble > 0 ? 'bubbleHit' : 'bubblePop', { player: p.index, x: p.x, y: p.y + 0.8, z: p.z });
+      return;
+    }
     p.hp -= dmg;
     p.sinceHurt = 0;
     p.hurtFlash = 1;
@@ -1765,9 +1913,10 @@ export class Game {
     if (best) return best;
     // With no orc to fight, a dragon turns on the nearest part of the fort.
     for (const f of this.forts) {
-      if (f.hp <= 0 || !f.open) continue;
+      if (f.hp <= 0 || !f.open || f.inert) continue; // dragons leave powder kegs alone
       const d = Math.hypot(f.x - x, f.z - z);
       if (d > range + f.def.radius) continue;
+      if (this.delve && this.fenceBetween(x, z, f.x, f.z)) continue;
       if (d < bd) { bd = d; best = f; }
     }
     return best;
@@ -1868,7 +2017,8 @@ export class Game {
       t.fireAnim = Math.max(0, t.fireAnim - dt * 3);
       t.scared = Math.max(0, t.scared - dt);
       t.hexed = Math.max(0, (t.hexed || 0) - dt);
-      if (t.hexed > 0) continue; // fast asleep
+      t.dazed = Math.max(0, (t.dazed || 0) - dt);
+      if (t.hexed > 0 || t.dazed > 0) continue; // fast asleep, or seeing stars after a blast
       const def = DRAGONS[t.type];
       const L = t.level;
       const best = this.dragonTarget(t.x, t.z, def, L);
@@ -1964,7 +2114,7 @@ export class Game {
         this.emit('nip', { x: prey.x, z: prey.z, y: prey.def.flies ? 1.6 : prey.def.scale * 0.5 });
       }
       const out = Math.hypot(b.x, b.z);
-      if (out > ARENA.radius - 0.5) { b.x *= (ARENA.radius - 0.5) / out; b.z *= (ARENA.radius - 0.5) / out; }
+      if (out > this.arena.radius - 0.5) { b.x *= (this.arena.radius - 0.5) / out; b.z *= (this.arena.radius - 0.5) / out; }
     }
     // An orc with a baby at its ankles takes a swing at it.
     for (const b of this.babies) {
@@ -2158,6 +2308,7 @@ export class Game {
               s.target.burnDps = Math.max(s.target.burnDps, s.damage * TRICKS.wildfire.share);
             }
           }
+          this.lightTar(s.tx, s.tz);
           this.emit('emberHit', { x: s.tx, z: s.tz, y: s.ty });
         } else {
           s.x += (dx / d) * stepLen; s.z += (dz / d) * stepLen; s.y += (dy / d) * stepLen;
@@ -2167,23 +2318,24 @@ export class Game {
         const f = Math.min(1, s.t / s.dur);
         s.x = s.sx + (s.tx - s.sx) * f;
         s.z = s.sz + (s.tz - s.sz) * f;
-        s.y = s.sy * (1 - f) + 0.2 * f + (s.mini ? 1.6 : 4.5) * f * (1 - f);
+        s.y = s.sy * (1 - f) + 0.2 * f + (s.mini ? 1.6 : s.fluff ? 7 : 4.5) * f * (1 - f);
         if (f >= 1) {
           s.done = true;
-          const bang = this.has('bigbang') && !s.mini;
+          const by = s.by ?? -1; // a ball of fluff from a cannon counts for whoever aimed it
+          const bang = this.has('bigbang') && !s.mini && !s.fluff;
           for (const o of this.orcs) {
             if (o.hp <= 0) continue;
             const d = Math.hypot(o.x - s.tx, o.z - s.tz);
             if (d >= s.splash + o.def.radius) continue;
             if (bang && !o.def.flies) this.shove(o, s.tx, s.tz, TRICKS.bigbang.knock); // Big Bang throws them back
-            this.damageOrc(o, s.damage, -1);
+            this.damageOrc(o, s.damage, by);
           }
           for (const f of this.forts) {
             if (f.hp <= 0 || !f.open) continue;
-            if (Math.hypot(f.x - s.tx, f.z - s.tz) < s.splash + f.def.radius) this.damageFort(f, s.damage, -1);
+            if (Math.hypot(f.x - s.tx, f.z - s.tz) < s.splash + f.def.radius) this.damageFort(f, s.damage, by);
           }
-          this.emit('bombLand', { x: s.tx, z: s.tz, radius: s.splash, mini: !!s.mini });
-          if (this.has('cluster') && !s.mini) {
+          this.emit('bombLand', { x: s.tx, z: s.tz, radius: s.splash, mini: !!s.mini, fluff: !!s.fluff });
+          if (this.has('cluster') && !s.mini && !s.fluff) {
             // Three little bombs hop out and land a moment later.
             const C = TRICKS.cluster;
             for (let i = 0; i < C.count; i++) {
@@ -2208,6 +2360,7 @@ export class Game {
     if (o.hp <= 0) return;
     if (o.asleep) this.wake(o); // nobody sleeps through that
     if ((o.slowT > 0 || o.frozen > 0) && this.has('brittle')) dmg *= TRICKS.brittle.harm; // Brittle Ice
+    if (o.drum > 0) dmg *= ENGINEER.drum.harm; // marching to a drum tower's beat
     if (o.shield > 0) {
       // A magic shield soaks it all up, until it bursts.
       o.shield -= dmg;
@@ -2230,7 +2383,25 @@ export class Game {
       this.beans.push({ id: this.nextId++, x: o.x, z: o.z, value, age: 0, homing: false });
     }
     this.emit('orcDied', { orcType: o.type, x: o.x, z: o.z, by, scale: o.def.scale, flies: !!o.def.flies });
+    // Now and then an orc drops a powerup.
+    if (this.luck() < (POWERUPS.drop[o.type] ?? POWERUPS.drops) * this.drops) this.dropPowerup(o.x, o.z);
     if (this.delve) this.delveFall(o);
+    if (o.def.bombs && !o.banged) {
+      // The barrel is still lit. It goes off where it fell: sooner, if the fuse had been burning already.
+      const fuse = o.fuse > 0 ? Math.min(o.fuse, SAPPER.dropFuse) : SAPPER.dropFuse;
+      this.dropKeg(o.x, o.z, fuse, SAPPER, by);
+      this.emit('barrelDrop', { x: o.x, z: o.z, radius: SAPPER.radius, time: fuse });
+    }
+    if (o.crew > 0) {
+      // The carriage comes down with the giant. The archers climb out of the wreck, and fight on foot.
+      for (let i = 0; i < o.crew; i++) {
+        const a = o.yaw + i * 2.1;
+        const r = this.spawnOrc({ type: o.def.carries, x: o.x + Math.sin(a) * 1.3, z: o.z + Math.cos(a) * 1.3 });
+        r.stun = GIANT.stun + i * 0.3;
+        if (o.asleep != null) r.asleep = false;
+      }
+      this.emit('spill', { x: o.x, z: o.z, count: o.crew });
+    }
     if (o.def.rider) {
       // The wolf runs off. Its rider lands in a heap, gets up, and fights on foot.
       const r = this.spawnOrc({ type: o.def.rider, x: o.x, z: o.z });
@@ -2245,6 +2416,7 @@ export class Game {
       for (const f of this.fogs) if (f.owner === o.id && f.life - f.t > 1) { f.t = f.life - 1; any = true; }
       for (const t of this.towers) if (t.hexed > 0 && t.hexedBy === o.id) { t.hexed = 0; any = true; }
       for (const b of this.orcs) if (b.shield > 0 && b.shieldBy === o.id) { b.shield = 0; any = true; }
+      if (this.bolts.some((b) => b.owner === o.id)) { this.bolts = this.bolts.filter((b) => b.owner !== o.id); any = true; }
       if (any) this.emit('dispel', { x: o.x, z: o.z });
     }
     if (o.def.summons) {
@@ -2273,6 +2445,7 @@ export class Game {
     };
     for (const ob of this.obstacles) check(ob.x, ob.z, ob.r);
     if (!o.def.boss) for (const t of this.towers) check(t.x, t.z, TOWER.radius);
+    for (const c of this.cannons) check(c.x, c.z, CANNON.radius);
     for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') check(f.x, f.z, f.def.radius);
     dx += ax; dz += az;
     const l = Math.hypot(dx, dz) || 1;
@@ -2377,6 +2550,8 @@ export class Game {
       o.slowT = Math.max(0, o.slowT - dt);
       if (o.slowT <= 0) o.slow = 1;
       o.rage = Math.max(0, o.rage - dt);
+      o.drum = Math.max(0, o.drum - dt);
+      o.crewAnim = Math.max(0, o.crewAnim - dt * 2.5);
       if (o.shield > 0) {
         o.shieldT -= dt;
         if (o.shieldT <= 0) o.shield = 0;
@@ -2416,10 +2591,11 @@ export class Game {
       const H = this.home;
       let gx = H.x, gz = H.z, stop = UNICORN.radius + def.radius + 0.4;
       let clubs = true, hold = false, face = null, victim = null;
+      let mark = null; // what a demolition orc is going to blow up: { x, z, r }
       let pace = def.speed; // how fast it walks, before frost and the like
       const home = Math.hypot(o.x - H.x, o.z - H.z); // how far it is from the unicorn's spot
-      const inside = Math.hypot(o.x, o.z) < ARENA.radius - 1;
-      if (o.stun > 0) { o.draw = 0; o.casting = 0; o.stomp = 0; }
+      const inside = Math.hypot(o.x, o.z) < this.arena.radius - 1;
+      if (o.stun > 0) { o.draw = 0; o.casting = 0; o.stomp = 0; o.rev = 0; o.dash = 0; }
 
       // An orc in a squad keeps its place in the formation until the squad charges.
       let slot = null;
@@ -2436,17 +2612,27 @@ export class Game {
 
       if (this.delve) {
         // Inside the keep, orcs stand guard until they notice an animal, and then they go for it.
-        ({ gx, gz, stop, clubs, hold, face, victim } = this.delveOrc(o, fooled, dt));
+        ({ gx, gz, stop, clubs, hold, face, victim, mark } = this.delveOrc(o, fooled, dt));
       } else if (fooled) {
         gx = fooled.x; gz = fooled.z;
         stop = def.radius + 0.75;
         victim = fooled;
         slot = null;
         o.hunt = 0;
-      } else if (def.sniff) {
+        if (def.bombs) { mark = { x: fooled.x, z: fooled.z, r: 0.4 }; clubs = false; } // it blows the fake fox up
+      } else if (def.bombs) {
+        // A demolition orc runs at the nearest thing the team has built, or else at the unicorn.
+        mark = this.sapperMark(o) || { x: H.x, z: H.z, r: UNICORN.radius };
+        gx = mark.x; gz = mark.z;
+        stop = mark.r + def.radius + SAPPER.reach;
+        clubs = false;
+        face = mark;
+      } else if (def.sniff || o.flung) {
         // Wargs chase the nearest player they can smell. One that cannot catch its prey gives up for a while.
+        // So does an orc that a trebuchet has thrown, and when it gives up, it gives up for good.
+        const nose = def.sniff ? def : FORT.treb;
         o.tired = Math.max(0, o.tired - dt);
-        let prey = null, pd = def.sniff;
+        let prey = null, pd = nose.sniff;
         if (o.tired <= 0) {
           for (const p of this.players) {
             if (p.dizzy > 0) continue;
@@ -2456,7 +2642,7 @@ export class Game {
         }
         if (prey) {
           o.hunt += dt;
-          if (o.hunt > def.patience) { o.hunt = 0; o.tired = def.rest; }
+          if (o.hunt > nose.patience) { o.hunt = 0; o.tired = nose.rest; o.flung = false; }
           gx = prey.x; gz = prey.z;
           stop = def.radius + PLAYER.radius + 0.1;
           clubs = false;
@@ -2498,6 +2684,7 @@ export class Game {
         // Mages cast spells on the way in. Necromancers stop well short and call up bats.
         const S = def.summons ? NECRO : MAGE;
         if (def.summons) { clubs = false; stop = NECRO.standoff; }
+        else if (inside) this.mageBolt(o, dt);
         o.castCd -= dt;
         if (o.casting > 0) {
           hold = true;
@@ -2520,7 +2707,7 @@ export class Game {
         const job = this.engineerJob(o);
         if (job) {
           gx = job.x; gz = job.z;
-          stop = (job.def ? job.def.radius : job.what === 'trap' ? 0.3 : job.what === 'palisade' ? ENGINEER.palisade.radius : FORT.watch.radius) + def.radius + 0.6;
+          stop = (job.def ? job.def.radius : job.what === 'trap' ? 0.3 : job.what === 'palisade' ? ENGINEER.palisade.radius : FORT[job.what === 'tower' ? 'watch' : job.what].radius) + def.radius + 0.6;
           clubs = false;
           face = job;
           if (Math.hypot(gx - o.x, gz - o.z) <= stop + 0.25 && o.stun <= 0) {
@@ -2550,6 +2737,64 @@ export class Game {
           this.emit('stompStart', { x: o.x, z: o.z, radius: LEADER.stompRadius, time: LEADER.stompWindup });
         }
       }
+      if (def.bombs) {
+        // The fuse burns down whatever else happens to the orc. Stars round its head do not put it out.
+        if (o.fuse > 0) {
+          hold = true;
+          o.fuse -= dt;
+          if (o.fuse <= 0) { this.sapperBang(o); continue; }
+        } else if (mark && o.stun <= 0 && Math.hypot(mark.x - o.x, mark.z - o.z) <= mark.r + def.radius + SAPPER.reach + 0.3) {
+          o.fuse = SAPPER.fuse;
+          hold = true;
+          this.emit('fuse', { x: o.x, z: o.z, radius: SAPPER.radius, time: SAPPER.fuse });
+        }
+      }
+      if (o.crew > 0 && o.stun <= 0 && inside && !o.asleep) {
+        // The archers in a giant's carriage take turns to shoot: at an animal who is close, and at the unicorn if not.
+        o.crewCd -= dt;
+        if (o.crewCd <= 0) {
+          let prey = null, pd = GIANT.range;
+          for (const p of this.players) {
+            if (p.dizzy > 0) continue;
+            const d = Math.hypot(p.x - o.x, p.z - o.z);
+            if (d < pd && d > 2.5 && !(this.delve && this.fenceBetween(o.x, o.z, p.x, p.z))) { pd = d; prey = p; }
+          }
+          const u = this.unicorn;
+          const shot = prey || (Math.hypot(u.x - o.x, u.z - o.z) <= GIANT.range && !(this.delve && this.fenceBetween(o.x, o.z, u.x, u.z)) ? u : null);
+          if (shot) {
+            o.crewCd = GIANT.every / o.crew;
+            o.crewAnim = 1;
+            this.shootArrow(o, shot, shot === prey, def.scale * GIANT.height, ORCS[def.carries].hit);
+          } else {
+            o.crewCd = 0.4;
+          }
+        }
+      }
+      if (def.charges && !o.asleep) {
+        // A brute puts its head down and charges at an animal that is close, and right in front of it.
+        o.dashCd -= dt;
+        if (o.rev > 0) {
+          hold = true;
+          o.rev -= dt;
+          o.attackAnim = Math.max(o.attackAnim, 0.4);
+          face = { x: o.x - Math.sin(o.dashYaw), z: o.z - Math.cos(o.dashYaw) };
+          if (o.rev <= 0) { o.rev = 0; o.dash = CHARGE.time; o.bonkCd = Math.max(o.bonkCd, 0.25); }
+        } else if (o.dash <= 0 && o.dashCd <= 0 && o.stun <= 0 && inside && !(sq && sq.state === 'muster')) {
+          for (const p of this.players) {
+            if (p.dizzy > 0 || (p.riding != null && !this.delve) || p.manning != null) continue;
+            const dx = p.x - o.x, dz = p.z - o.z;
+            const d = Math.hypot(dx, dz);
+            if (d > CHARGE.range || d < def.radius + 1.6) continue;
+            if (Math.abs(wrapAngle(yawTo(dx, dz) - o.yaw)) > CHARGE.cone || this.fenceBetween(o.x, o.z, p.x, p.z)) continue;
+            o.rev = CHARGE.windup;
+            o.dashYaw = yawTo(dx, dz);
+            o.dashCd = CHARGE.every;
+            hold = true;
+            this.emit('chargeStart', { x: o.x, z: o.z, yaw: o.dashYaw, orc: o.id, time: CHARGE.windup, reach: CHARGE.speed * CHARGE.time });
+            break;
+          }
+        }
+      }
       if (slot) {
         gx = slot.x; gz = slot.z;
         stop = 0.3;
@@ -2565,7 +2810,30 @@ export class Game {
       let tvx = 0, tvz = 0;
       o.attacking = false;
       o.smashing = false;
-      if (o.stun <= 0) {
+      // What the ground is like under it: tar is slow going, and there is no grip on ice.
+      const ground = def.flies || !this.terrain.length ? FLAT : this.groundFor(o, true);
+      if (o.dash > 0 && o.stun <= 0) {
+        // Head down, in a straight line. It cannot turn, and it does not stop for much.
+        o.dash -= dt;
+        o.attacking = true;
+        o.attackAnim = Math.max(o.attackAnim, 0.6);
+        const sp = CHARGE.speed * o.slow * ground.speed;
+        o.wantSp = sp;
+        tvx = -Math.sin(o.dashYaw) * sp; tvz = -Math.cos(o.dashYaw) * sp;
+        for (const p of this.players) {
+          if (p.dizzy > 0 || p.invuln > 0 || p.manning != null) continue;
+          if (p.y > 1.15 && !(this.delve && p.riding != null)) continue; // jumped clear, or up on a dragon
+          if (Math.hypot(p.x - o.x, p.z - o.z) > def.radius + PLAYER.radius + 0.5) continue;
+          const was = p.hp;
+          this.hurtPlayer(p, def.bonk * CHARGE.damage * this.diff.damage * (o.rage > 0 ? LEADER.rageHit : 1), o);
+          if (p.hp < was) { p.kx += -Math.sin(o.dashYaw) * CHARGE.knock; p.kz += -Math.cos(o.dashYaw) * CHARGE.knock; }
+          o.dash = 0;
+          o.bonkCd = 1.1;
+          this.emit('chargeHit', { x: p.x, z: p.z, player: p.index });
+          break;
+        }
+        if (o.dash <= 0) { o.dash = 0; o.stun = Math.max(o.stun, CHARGE.winded); this.emit('chargeEnd', { x: o.x, z: o.z, orc: o.id }); }
+      } else if (o.stun <= 0) {
         if (hold) {
           // Standing still to shoot or cast.
         } else if (dist > stop) {
@@ -2582,7 +2850,7 @@ export class Game {
             const wd = Math.hypot(wx - o.x, wz - o.z) || 1e-4;
             [dx, dz] = this.steer(o, (wx - o.x) / wd, (wz - o.z) / wd);
           }
-          const sp = pace * o.slow * this.orcPace * (o.rage > 0 && !slot ? LEADER.rageSpeed : 1);
+          const sp = pace * o.slow * this.orcPace * (o.rage > 0 && !slot ? LEADER.rageSpeed : 1) * ground.speed;
           o.wantSp = sp;
           // A brute smashes any wall in its way. So does any orc that has been stuck at one for a while.
           if (wall && ((def.smashes && this.wallBlocks(wall, o, dx, dz)) || o.stuckT > WALL.stuck)) {
@@ -2627,7 +2895,7 @@ export class Game {
           }
         }
       }
-      const k = 1 - Math.exp(-8 * dt);
+      const k = 1 - Math.exp(-8 * ground.grip * dt);
       o.vx += (tvx - o.vx) * k;
       o.vz += (tvz - o.vz) * k;
       o.x += o.vx * dt; o.z += o.vz * dt;
@@ -2669,6 +2937,7 @@ export class Game {
         // Orcs go in and out through their own gate.
         for (const f of this.forts) if (f.hp > 0 && f.kind !== 'gate') pushOut(o, f.x, f.z, f.def.radius + r);
         if (!o.def.boss) for (const t of this.towers) pushOut(o, t.x, t.z, TOWER.radius + r);
+        for (const c of this.cannons) pushOut(o, c.x, c.z, CANNON.radius + r);
       }
       pushOut(o, this.home.x, this.home.z, UNICORN.radius + r);
     }
@@ -2755,6 +3024,7 @@ export class Game {
       const c = cells.find((q) => q.i === r.i && q.j === r.j);
       if (c && free(c) && c.d >= 3) post(take(c), D.room);
     }
+    this.furnish(cells, free, take);
     // And the rest stand guard in the passages. The deeper in, the worse they are.
     const turn = D.garrison.map(() => 0);
     for (const c of cells.slice().reverse()) {
@@ -2769,6 +3039,89 @@ export class Game {
     post({ i: Math.floor((T.i0 + T.i1) / 2), j: T.j0, d: far }, D.court);
     this.garrison = this.orcs.length;
     this.events.length = 0;
+  }
+
+  // What the orcs have left about the keep, to make life hard for visitors: fountains (those
+  // are an accident), spikes, crossbows, powder kegs, bear traps, and a few powerups. See DELVE.
+  // `cells` is every cell of the maze, the farthest from the way in first. `free` says whether
+  // a cell is still empty, and `take` marks it as used.
+  furnish(cells, free, take) {
+    const M = this.maze, D = DELVE, S = M.size, rng = this.rng;
+    const some = (list, n) => {
+      const pool = list.slice(), out = [];
+      while (out.length < n && pool.length) out.push(pool.splice(rng.int(pool.length), 1)[0]);
+      return out;
+    };
+    const inRoom = (c) => M.rooms.some((r) => (c.i === r.i || c.i === r.i + 1) && (c.j === r.j || c.j === r.j + 1));
+    // A fountain, in the middle of a room. A room is four cells, so its middle is where they meet.
+    for (const r of M.rooms.slice(0, D.fountains.count)) {
+      const c = M.center(r.i, r.j);
+      const x = c.x + S / 2, z = c.z + S / 2;
+      this.fountains.push({ id: this.nextId++, x, z, used: false });
+      this.obstacles.push({ kind: 'fountain', r: 1.0, h: 1.1, x, z, rot: 0, size: 1 });
+    }
+    // A crossbow, with its back to a wall, looking down the longest straight passage it can find.
+    const posts = [];
+    for (const c of cells) {
+      if (!free(c) || c.d < 3 || inRoom(c)) continue;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (M.way(c.i, c.j, di, dj) || !M.way(c.i, c.j, -di, -dj)) continue;
+        let run = 0;
+        while (M.way(c.i - di * run, c.j - dj * run, -di, -dj)) run++;
+        if (run >= 2) posts.push({ c, di, dj, run });
+      }
+    }
+    posts.sort((a, b) => b.run - a.run || b.c.d - a.c.d);
+    const hp = (0.55 + 0.45 * this.players.length) * this.diff.hp;
+    for (const q of posts) {
+      if (this.forts.filter((f) => f.kind === 'sentry').length >= D.sentries.count) break;
+      if (!free(q.c)) continue;
+      take(q.c);
+      const at = M.center(q.c.i, q.c.j);
+      const f = makeFort(this, 'sentry', at.x + q.di * (S / 2 - 1.5), at.z + q.dj * (S / 2 - 1.5), hp);
+      f.minor = true;
+      f.yaw = yawTo(-q.di, -q.dj);
+      f.cd = D.sentries.every;
+      this.forts.push(f);
+    }
+    // Spikes, across a straight piece of passage, from wall to wall.
+    const period = D.spikes.down + D.spikes.warn + D.spikes.up;
+    const straight = cells.filter((c) => {
+      if (!free(c) || c.d < 2 || inRoom(c) || M.ways(c.i, c.j) !== 2) return false;
+      return (M.way(c.i, c.j, 1, 0) && M.way(c.i, c.j, -1, 0)) || (M.way(c.i, c.j, 0, 1) && M.way(c.i, c.j, 0, -1));
+    });
+    for (const c of some(straight, D.spikes.count)) {
+      take(c);
+      const at = M.center(c.i, c.j);
+      const ew = M.way(c.i, c.j, 1, 0); // the passage runs east and west, so the spikes run north and south
+      const half = S / 2 - D.wall.radius;
+      this.spikes.push({
+        id: this.nextId++, x: at.x, z: at.z, state: 'down', lift: 0, hit: new Set(), phase: rng.range(0, period),
+        ax: at.x - (ew ? 0 : half), az: at.z - (ew ? half : 0), bx: at.x + (ew ? 0 : half), bz: at.z + (ew ? half : 0),
+      });
+    }
+    // Everything else goes in a corner of a cell, out of the way of anybody walking down the middle.
+    const open = cells.filter((c) => free(c) && c.d >= 2);
+    const corner = (c, far) => {
+      const at = M.center(c.i, c.j);
+      return { x: at.x + (rng() < 0.5 ? -far : far), z: at.z + (rng() < 0.5 ? -far : far) };
+    };
+    const bang = { radius: D.kegs.radius, damage: D.kegs.damage, unicorn: D.kegs.unicorn, orcs: D.kegs.orcs, knock: 8 };
+    for (const c of some(open.filter((q) => !inRoom(q)), D.kegs.count)) {
+      const at = corner(c, 1.9);
+      this.dropKeg(at.x, at.z, null, bang);
+    }
+    // Bear traps lie nearer the middle, where feet go.
+    for (const c of some(open, D.bearTraps)) {
+      const at = corner(c, 1.1);
+      this.traps.push({ id: this.nextId++, x: at.x, z: at.z, age: 1, held: null, hold: 0 });
+    }
+    // Powerups, down the dead ends that have nothing else in them, and after that anywhere.
+    const ends = open.filter((c) => M.ways(c.i, c.j) === 1);
+    for (const c of [...ends, ...some(open.filter((q) => M.ways(q.i, q.j) !== 1), D.powerups)].slice(0, D.powerups)) {
+      const at = M.center(c.i, c.j);
+      this.dropPowerup(at.x + 1.4, at.z - 1.4, null, true);
+    }
   }
 
   // Wake an orc, and every orc close enough to hear it shout.
@@ -2829,6 +3182,17 @@ export class Game {
       this.pendingChoice++;
       this.emit('chest', { player: p.index, x: c.x, z: c.z, beans: DELVE.chestBeans });
     }
+    // A fountain gives everybody their health back, and the unicorn a good drink. Then it runs dry.
+    for (const f of this.fountains) {
+      if (f.used) continue;
+      const p = up.find((q) => Math.hypot(q.x - f.x, q.z - f.z) < DELVE.fountains.reach);
+      if (!p) continue;
+      f.used = true;
+      for (const q of up) q.hp = q.maxHp;
+      u.hp = Math.min(u.maxHp, u.hp + DELVE.fountains.unicorn);
+      this.emit('fountain', { player: p.index, x: f.x, z: f.z });
+    }
+    this.updateSpikes();
     const key = this.key;
     if (key && !key.held) {
       const p = up.find((q) => Math.hypot(q.x - key.x, q.z - key.z) < 1.4);
@@ -2841,6 +3205,41 @@ export class Game {
         M.door.open = true;
         this.rebuildWalls();
         this.emit('doorOpen', { player: p.index, x: d.x, z: d.z });
+      }
+    }
+  }
+
+  // Spikes come up out of the floor and go down again, over and over. Whoever is standing on
+  // them when they come up is hurt, and so is whoever walks onto them while they are up: once
+  // each time. They hurt orcs too. The unicorn steps over them without looking.
+  updateSpikes() {
+    const S = DELVE.spikes, period = S.down + S.warn + S.up;
+    for (const k of this.spikes) {
+      const t = (this.time + k.phase) % period;
+      const was = k.state;
+      k.state = t < S.down ? 'down' : t < S.down + S.warn ? 'warn' : 'up';
+      // How far out of the floor they are, for drawing: they rattle, shoot up, and sink back.
+      k.lift = k.state === 'up' ? Math.min(1, (t - S.down - S.warn) / 0.08, (period - t) / 0.25) : k.state === 'warn' ? 0.12 : 0;
+      if (k.state !== 'up') continue;
+      const on = (e, more = 0) => pointSeg(e.x, e.z, k.ax, k.az, k.bx, k.bz) < S.depth + more;
+      if (was !== 'up') {
+        k.hit.clear();
+        if (this.players.some((p) => Math.hypot(p.x - k.x, p.z - k.z) < 16)) this.emit('spikes', { x: k.x, z: k.z });
+      }
+      for (const p of this.players) {
+        if (p.dizzy > 0 || p.riding != null || p.y > S.clear || k.hit.has(-1 - p.index) || !on(p)) continue;
+        k.hit.add(-1 - p.index);
+        // The knock sends them back the way they came, off the spikes.
+        const c = this.wallPoint(k, p.x, p.z);
+        this.hurtPlayer(p, S.damage * this.diff.damage, { x: c.x - p.vx * 0.05, z: c.z - p.vz * 0.05 });
+        this.emit('spiked', { player: p.index, x: p.x, z: p.z });
+      }
+      for (const o of this.orcs) {
+        if (o.hp <= 0 || o.asleep || o.def.flies || k.hit.has(o.id) || !on(o, o.def.radius * 0.3)) continue;
+        k.hit.add(o.id);
+        o.stun = Math.max(o.stun, o.def.boss ? 0 : S.orcStun);
+        this.damageOrc(o, S.orcDamage, -1);
+        this.emit('spiked', { player: -1, x: o.x, z: o.z });
       }
     }
   }
@@ -2877,6 +3276,7 @@ export class Game {
       H.z += (dz / d) * step;
       u.yaw = turnToward(u.yaw, yawTo(dx, dz), 6 * dt);
     }
+    for (const ob of this.obstacles) pushOut(H, ob.x, ob.z, ob.r + UNICORN.radius * 0.6); // round the fountain
     for (const w of this.walls) if (w.h > 2) pushOutWall(H, w, w.r + UNICORN.radius);
     u.x = H.x; u.z = H.z;
   }
@@ -2930,10 +3330,11 @@ export class Game {
   // What one orc inside the keep does this moment. This stands in for marching on the unicorn.
   delveOrc(o, fooled, dt) {
     const def = o.def;
-    const plan = { gx: o.x, gz: o.z, stop: 0.4, clubs: false, hold: false, face: null, victim: null };
+    const plan = { gx: o.x, gz: o.z, stop: 0.4, clubs: false, hold: false, face: null, victim: null, mark: null };
     if (o.asleep) { plan.hold = true; return plan; }
     if (fooled && !this.fenceBetween(o.x, o.z, fooled.x, fooled.z)) {
-      return Object.assign(plan, { gx: fooled.x, gz: fooled.z, stop: def.radius + 0.75, clubs: true, victim: fooled });
+      const bang = def.bombs ? { x: fooled.x, z: fooled.z, r: 0.4 } : null; // a demolition orc blows the fake fox up
+      return Object.assign(plan, { gx: fooled.x, gz: fooled.z, stop: def.radius + 0.75, clubs: !bang, victim: fooled, mark: bang });
     }
     const hunt = this.delveHunt(o);
     if (!hunt) { plan.hold = true; o.draw = 0; return plan; }
@@ -2943,6 +3344,8 @@ export class Game {
       // It clubs the unicorn when it gets there. An animal it just walks into: see the end of updateOrcs.
       plan.stop = hunt.unicorn ? UNICORN.radius + def.radius + 0.4 : def.radius + PLAYER.radius + 0.1;
       plan.clubs = hunt.unicorn;
+      // A demolition orc does not club anybody. It runs up, and lights the fuse.
+      if (def.bombs) { plan.clubs = false; plan.mark = { x: hunt.prey.x, z: hunt.prey.z, r: hunt.unicorn ? UNICORN.radius : PLAYER.radius }; }
     }
     if (def.shoots) {
       // Archers stop and shoot as soon as they can see their mark.
@@ -2965,8 +3368,9 @@ export class Game {
         o.draw = 0;
       }
     } else if (def.casts) {
-      // Mages hang back and cast.
+      // Mages hang back and cast, and throw bolts of magic at whatever they can see.
       if (hunt.direct) plan.stop = 6;
+      this.mageBolt(o, dt);
       o.castCd -= dt;
       if (o.casting > 0) {
         plan.hold = true;
@@ -3080,16 +3484,16 @@ export class Game {
 
   // ------------------------------------------------------------ engineers
 
-  // The watchtowers the engineers have put up themselves that still stand.
-  builtTowers() {
-    return this.forts.filter((f) => f.built && f.hp > 0);
+  // The towers of one kind that the engineers have put up themselves, and that still stand.
+  builtTowers(kind = 'watch') {
+    return this.forts.filter((f) => f.built && f.kind === kind && f.hp > 0);
   }
 
   // What an engineer should work on: a tower or gate that needs mending, a fallen tower of the
   // fort, or a spot for a new tower. Null when there is nothing to do.
   engineerJob(o) {
     // The towers in the yard are left as they are. Nobody can get a ladder in there.
-    const mendable = (f) => (f.kind === 'watch' || f.kind === 'gate') && !f.yard && f.hp > 0 && f.hp < f.maxHp;
+    const mendable = (f) => (f.kind === 'watch' || f.kind === 'gate' || f.kind === 'bombard' || f.kind === 'drum') && !f.yard && f.hp > 0 && f.hp < f.maxHp;
     // A tower of the fort can be put back up once. After that the orcs are out of logs.
     const fallen = (f) => f.kind === 'watch' && !f.yard && f.hp <= 0 && !f.built && !f.rebuilt;
     const j = o.job;
@@ -3114,12 +3518,13 @@ export class Game {
   }
 
   // Something new for an engineer to build, and where: { x, z, what }. The plans come round in
-  // turn: a watchtower, a bear trap, a log wall. Null when there is nothing left to build.
+  // turn: a watchtower, a bear trap, a bombard tower, a log wall, a drum tower. Null when there
+  // is nothing left to build.
   site(o) {
     const plans = this.storm ? ENGINEER.raidPlans : ENGINEER.plans;
     for (let i = 0; i < plans.length; i++) {
       const what = plans[(this.planSeq + i) % plans.length];
-      const s = what === 'tower' ? this.towerSite(o) : what === 'trap' ? this.trapSite(o) : this.palisadeSite(o);
+      const s = what === 'trap' ? this.trapSite(o) : what === 'palisade' ? this.palisadeSite(o) : this.towerSite(o, what);
       if (!s) continue;
       this.planSeq = (this.planSeq + i + 1) % plans.length;
       s.what = what;
@@ -3137,10 +3542,12 @@ export class Game {
   // True when the spot (x, z) has `room` clear around it: no stone, wall, dragon, fort, trap, or
   // building site, and not off in the trees.
   clearFor(x, z, room) {
-    if (Math.hypot(x, z) > ARENA.radius - 3) return false;
+    if (Math.hypot(x, z) > this.arena.radius - 3) return false;
     if (this.obstacles.some((ob) => Math.hypot(ob.x - x, ob.z - z) < ob.r + room)) return false;
     if (this.walls.some((w) => wallDist(w, x, z) < w.r + room)) return false;
     if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.radius + room)) return false;
+    if (this.cannons.some((c) => Math.hypot(c.x - x, c.z - z) < CANNON.radius + room)) return false;
+    if (this.terrain.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + room)) return false;
     if (this.forts.some((f) => f.hp > 0 && Math.hypot(f.x - x, f.z - z) < f.def.radius + room)) return false;
     if (this.traps.some((t) => Math.hypot(t.x - x, t.z - z) < room + 2)) return false;
     if (this.orcs.some((b) => b.hp > 0 && b.job && !b.job.fort && Math.hypot(b.job.x - x, b.job.z - z) < room + 3)) return false;
@@ -3186,22 +3593,27 @@ export class Game {
     return null;
   }
 
-  // A clear spot for a new watchtower, on the engineer's side of the unicorn, or null.
-  towerSite(o) {
+  // A clear spot for a new tower, on the engineer's side of the unicorn, or null. `what` is
+  // the plan: 'tower' for a watchtower, or 'bombard', or 'drum'.
+  towerSite(o, what = 'tower') {
     if (this.storm) return null; // in a raid, the engineers have a fort to look after
-    const sites = this.sites('tower');
-    if (this.builtTowers().length + sites >= ENGINEER.maxBuilt) return null;
+    const kind = what === 'tower' ? 'watch' : what;
+    const most = what === 'tower' ? ENGINEER.maxBuilt : ENGINEER[what].max;
+    if (this.builtTowers(kind).length + this.sites(what) >= most) return null;
+    const ring = what === 'tower' ? ENGINEER.ring : ENGINEER[what].ring;
     const H = this.home;
     const base = Math.atan2(o.x - H.x, o.z - H.z);
-    const r = FORT.watch.radius;
+    const r = FORT[kind].radius;
     for (let i = 0; i < 12; i++) {
       const a = base + (i ? this.rng.range(-0.9, 0.9) : 0);
-      const rad = this.rng.range(ENGINEER.ring[0], ENGINEER.ring[1]);
+      const rad = this.rng.range(ring[0], ring[1]);
       const x = H.x + Math.sin(a) * rad, z = H.z + Math.cos(a) * rad;
-      if (Math.hypot(x, z) > ARENA.radius - 3) continue;
+      if (Math.hypot(x, z) > this.arena.radius - 3) continue;
       if (this.obstacles.some((ob) => Math.hypot(ob.x - x, ob.z - z) < ob.r + r + 1.2)) continue;
       if (this.walls.some((w) => wallDist(w, x, z) < w.r + r + 1.2)) continue;
       if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.radius + r + 1.5)) continue;
+      if (this.cannons.some((c) => Math.hypot(c.x - x, c.z - z) < CANNON.radius + r + 1.5)) continue;
+      if (this.terrain.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + r + 0.5)) continue;
       if (this.forts.some((f) => f.hp > 0 && Math.hypot(f.x - x, f.z - z) < f.def.radius + r + 3)) continue;
       if (this.orcs.some((b) => b.job && !b.job.fort && Math.hypot(b.job.x - x, b.job.z - z) < 6)) continue;
       return { x, z };
@@ -3212,7 +3624,7 @@ export class Game {
   // An engineer at work. It starts a tower if there is none yet, and then hammers it up.
   hammer(o, job, dt) {
     let f = job;
-    if (!f.fort && job.what && job.what !== 'tower') {
+    if (!f.fort && (job.what === 'trap' || job.what === 'palisade')) {
       // A trap or a log wall. There is nothing to see until it is done.
       const spec = ENGINEER[job.what];
       if (!job.work) this.emit('siteStart', { what: job.what, x: job.x, z: job.z });
@@ -3240,10 +3652,10 @@ export class Game {
     }
     if (!f.fort) {
       // Break ground on a new tower. It is flimsier than the ones the fort began with.
-      f = makeFort(this, 'watch', job.x, job.z, this.fortHp * ENGINEER.hp);
+      const kind = !job.what || job.what === 'tower' ? 'watch' : job.what;
+      f = makeFort(this, kind, job.x, job.z, this.fortHp * ENGINEER.hp);
       f.built = true;
-      f.def.beans = ENGINEER.beans;
-      f.def.score = ENGINEER.score;
+      if (kind === 'watch') { f.def.beans = ENGINEER.beans; f.def.score = ENGINEER.score; }
       f.hp = 0;
       this.forts.push(f);
       o.job = f;
@@ -3255,7 +3667,7 @@ export class Game {
       f.rising = true;
       f.rebuilt = !f.built;
       f.cd = FORT.watch.every;
-      this.emit('fortStart', { x: f.x, z: f.z, built: !!f.built });
+      this.emit('fortStart', { x: f.x, z: f.z, built: !!f.built, kind: f.kind });
     }
     o.hammer -= dt;
     if (o.hammer <= 0) {
@@ -3408,7 +3820,7 @@ export class Game {
 
   // ------------------------------------------------------ arrows and spells
 
-  shootArrow(o, mark, atPlayer, y = ARROW.height * o.def.scale) {
+  shootArrow(o, mark, atPlayer, y = ARROW.height * o.def.scale, hit = o.def.hit) {
     let tx = mark.x, tz = mark.z;
     const far = Math.hypot(tx - o.x, tz - o.z) || 1;
     if (atPlayer) {
@@ -3424,7 +3836,7 @@ export class Game {
       id: this.nextId++, x: o.x + (dx / d) * 0.5, z: o.z + (dz / d) * 0.5, y,
       vx: (dx / d) * ARROW.speed, vz: (dz / d) * ARROW.speed, vy: (ty - y) / (d / ARROW.speed),
       life: ARROW.life, fx: o.x, fz: o.z,
-      damage: o.def.hit * this.diff.damage, playerDamage: ARROW.playerDamage * this.diff.damage,
+      damage: hit * this.diff.damage, playerDamage: ARROW.playerDamage * this.diff.damage,
     });
     this.emit('arrow', { x: o.x, z: o.z });
   }
@@ -3464,6 +3876,7 @@ export class Game {
       let blocked = false;
       for (const ob of this.obstacles) if (a.y < ob.h && near(ob.x, ob.z) < ob.r * 0.85) { blocked = true; break; }
       if (!blocked) for (const t of this.towers) if (a.y < 2 && near(t.x, t.z) < TOWER.radius * 0.9) { blocked = true; break; }
+      if (!blocked) for (const c of this.cannons) if (a.y < 1.4 && near(c.x, c.z) < CANNON.radius * 0.9) { blocked = true; break; }
       if (!blocked) for (const w of this.walls) if (a.y < w.h && w.h > 2 && wallDist(w, a.x, a.z) < w.r) { blocked = true; break; }
       if (blocked) {
         a.done = true;
@@ -3520,6 +3933,8 @@ export class Game {
   // fire does not do much to thick logs.
   damageFort(f, dmg, by) {
     if (f.hp <= 0) return;
+    // One knock sets a powder keg off.
+    if (f.kind === 'keg') { this.kegBang(f, by); return; }
     if (by < 0) dmg *= FORT.dragonHarm;
     if (by >= 0 && this.players[by]) this.players[by].stats.smashed += Math.min(dmg, f.hp);
     f.hp -= dmg;
@@ -3541,9 +3956,9 @@ export class Game {
     const door = f.kind === 'keep';
     this.emit('fortDown', { kind: f.kind, x: f.x, z: door ? f.z + f.def.radius : f.z, radius: door ? FORT.keep.door : f.def.radius, left, built: !!f.built });
     f.rising = false;
-    // A prize for every part of the fort that falls: but only the first time it falls, and not
-    // for a tower the engineers put up. Those are cleared away.
-    const first = f.kind !== 'keep' && !f.built && !f.rebuilt;
+    // A prize for every watchtower of the fort that falls, and for the gate: but only the first
+    // time it falls, and not for a tower the engineers put up. Those are cleared away.
+    const first = (f.kind === 'watch' || f.kind === 'gate') && !f.built && !f.rebuilt;
     if (first) { this.payInterest(); this.pendingChoice++; }
     // And the first time a watchtower falls, the orcs let the wargs out.
     const packs = this.diff.raid.dogs;
@@ -3551,7 +3966,7 @@ export class Game {
       this.sendParty([{ ...FORT.dogs, count: FORT.dogs.count * packs }]);
       this.emit('dogs', { x: f.x, z: f.z });
     }
-    if (f.built) this.forts = this.forts.filter((o) => o !== f);
+    if (f.built || f.minor) this.forts = this.forts.filter((o) => o !== f);
     if (f.kind === 'gate') {
       for (const o of this.forts) o.open = true; // the way to the keep, and to the towers in the yard, is clear
     } else if (f.kind === 'keep') {
@@ -3563,21 +3978,32 @@ export class Game {
   // engineers have built within reach of the unicorn shoots at that, when no player is near.
   updateForts(dt) {
     const u = this.unicorn;
-    for (const f of this.forts) {
+    for (const f of this.forts.slice()) {
       f.flash = Math.max(0, f.flash - dt);
-      if (f.kind !== 'watch' || f.hp <= 0 || f.rising || !f.open) continue; // behind a shut gate, there is nobody to shoot at
+      if (f.kind === 'keg') {
+        // A keg with a lit fuse: one that a demolition orc dropped, or one that another bang set off.
+        if (f.fuse != null && !f.gone) { f.fuse -= dt; if (f.fuse <= 0) this.kegBang(f, f.by ?? -1); }
+        continue;
+      }
+      if (f.kind === 'treb') { this.workTreb(f, dt); continue; }
+      if (f.kind === 'bombard') { this.workBombard(f, dt); continue; }
+      if (f.kind === 'drum') { this.workDrum(f, dt); continue; }
+      const sentry = f.kind === 'sentry'; // a crossbow on a stand, inside the keep
+      if ((f.kind !== 'watch' && !sentry) || f.hp <= 0 || f.rising || !f.open) continue; // behind a shut gate, there is nobody to shoot at
       f.cd -= dt;
       f.aimAnim = Math.max(0, f.aimAnim - dt * 2.5);
-      let prey = null, pd = FORT.watch.range;
+      const reach = sentry ? DELVE.sentries.range : FORT.watch.range;
+      const sees = (q) => !sentry || !this.fenceBetween(f.x, f.z, q.x, q.z);
+      let prey = null, pd = reach;
       if (this.phase === 'wave') {
         for (const p of this.players) {
           if (p.dizzy > 0) continue;
           const d = Math.hypot(p.x - f.x, p.z - f.z);
-          if (d < pd) { pd = d; prey = p; }
+          if (d < pd && sees(p)) { pd = d; prey = p; }
         }
       }
       const atPlayer = !!prey;
-      if (!prey && this.phase === 'wave' && Math.hypot(this.home.x - f.x, this.home.z - f.z) < FORT.watch.range) prey = u;
+      if (!prey && this.phase === 'wave' && Math.hypot(this.home.x - f.x, this.home.z - f.z) < reach && sees(this.home)) prey = u;
       if (!prey) { f.draw = 0; continue; }
       f.yaw = turnToward(f.yaw, yawTo(prey.x - f.x, prey.z - f.z), 6 * dt);
       if (f.draw > 0) {
@@ -3585,9 +4011,9 @@ export class Game {
         f.aimAnim = Math.max(f.aimAnim, 0.5);
         if (f.draw <= 0) {
           f.draw = 0;
-          f.cd = FORT.watch.every;
+          f.cd = sentry ? DELVE.sentries.every : FORT.watch.every;
           f.aimAnim = 1;
-          this.shootArrow(f, prey, atPlayer, FORT.watch.height);
+          this.shootArrow(f, prey, atPlayer, sentry ? DELVE.sentries.height : FORT.watch.height);
         }
       } else if (f.cd <= 0) {
         f.draw = ARROW.aimTime;
@@ -3621,7 +4047,7 @@ export class Game {
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         return Math.hypot(x0 + sx * t - cx, z0 + sz * t - cz);
       };
-      const damage = PUFF.damage * (this.has('heavy') ? TRICKS.heavy.damage : 1);
+      const damage = PUFF.damage * (this.has('heavy') ? TRICKS.heavy.damage : 1) * (f.mega ? POWERUPS.kinds.mega.damage : 1);
       if (f.kind === 'cyborg') {
         // Laser fluff does not stop. It hits everything in its way, once each.
         f.seen = f.seen || new Set();
@@ -3731,6 +4157,625 @@ export class Game {
     this.damageOrc(next, damage * T.share, f.owner);
     if (next.hp > 0 && this.has('sticky')) this.chill(next, TRICKS.sticky.slow, TRICKS.sticky.time);
     this.emit('bounce', { x: hit.x, z: hit.z, y: f.y, tx: next.x, tz: next.z, ty: next.def.scale * 0.9, player: f.owner });
+  }
+
+  // ------------------------------------------------------------- powerups
+
+  // How long a player waits between one fluff and the next. A Fluff Storm halves it.
+  fluffEvery(p) {
+    return PUFF.interval * (p.boost.storm > 0 ? POWERUPS.kinds.storm.rate : 1);
+  }
+
+  // A powerup lands on the ground at (x, z). With no `kind` given, it is whatever the dice say.
+  // One that is to `keep` does not fade away.
+  dropPowerup(x, z, kind = null, keep = false) {
+    const u = { id: this.nextId++, kind: POWERUPS.kinds[kind] ? kind : this.luck.pick(POWERUP_ORDER), x, z, age: 0, keep };
+    this.powerups.push(u);
+    this.emit('powerupDrop', { x, z, kind: u.kind });
+    return u;
+  }
+
+  // A clear spot for a powerup to turn up at, somewhere an animal can walk to. Null if the dice find none.
+  powerSpot() {
+    const H = this.home;
+    for (let i = 0; i < 12; i++) {
+      const a = this.luck.range(0, TAU), rad = this.luck.range(POWERUPS.ring[0], POWERUPS.ring[1]);
+      const x = H.x + Math.sin(a) * rad, z = H.z + Math.cos(a) * rad;
+      if (Math.hypot(x, z) > this.arena.radius - 3 || this.overYard(x, z)) continue;
+      if (this.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 1)) continue;
+      if (this.walls.some((w) => wallDist(w, x, z) < w.r + 1)) continue;
+      if (this.forts.some((f) => (f.hp > 0 || f.kind === 'keep') && Math.hypot(f.x - x, f.z - z) < f.def.radius + 1.5)) continue;
+      if (this.towers.some((t) => Math.hypot(t.x - x, t.z - z) < TOWER.radius + 1)) continue;
+      if (this.terrain.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 0.5)) continue;
+      return { x, z };
+    }
+    return null;
+  }
+
+  updatePowerups(dt) {
+    // One turns up by itself every so often, while there are orcs about.
+    if (!this.delve && this.phase === 'wave') {
+      this.powerT -= dt;
+      if (this.powerT <= 0) {
+        this.powerT = POWERUPS.every;
+        const spot = this.powerups.length < POWERUPS.max ? this.powerSpot() : null;
+        if (spot) this.dropPowerup(spot.x, spot.z);
+      }
+    }
+    for (const u of this.powerups) {
+      u.age += dt;
+      if (!u.keep && u.age > POWERUPS.life) { u.done = true; continue; }
+      for (const p of this.players) {
+        // Not from the back of a dragon in the sky, and not from inside a cannon.
+        if (p.dizzy > 0 || p.manning != null || (p.riding != null && !this.delve)) continue;
+        if (Math.hypot(p.x - u.x, p.z - u.z) > POWERUPS.reach) continue;
+        this.takePowerup(p, u.kind);
+        u.done = true;
+        this.emit('powerup', { player: p.index, kind: u.kind, x: u.x, z: u.z });
+        break;
+      }
+    }
+    if (this.powerups.some((u) => u.done)) this.powerups = this.powerups.filter((u) => !u.done);
+  }
+
+  // What a powerup does for the animal that picks it up.
+  takePowerup(p, kind) {
+    const K = POWERUPS.kinds[kind];
+    if (kind === 'cake') {
+      p.hp = p.maxHp;
+      const u = this.unicorn;
+      u.hp = Math.min(u.maxHp, u.hp + K.unicorn);
+    } else if (kind === 'bubble') {
+      p.bubble = K.hits;
+      p.bubbleT = K.time;
+    } else {
+      p.boost[kind] = K.time;
+    }
+    p.stats.powerups++;
+  }
+
+  // -------------------------------------------------------------- terrain
+
+  // What the ground is like under somebody: { kind, speed, grip, patch }. `speed` is how fast
+  // they can go there, and `grip` is how quickly they can change the way they are going. Both
+  // are 1 on plain ground. An animal in the air is not on the ground at all.
+  groundFor(e, orc = false) {
+    if (!this.terrain.length || (!orc && e.y > 0.25)) return FLAT;
+    for (const t of this.terrain) {
+      if (Math.hypot(e.x - t.x, e.z - t.z) > t.r) continue;
+      const T = TERRAIN[t.kind];
+      if (t.kind === 'tar') {
+        // The chief and the giants wade through it. It only comes up to their ankles.
+        const slow = orc ? (e.def.boss || e.def.carries ? (1 + T.orcSpeed) / 2 : T.orcSpeed) : T.speed;
+        return { kind: 'tar', speed: slow, grip: 1, patch: t };
+      }
+      if (t.kind === 'ice') return { kind: 'ice', speed: 1, grip: orc ? T.orcGrip : T.grip, patch: t };
+      return { kind: t.kind, speed: 1, grip: 1, patch: t };
+    }
+    return FLAT;
+  }
+
+  // Fire has landed at (x, z). If that is in a tar pit, the tar is alight.
+  lightTar(x, z) {
+    for (const t of this.terrain) {
+      if (t.kind !== 'tar' || t.fire > 0 || t.rest > 0 || Math.hypot(x - t.x, z - t.z) > t.r) continue;
+      t.fire = TERRAIN.tar.burn;
+      t.tick = 0;
+      this.emit('tarFire', { x: t.x, z: t.z, radius: t.r });
+    }
+  }
+
+  updateTerrain(dt) {
+    for (const t of this.terrain) {
+      const T = TERRAIN[t.kind];
+      const inside = (e) => Math.hypot(e.x - t.x, e.z - t.z) < t.r;
+      if (t.kind === 'tar') {
+        t.rest = Math.max(0, t.rest - dt);
+        if (t.fire > 0) {
+          // Burning tar sets fire to every orc in it, and singes any animal who has not got out yet.
+          t.fire -= dt;
+          for (const o of this.orcs) {
+            if (o.hp <= 0 || o.def.flies || !inside(o)) continue;
+            o.burn = Math.max(o.burn, 0.6);
+            o.burnDps = Math.max(o.burnDps, T.dps * this.fx.fire);
+          }
+          t.tick -= dt;
+          if (t.tick <= 0) {
+            t.tick = T.tick;
+            for (const p of this.players) if (p.riding == null && p.y < 0.5 && inside(p)) this.hurtPlayer(p, T.player * this.diff.damage, t);
+          }
+          if (t.fire <= 0) { t.fire = 0; t.rest = T.rest; this.emit('tarOut', { x: t.x, z: t.z }); }
+        } else if (t.rest <= 0 && this.orcs.some((o) => o.hp > 0 && o.burn > 0 && !o.def.flies && inside(o))) {
+          // An orc that is on fire has walked into it.
+          this.lightTar(t.x, t.z);
+        }
+      } else if (t.kind === 'spring') {
+        for (const p of this.players) {
+          if (p.dizzy > 0 || p.riding != null || p.manning != null || p.sprung > 0 || p.trapped > 0) continue;
+          if (p.y > 0.05 || p.vy > 0 || Math.hypot(p.x - t.x, p.z - t.z) > t.r * 0.9) continue;
+          p.vy = T.bounce;
+          p.sprung = T.rest;
+          t.squash = 1;
+          this.emit('spring', { player: p.index, x: t.x, z: t.z });
+        }
+        t.squash = Math.max(0, (t.squash || 0) - dt * 3);
+      } else if (t.kind === 'vent') {
+        if (t.warn > 0) {
+          t.warn -= dt;
+          if (t.warn <= 0) { t.warn = 0; this.erupt(t); }
+        } else {
+          t.cd -= dt;
+          if (t.cd <= 0) {
+            t.cd = this.luck.range(T.every[0], T.every[1]);
+            t.warn = T.warn;
+            this.emit('ventWarn', { x: t.x, z: t.z, radius: t.r, time: T.warn });
+          }
+        }
+      }
+    }
+  }
+
+  // A steam vent blows. Whatever is standing on it goes up in the air.
+  erupt(t) {
+    const T = TERRAIN.vent;
+    let count = 0;
+    for (const p of this.players) {
+      if (p.dizzy > 0 || p.riding != null || p.manning != null || p.y > 0.6) continue;
+      if (Math.hypot(p.x - t.x, p.z - t.z) > t.r) continue;
+      this.hurtPlayer(p, T.damage * this.diff.damage, t);
+      if (p.dizzy <= 0 && p.trapped <= 0) p.vy = T.launch;
+      count++;
+    }
+    for (const o of this.orcs) {
+      if (o.hp <= 0 || o.def.flies || Math.hypot(o.x - t.x, o.z - t.z) > t.r + o.def.radius * 0.5) continue;
+      this.shove(o, t.x, t.z, T.orcKnock);
+      o.stun = Math.max(o.stun, o.def.boss ? T.orcStun * 0.3 : T.orcStun);
+      this.damageOrc(o, T.orcDamage, -1);
+      count++;
+    }
+    this.emit('vent', { x: t.x, z: t.z, radius: t.r, count });
+  }
+
+  // ------------------------------------------------- cannons and cushions
+
+  // The cannon a player is in, if any.
+  gunOf(p) {
+    return p.manning == null ? null : this.cannons.find((c) => c.id === p.manning) || null;
+  }
+
+  // The spot on the ground that a cannon is aimed at.
+  cannonSpot(c) {
+    let x = c.x - Math.sin(c.yaw) * c.dist, z = c.z - Math.cos(c.yaw) * c.dist;
+    const out = Math.hypot(x, z), max = this.arena.radius - 1;
+    if (out > max) { x *= max / out; z *= max / out; }
+    return { x, z };
+  }
+
+  climbIn(p, c) {
+    if (!c || c.gunner != null || c.hp <= 0) return false;
+    c.gunner = p.index;
+    p.manning = c.id;
+    p.aimDist = c.dist;
+    p.x = c.x; p.z = c.z; p.y = CANNON.seat;
+    p.vx = 0; p.vz = 0; p.vy = 0; p.kx = 0; p.kz = 0; p.trapped = 0;
+    p.preview = null; p.buildHeld = false;
+    this.emit('climbIn', { player: p.index, x: c.x, z: c.z });
+    return true;
+  }
+
+  // Out of the cannon, and down beside it. `fell` is for a gunner who was knocked dizzy, or whose cannon was wrecked.
+  climbOut(p, fell = false) {
+    const c = this.gunOf(p);
+    p.manning = null;
+    if (c) {
+      c.gunner = null;
+      // Down on the side away from where it is aimed, which is the side away from the orcs.
+      p.x = c.x + Math.sin(p.yaw) * (CANNON.radius + PLAYER.radius + 0.2);
+      p.z = c.z + Math.cos(p.yaw) * (CANNON.radius + PLAYER.radius + 0.2);
+    }
+    p.vy = fell ? 0 : 3;
+    p.jumpBuf = 0;
+    this.emit('climbOut', { player: p.index, x: p.x, z: p.z, fell });
+  }
+
+  // A player in a cannon. Turning swings it round. Walking forward and back moves the aim out
+  // and in. Throw fires it, and jump climbs out. Up there, clubs and teeth cannot reach, but arrows can.
+  man(p, inp, dt) {
+    const c = this.gunOf(p);
+    if (!c) { p.manning = null; return; }
+    p.turnVel = approach(p.turnVel, clamp1(inp.turn) * PLAYER.turnSpeed * 0.75, PLAYER.turnAccel * dt);
+    p.yaw = wrapAngle(p.yaw - p.turnVel * dt);
+    p.aimDist = Math.max(CANNON.range[0], Math.min(CANNON.range[1], p.aimDist + clamp1(inp.move) * CANNON.aimSpeed * dt));
+    c.yaw = p.yaw;
+    c.dist = p.aimDist;
+    c.aimed = true;
+    p.x = c.x; p.z = c.z; p.y = CANNON.seat;
+    p.vx = 0; p.vz = 0; p.vy = 0; p.kx = 0; p.kz = 0;
+    p.speedNow = 0; p.trapped = 0; p.inTar = false;
+    if (p.sinceHurt > PLAYER.regenDelay) p.hp = Math.min(p.maxHp, p.hp + PLAYER.regen * dt);
+    // The crosshair lights up when there is an orc where the fluff will land.
+    const spot = this.cannonSpot(c);
+    p.aimTarget = null;
+    p.aimFriend = null;
+    p.aimLock = this.orcs.some((o) => o.hp > 0 && !o.def.flies && Math.hypot(o.x - spot.x, o.z - spot.z) < CANNON.splash + o.def.radius);
+    if (inp.fire && c.cd <= 0) {
+      c.cd = CANNON.every * (p.boost.storm > 0 ? POWERUPS.kinds.storm.rate : 1);
+      this.fireCannon(c, p.index, p.boost.mega > 0);
+      p.throwAnim = 1;
+    }
+    if (inp.power && !p.prevPower) this.emit('buildFail', { player: p.index, reason: 'gunner' });
+    if (!inp.build && p.prevBuild) this.emit('buildFail', { player: p.index, reason: 'gunner' });
+    p.prevPower = !!inp.power;
+    p.prevBuild = !!inp.build;
+    p.prevSwap = !!inp.swap;
+    p.preview = null;
+    p.buildHeld = false;
+    const out = inp.jump && !p.prevJump;
+    p.prevJump = !!inp.jump;
+    if (out) this.climbOut(p);
+  }
+
+  // A ball of fluff, from a cannon to the spot it is aimed at. `by` is the player it counts for.
+  fireCannon(c, by, mega = false) {
+    const spot = this.cannonSpot(c);
+    const d = Math.hypot(spot.x - c.x, spot.z - c.z);
+    const sx = c.x - Math.sin(c.yaw) * 1.1, sz = c.z - Math.cos(c.yaw) * 1.1;
+    const damage = CANNON.damage * (this.has('heavy') ? TRICKS.heavy.damage : 1) * (mega ? POWERUPS.kinds.mega.damage : 1);
+    this.shots.push({
+      id: this.nextId++, kind: 'bomb', fluff: true, by, sx, sz, sy: 1.9, tx: spot.x, tz: spot.z,
+      x: sx, z: sz, y: 1.9, t: 0, dur: CANNON.flight[0] + CANNON.flight[1] * d, damage, splash: CANNON.splash, level: 0,
+    });
+    c.fireAnim = 1;
+    this.emit('cannonShot', { x: c.x, z: c.z, player: by });
+  }
+
+  updateCannons(dt) {
+    for (const c of this.cannons) {
+      c.age += dt;
+      c.cd -= dt;
+      c.fireAnim = Math.max(0, c.fireAnim - dt * 3);
+      c.flash = Math.max(0, c.flash - dt);
+      if (c.hp <= 0) {
+        // Wrecked. Whoever was in it climbs out of the bits.
+        const p = this.players[c.gunner];
+        if (p && p.manning === c.id) this.climbOut(p, true);
+        c.done = true;
+        this.emit('cannonDown', { x: c.x, z: c.z });
+        continue;
+      }
+      // Left alone, it keeps lobbing at the last spot it was aimed at, whenever there is an orc there.
+      if (c.gunner != null || !c.aimed || c.cd > 0) continue;
+      const spot = this.cannonSpot(c);
+      if (!this.orcs.some((o) => o.hp > 0 && !o.def.flies && Math.hypot(o.x - spot.x, o.z - spot.z) < CANNON.splash + o.def.radius)) continue;
+      c.cd = CANNON.auto;
+      this.fireCannon(c, c.owner);
+    }
+    if (this.cannons.some((c) => c.done)) this.cannons = this.cannons.filter((c) => !c.done);
+  }
+
+  // A whoopee cushion waits for an orc to tread on it. Animals are light enough to walk over one.
+  updateCushions() {
+    for (const c of this.cushions) {
+      if (c.done) continue;
+      for (const o of this.orcs) {
+        if (o.hp <= 0 || o.def.flies || o.asleep) continue;
+        if (Math.hypot(o.x - c.x, o.z - c.z) > CUSHION.radius + o.def.radius * 0.5) continue;
+        this.popCushion(c);
+        break;
+      }
+    }
+    if (this.cushions.some((c) => c.done)) this.cushions = this.cushions.filter((c) => !c.done);
+  }
+
+  popCushion(c) {
+    c.done = true;
+    let count = 0;
+    for (const o of this.orcs) {
+      if (o.hp <= 0 || o.def.flies || Math.hypot(o.x - c.x, o.z - c.z) > CUSHION.splash + o.def.radius) continue;
+      this.shove(o, c.x, c.z, CUSHION.knock);
+      o.stun = Math.max(o.stun, o.def.boss ? CUSHION.bossStun : CUSHION.stun);
+      this.damageOrc(o, CUSHION.damage, c.owner);
+      count++;
+    }
+    this.emit('cushion', { x: c.x, z: c.z, radius: CUSHION.splash, count, player: c.owner });
+  }
+
+  // ---------------------------------------------------------------- blasts
+
+  // A bang at (x, z). `B` says how big: { radius, damage, unicorn, orcs, knock, daze, cannon, hole }.
+  // It hurts animals, the unicorn, and orcs alike. It knocks holes in walls, flattens barricades,
+  // wrecks cannons, sets off traps and cushions and other kegs, and leaves dragons seeing stars.
+  // `src` is the orc that made it, which is past caring. `by` is the player who set it off, if one did.
+  blast(x, z, B, src = null, by = -1) {
+    const R = B.radius;
+    // Inside the keep, a stone wall stops it.
+    const shut = (e) => this.delve && this.fenceBetween(x, z, e.x, e.z);
+    for (const o of this.orcs) {
+      if (o === src || o.hp <= 0 || Math.hypot(o.x - x, o.z - z) > R + o.def.radius || shut(o)) continue;
+      if (!o.def.flies) this.shove(o, x, z, B.knock || 0);
+      this.damageOrc(o, B.orcs, by);
+    }
+    for (const p of this.players) {
+      if (p.dizzy > 0 || (p.riding != null && !this.delve)) continue;
+      if (Math.hypot(p.x - x, p.z - z) > R + PLAYER.radius || shut(p)) continue;
+      this.hurtPlayer(p, B.damage * this.diff.damage, { x, z });
+    }
+    const u = this.unicorn;
+    if (B.unicorn && Math.hypot(u.x - x, u.z - z) < R + UNICORN.radius && !shut(u)) this.hurtUnicorn(B.unicorn * this.diff.damage, { x, z });
+    if (B.daze) for (const t of this.towers) if (Math.hypot(t.x - x, t.z - z) < R + TOWER.radius) t.dazed = Math.max(t.dazed || 0, B.daze);
+    if (B.cannon) for (const c of this.cannons) if (Math.hypot(c.x - x, c.z - z) < R + CANNON.radius) { c.hp -= B.cannon; c.flash = 0.15; }
+    for (const c of this.cushions) if (Math.hypot(c.x - x, c.z - z) < R) c.done = true;
+    this.springTraps(x, z, R);
+    for (const w of this.walls.slice()) {
+      if (w.hp == null || w.gone || wallDist(w, x, z) > R * 0.7 + w.r) continue;
+      this.breakWall(w, this.wallPoint(w, x, z).t, B.hole || 1.5, 'orcs');
+    }
+    // One keg sets off the next.
+    for (const f of this.forts) if (f.kind === 'keg' && !f.gone && Math.hypot(f.x - x, f.z - z) < R + 0.5 && !shut(f)) f.fuse = Math.min(f.fuse ?? 9, 0.25);
+    this.emit('kaboom', { x, z, radius: R });
+  }
+
+  // What a demolition orc is going to blow up: the nearest thing the team has built, if one is in reach.
+  sapperMark(o) {
+    let best = null, bd = SAPPER.seek;
+    const see = (x, z, r) => {
+      const d = Math.hypot(x - o.x, z - o.z);
+      if (d < bd) { bd = d; best = { x, z, r }; }
+    };
+    for (const t of this.towers) see(t.x, t.z, TOWER.radius);
+    for (const c of this.cannons) see(c.x, c.z, CANNON.radius);
+    for (const w of this.walls) {
+      if (w.kind !== 'barricade') continue;
+      const c = this.wallPoint(w, o.x, o.z);
+      see(c.x, c.z, w.r);
+    }
+    return best;
+  }
+
+  // The fuse has burned down. The orc goes up with its barrel.
+  sapperBang(o) {
+    o.banged = true;
+    o.hp = 0;
+    this.emit('orcDied', { orcType: o.type, x: o.x, z: o.z, by: -1, scale: o.def.scale, flies: false });
+    this.blast(o.x, o.z, SAPPER, o);
+  }
+
+  // A powder keg stands at (x, z). With a `fuse`, it is lit, and goes off when the fuse runs
+  // out. `bang` says how big the bang will be. It is kept with the parts of the fort, so that
+  // fluff can hit it and animals can aim at it.
+  dropKeg(x, z, fuse = null, bang = SAPPER, by = -1) {
+    const f = makeFort(this, 'keg', x, z, 1);
+    f.hp = f.maxHp = 1;
+    f.minor = true;
+    f.inert = true;
+    f.fuse = fuse;
+    f.bang = bang;
+    f.by = by;
+    this.forts.push(f);
+    return f;
+  }
+
+  kegBang(f, by = -1) {
+    if (f.gone) return;
+    f.gone = true;
+    f.hp = 0;
+    this.forts = this.forts.filter((o) => o !== f);
+    this.blast(f.x, f.z, f.bang, null, by);
+  }
+
+  // ---------------------------------------------------- the orcs' machines
+
+  // A trebuchet, in the fort's yard. Every so often it flings an orc over the fence at the
+  // nearest animal it can reach. An animal that stays back with the unicorn is out of reach, and
+  // then the trebuchet waits, loaded, for somebody to come closer.
+  workTreb(f, dt) {
+    f.aimAnim = Math.max(0, f.aimAnim - dt * 1.1);
+    if (f.hp <= 0 || this.phase !== 'wave') return;
+    f.cd -= dt;
+    let prey = null, pd = FORT.treb.range;
+    for (const p of this.players) {
+      if (p.dizzy > 0) continue;
+      const d = Math.hypot(p.x - f.x, p.z - f.z);
+      if (d < pd) { pd = d; prey = p; }
+    }
+    if (!prey) return;
+    f.yaw = turnToward(f.yaw, yawTo(prey.x - f.x, prey.z - f.z), 1.2 * dt);
+    // A crowd of orcs about already holds it back, the way it holds back the war parties.
+    if (f.cd > 0 || this.orcs.length + this.spawnQueue.length + this.flung.length >= 30 * this.countScale) return;
+    f.cd = this.diff.raid.fling * (this.players.length === 1 ? FORT.alone : 1);
+    this.fling(f, prey);
+  }
+
+  // One orc, on its way. It comes down where the animal is standing now, give or take. An
+  // animal right under the fence is too close: the orc goes over its head.
+  fling(f, prey) {
+    const T = FORT.treb;
+    const dx = prey.x - f.x, dz = prey.z - f.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const far = Math.max(T.near, Math.min(T.range, d));
+    const spot = { x: f.x + (dx / d) * far + this.luck.range(-T.scatter, T.scatter), z: f.z + (dz / d) * far + this.luck.range(-T.scatter, T.scatter) };
+    // Not back into the yard while the gate stands, and not off into the trees.
+    if (this.overYard(spot.x, spot.z)) pushOut(spot, FORT.keep.x, FORT.keep.z, FORT.fence.ring + 3);
+    const out = Math.hypot(spot.x, spot.z), max = this.arena.radius - 2;
+    if (out > max) { spot.x *= max / out; spot.z *= max / out; }
+    const type = T.types[f.flung++ % T.types.length];
+    this.flung.push({ id: this.nextId++, type, sx: f.x, sz: f.z, sy: 4.5, tx: spot.x, tz: spot.z, x: f.x, y: 4.5, z: f.z, t: 0, dur: T.flight });
+    f.aimAnim = 1;
+    this.emit('fling', { x: f.x, z: f.z, tx: spot.x, tz: spot.z, time: T.flight, radius: T.crush });
+  }
+
+  // Orcs in the air. Each one lands, flattens any animal underneath, sits and looks at the
+  // stars for a moment, and then goes for whoever is nearest.
+  updateFlung(dt) {
+    const T = FORT.treb;
+    for (const f of this.flung) {
+      f.t += dt;
+      const k = Math.min(1, f.t / f.dur);
+      f.x = f.sx + (f.tx - f.sx) * k;
+      f.z = f.sz + (f.tz - f.sz) * k;
+      f.y = f.sy * (1 - k) + 46 * k * (1 - k);
+      if (k < 1) continue;
+      f.done = true;
+      const o = this.spawnOrc({ type: f.type, x: f.tx, z: f.tz, tough: T.tough });
+      o.stun = T.stun;
+      o.flung = true;
+      let count = 0;
+      for (const p of this.players) {
+        if (p.dizzy > 0 || p.riding != null || p.y > 1.6 || Math.hypot(p.x - f.tx, p.z - f.tz) > T.crush) continue;
+        const was = p.hp;
+        this.hurtPlayer(p, T.damage * this.diff.damage, { x: f.tx, z: f.tz });
+        if (p.hp < was) {
+          const d = Math.hypot(p.x - f.tx, p.z - f.tz) || 1;
+          p.kx += ((p.x - f.tx) / d) * T.knock; p.kz += ((p.z - f.tz) / d) * T.knock;
+          count++;
+        }
+      }
+      this.emit('flungLand', { x: f.tx, z: f.tz, radius: T.crush, count, orc: o.id });
+    }
+    if (this.flung.some((f) => f.done)) this.flung = this.flung.filter((f) => !f.done);
+  }
+
+  // A bombard tower. It lobs a slow shell at an animal who is in reach. With none, it shells
+  // the unicorn, and with that out of reach too, a dragon or a cannon.
+  workBombard(f, dt) {
+    const B = ENGINEER.bombard;
+    f.aimAnim = Math.max(0, f.aimAnim - dt * 2);
+    if (f.hp <= 0 || f.rising || this.phase !== 'wave') return;
+    f.cd -= dt;
+    let mark = null, md = B.range;
+    for (const p of this.players) {
+      if (p.dizzy > 0 || p.riding != null) continue;
+      const d = Math.hypot(p.x - f.x, p.z - f.z);
+      if (d < md) { md = d; mark = p; }
+    }
+    if (!mark && Math.hypot(this.home.x - f.x, this.home.z - f.z) < B.range) mark = this.unicorn;
+    if (!mark) {
+      for (const t of [...this.towers, ...this.cannons]) {
+        const d = Math.hypot(t.x - f.x, t.z - f.z);
+        if (d < md && !(t.dazed > 0)) { md = d; mark = t; }
+      }
+    }
+    if (!mark) return;
+    f.yaw = turnToward(f.yaw, yawTo(mark.x - f.x, mark.z - f.z), 3 * dt);
+    if (f.cd > 0) return;
+    f.cd = B.every;
+    f.aimAnim = 1;
+    this.shells.push({ id: this.nextId++, sx: f.x, sz: f.z, sy: 3.4, tx: mark.x, tz: mark.z, x: f.x, y: 3.4, z: f.z, t: 0, dur: B.flight });
+    this.emit('shellShot', { x: f.x, z: f.z, tx: mark.x, tz: mark.z, radius: B.splash, time: B.flight });
+  }
+
+  // Shells from the bombard towers. A shell does not care who is under it: orcs get some too.
+  updateShells(dt) {
+    const B = ENGINEER.bombard;
+    for (const s of this.shells) {
+      s.t += dt;
+      const k = Math.min(1, s.t / s.dur);
+      s.x = s.sx + (s.tx - s.sx) * k;
+      s.z = s.sz + (s.tz - s.sz) * k;
+      s.y = s.sy * (1 - k) + 30 * k * (1 - k);
+      if (k < 1) continue;
+      s.done = true;
+      const near = (e, r = 0) => Math.hypot(e.x - s.tx, e.z - s.tz) < B.splash + r;
+      for (const p of this.players) {
+        if (p.dizzy > 0 || p.riding != null || !near(p, PLAYER.radius)) continue;
+        this.hurtPlayer(p, B.damage * this.diff.damage, { x: s.tx, z: s.tz });
+      }
+      if (near(this.unicorn, UNICORN.radius)) this.hurtUnicorn(B.unicorn * this.diff.damage, { x: s.tx, z: s.tz });
+      for (const t of this.towers) if (near(t, TOWER.radius)) t.dazed = Math.max(t.dazed || 0, B.daze);
+      for (const c of this.cannons) if (near(c, CANNON.radius)) { c.hp -= B.cannon; c.flash = 0.15; }
+      for (const o of this.orcs) if (o.hp > 0 && !o.def.flies && near(o, o.def.radius)) this.damageOrc(o, B.damage * 0.5, -1);
+      this.emit('shellLand', { x: s.tx, z: s.tz, radius: B.splash });
+    }
+    if (this.shells.some((s) => s.done)) this.shells = this.shells.filter((s) => !s.done);
+  }
+
+  // A drum tower. Every orc that can hear it marches in step, and shrugs off a share of all harm.
+  workDrum(f, dt) {
+    const D = ENGINEER.drum;
+    f.aimAnim = Math.max(0, f.aimAnim - dt * 3);
+    if (f.hp <= 0 || f.rising) return;
+    let any = false;
+    for (const o of this.orcs) {
+      if (o.hp <= 0 || o.def.flies || Math.hypot(o.x - f.x, o.z - f.z) > D.radius) continue;
+      o.drum = 0.4;
+      any = true;
+    }
+    f.cd -= dt;
+    if (f.cd > 0) return;
+    f.cd = D.beat;
+    if (!any) return; // nobody to drum for
+    f.aimAnim = 1;
+    this.emit('drumBeat', { x: f.x, z: f.z, radius: D.radius });
+  }
+
+  // ---------------------------------------------------- the mage's bolt
+
+  // A mage throws a bolt of magic at an animal it can see, or at the unicorn when no animal is close.
+  mageBolt(o, dt) {
+    const B = MAGE.bolt;
+    o.boltCd -= dt;
+    if (o.boltCd > 0 || o.casting > 0 || o.stun > 0) return;
+    let prey = null, pd = B.range;
+    for (const p of this.players) {
+      if (p.dizzy > 0 || (p.riding != null && !this.delve)) continue;
+      const d = Math.hypot(p.x - o.x, p.z - o.z);
+      if (d < pd && !this.fenceBetween(o.x, o.z, p.x, p.z)) { pd = d; prey = p; }
+    }
+    const u = this.unicorn;
+    const mark = prey || (Math.hypot(u.x - o.x, u.z - o.z) < B.range && !this.fenceBetween(o.x, o.z, u.x, u.z) ? u : null);
+    if (!mark) { o.boltCd = 0.4; return; }
+    o.boltCd = B.every;
+    o.attackAnim = 1;
+    const dx = mark.x - o.x, dz = mark.z - o.z;
+    const d = Math.hypot(dx, dz) || 1;
+    this.bolts.push({
+      id: this.nextId++, owner: o.id, mark: prey ? prey.index : -1, x: o.x + (dx / d) * 0.7, z: o.z + (dz / d) * 0.7, y: B.height,
+      vx: (dx / d) * B.speed, vz: (dz / d) * B.speed, life: B.life, fx: o.x, fz: o.z,
+    });
+    this.emit('bolt', { x: o.x, z: o.z });
+  }
+
+  updateBolts(dt) {
+    const B = MAGE.bolt;
+    const u = this.unicorn;
+    for (const b of this.bolts) {
+      b.life -= dt;
+      // It bends its way after the animal it was thrown at, but it cannot turn sharply.
+      const prey = this.players[b.mark];
+      if (prey && prey.dizzy <= 0) {
+        const yaw = turnToward(yawTo(b.vx, b.vz), yawTo(prey.x - b.x, prey.z - b.z), B.turn * dt);
+        b.vx = -Math.sin(yaw) * B.speed; b.vz = -Math.cos(yaw) * B.speed;
+      }
+      const x0 = b.x, z0 = b.z;
+      b.x += b.vx * dt; b.z += b.vz * dt;
+      const near = (cx, cz) => pointSeg(cx, cz, x0, z0, b.x, b.z);
+      const from = { x: b.fx, z: b.fz };
+      const fizz = () => { b.done = true; this.emit('boltFizz', { x: b.x, y: b.y, z: b.z }); };
+      if (b.life <= 0) { fizz(); continue; }
+      for (const p of this.players) {
+        if (p.dizzy > 0 || (p.riding != null && !this.delve) || p.y > b.y + 0.9) continue;
+        if (near(p.x, p.z) > PLAYER.radius + B.radius) continue;
+        b.done = true;
+        const was = p.hp;
+        this.hurtPlayer(p, B.damage * this.diff.damage, from);
+        if (p.hp < was && p.dizzy <= 0) p.heavy = B.slowTime; // heavy paws, for a moment
+        this.emit('boltHit', { player: p.index, x: b.x, y: b.y, z: b.z });
+        break;
+      }
+      if (b.done) continue;
+      if (near(u.x, u.z) < UNICORN.radius + B.radius) {
+        b.done = true;
+        this.hurtUnicorn(B.unicorn * this.diff.damage, from);
+        this.emit('boltHit', { player: -1, x: b.x, y: b.y, z: b.z });
+        continue;
+      }
+      // Anything solid and tall enough stops it: a stone, a roost, a cannon, a tall wall.
+      if (this.obstacles.some((ob) => b.y < ob.h && near(ob.x, ob.z) < ob.r * 0.9)
+        || this.towers.some((t) => near(t.x, t.z) < TOWER.radius)
+        || this.cannons.some((c) => near(c.x, c.z) < CANNON.radius)
+        || this.walls.some((w) => w.h > b.y + 0.3 && wallDist(w, b.x, b.z) < w.r)) fizz();
+    }
+    if (this.bolts.some((b) => b.done)) this.bolts = this.bolts.filter((b) => !b.done);
   }
 
   // ---------------------------------------------------------------- beans

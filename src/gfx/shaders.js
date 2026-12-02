@@ -529,8 +529,10 @@ void main() {
   float a;
   if (vMode < 0.5) {
     a = smoothstep(1.0, 0.35, r);            // soft blob shadow
-  } else {
+  } else if (vMode < 1.5) {
     a = smoothstep(0.045, 0.0, abs(r - 0.95)) + 0.10 * step(r, 0.95);  // ring with a faint fill
+  } else {
+    a = smoothstep(1.0, 0.9, r);             // a solid patch: tar, or ice
   }
   float fog = exp(-distance(uCam, vWorld) * uFogDensity);
   outColor = vec4(vColor.rgb, vColor.a * a * fog);

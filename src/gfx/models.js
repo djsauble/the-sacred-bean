@@ -155,6 +155,10 @@ const ORC_LOOKS = {
   captain: { skin: 0x4f9a52, dark: 0x35733c, cloth: 0xb3262e, pants: 0x2f2a3c, hat: 'plume', club: 0x5e4630, flag: true },
   // An engineer: blue overalls, a yellow hard hat, a hammer, and a pencil behind one ear.
   engineer: { skin: 0xa5c84a, dark: 0x7fa23a, cloth: 0x3f6ab0, pants: 0x34558c, hat: 'hardhat', club: 0x8a6034, weapon: 'hammer' },
+  // A demolition orc: a red waistcoat, goggles, a lit match, and a barrel of powder on its back.
+  sapper: { skin: 0x9ac84a, dark: 0x74a23a, cloth: 0x9a2f26, pants: 0x3a3442, hat: 'goggles', club: 0x8a6034, weapon: 'match', barrel: true },
+  // A giant: grey and slow, in animal hides, with a carriage strapped to its back for the archers.
+  giant: { skin: 0x7f9d8c, dark: 0x5b786a, cloth: 0x6a4a2a, pants: 0x3a302f, hat: 'none', club: 0x4a3a30, howdah: true },
   // The orc on a warg's back. It is built like a grunt, with a spiked cap, and sits down.
   rider: { skin: 0x86b83e, dark: 0x5f8f2c, cloth: 0x5c3f2a, pants: 0x3a302f, hat: 'cap', club: 0x8a6034, rides: true },
 };
@@ -200,6 +204,31 @@ export function buildOrc(gl, type) {
     b.ball(0x6a4a2a, [0, 0.74, 0], [0.47, 0.09, 0.37]);
     b.box(0x8d8a96, [-0.3, 0.68, -0.33], [0.06, 0.26, 0.04], [0, 0, 0.3]);
     b.box(0x5e4630, [0.28, 0.66, -0.33], [0.14, 0.16, 0.06]);
+  }
+  if (L.barrel) {
+    // The barrel, strapped on behind, with the fuse sticking up over one shoulder. The end of it glows.
+    b.tube(0x7a3a2a, [0, 0.62, 0.52], 0.42, 0.3, 0.36, [0, 0, 0], 9);
+    b.tube(0x7a3a2a, [0, 1.04, 0.52], 0.42, 0.36, 0.3, [0, 0, 0], 9);
+    for (const y of [0.7, 1.04, 1.38]) b.tube(IRON, [0, y - 0.03, 0.52], 0.07, 0.375, 0.375, [0, 0, 0], 9);
+    b.box(0x35251a, [0, 1.15, 0.3], [0.9, 0.08, 0.1]);
+    b.tube(0xd9c9a0, [0.12, 1.44, 0.5], 0.5, 0.025, 0.02, [0.2, 0, -0.35], 4);
+    b.glow = 1;
+    b.ball(0xffb03a, [0.29, 1.92, 0.4], 0.09, [0, 0, 0], 6, 4);
+    b.glow = 0;
+  }
+  if (L.howdah) {
+    // The carriage: a platform on its shoulders, with rails, a red awning post, and straps to hold it on.
+    b.box(PLANK, [0, 2.02, 0.42], [1.5, 0.1, 1.05]);
+    both((s) => {
+      b.box(LOG2, [s * 0.72, 2.24, 0.42], [0.07, 0.4, 1.05]);
+      b.box(LOG, [s * 0.72, 2.42, 0.42], [0.1, 0.07, 1.1]);
+      b.tube(LOG2, [s * 0.66, 1.2, 0.42], 0.85, 0.06, 0.06, [0, 0, s * 0.12], 5);
+      b.box(0x35251a, [s * 0.36, 1.3, 0], [0.09, 0.9, 0.72], [0, 0, s * 0.2]);
+    });
+    b.box(LOG, [0, 2.42, 0.94], [1.5, 0.07, 0.1]);
+    b.box(LOG2, [0, 2.24, 0.94], [1.5, 0.4, 0.06]);
+    b.box(BANNER, [0, 2.2, 0.99], [0.5, 0.36, 0.04]);
+    addSkull(b, 0, 2.2, 1.04, 0.22);
   }
   if (L.skull) { // a string of little bones across the chest
     for (let i = 0; i < 4; i++) b.ball(0xe9e2cf, [-0.24 + i * 0.16, 1.02 - Math.abs(i - 1.5) * 0.05, -0.34], [0.05, 0.08, 0.04], [0, 0, 0], 6, 4);
@@ -254,6 +283,16 @@ export function buildOrc(gl, type) {
     b.box(0xe8a92a, [0, 1.93, 0], [0.07, 0.1, 0.6]);
     b.tube(0xffe14d, [0.37, 1.6, 0.12], 0.34, 0.022, 0.022, [-1.35, 0, 0], 5); // the pencil
     b.tube(0x35251a, [0.37, 1.675, -0.21], 0.06, 0.022, 0, [-1.35, 0, 0], 5);
+  } else if (L.hat === 'goggles') {
+    // A leather cap, and goggles pushed up on the forehead.
+    b.ball(0x5c3f2a, [0, 1.76, 0.02], [0.38, 0.19, 0.36]);
+    b.box(0x35251a, [0, 1.8, -0.2], [0.7, 0.07, 0.3]);
+    both((s) => {
+      b.tube(0x8d8a96, [s * 0.13, 1.8, -0.3], 0.08, 0.1, 0.1, [-Math.PI / 2, 0, 0], 8);
+      b.glow = 0.7;
+      b.ball(0x8fe6ff, [s * 0.13, 1.8, -0.38], [0.075, 0.075, 0.02], [0, 0, 0], 8, 4);
+      b.glow = 0;
+    });
   } else if (L.hat === 'cap') {
     b.ball(0x5c3f2a, [0, 1.78, 0], [0.37, 0.16, 0.35]);
     b.tube(0xe9e2cf, [0, 1.88, 0], 0.2, 0.06, 0, [0, 0, 0], 5);
@@ -295,6 +334,12 @@ export function buildOrc(gl, type) {
     b.glow = 1;
     b.ball(L.trim, [0.52, 2.27, -0.12], 0.16);
     b.glow = 0;
+  } else if (L.weapon === 'match') {
+    // A match as long as its arm, already lit.
+    b.tube(L.club, [0.52, 0.5, 0.06], 0.7, 0.035, 0.03, [-1.2, 0, 0], 5);
+    b.glow = 1;
+    b.ball(0xffb03a, [0.52, 0.5 + 0.26, 0.06 - 0.66], 0.1, [0, 0, 0], 6, 4);
+    b.glow = 0;
   } else if (L.weapon === 'hammer') {
     b.tube(L.club, [0.52, 0.5, 0.06], 0.9, 0.05, 0.05, [-1.2, 0, 0], 6);
     b.box(0x8d8a96, [0.52, 0.5 + 0.31, 0.06 - 0.8], [0.2, 0.2, 0.48], [-1.2 + Math.PI / 2, 0, 0]);
@@ -302,7 +347,7 @@ export function buildOrc(gl, type) {
     b.tube(L.club, [0.52, 0.5, 0.06], 1.0, 0.06, 0.17, [-1.2, 0, 0], 8);
     b.ball(L.club, [0.52, 0.5 + 0.36, 0.06 - 0.93], 0.19);
   }
-  if (type === 'brute' || type === 'chief') {
+  if (type === 'brute' || type === 'chief' || type === 'giant') {
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU;
       b.tube(0xe9e2cf, [0.52 + Math.cos(a) * 0.15, 0.86 + Math.sin(a) * 0.15, -0.87], 0.16, 0.05, 0, [-1.2 + Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2], 5);
@@ -1684,4 +1729,291 @@ export function buildFence(gl) {
   }
   both((s) => b.box(0x3a302f, [0, 2.3, s * 0.2], [1.02, 0.16, 0.08]));
   return b.build(gl);
+}
+
+// ------------------------------------------------- the orcs' machines and towers
+// Like the parts of the fort, these are drawn like characters, and their fronts face -z.
+
+// A trebuchet. Bones: the frame, and the arm, which swings over the top to throw and is then
+// wound slowly back down. `throw` is 1 just after it has thrown, and falls to 0 as it is wound back.
+export function buildTrebuchet(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  both((s) => {
+    b.box(LOG2, [s * 1.05, 0.14, 0.2], [0.3, 0.28, 4.6]);
+    b.tube(LOG, [s * 1.05, 0.2, 1.5], 3.5, 0.15, 0.12, [0.42, 0, 0], 7);
+    b.tube(LOG, [s * 1.05, 0.2, -1.2], 3.4, 0.15, 0.12, [-0.38, 0, 0], 7);
+    for (const z of [-1.7, 2.0]) {
+      b.tube(LOG2, [s * 1.28, 0.45, z], 0.16, 0.45, 0.45, [0, 0, -s * Math.PI / 2], 10);
+      b.ball(IRON, [s * 1.42, 0.45, z], 0.12, [0, 0, 0], 6, 4);
+    }
+  });
+  b.box(LOG2, [0, 0.2, -2.0], [2.4, 0.26, 0.3]);
+  b.box(LOG2, [0, 0.2, 2.3], [2.4, 0.26, 0.3]);
+  b.tube(IRON, [-1.25, 3.3, 0.05], 2.5, 0.1, 0.1, [0, 0, -Math.PI / 2], 6);
+  b.box(BANNER, [1.12, 2.3, 0.1], [0.05, 0.9, 0.6]);
+  addSkull(b, 0, 0.75, -2.2, 0.42);
+  b.bone = 1; // the arm, built pointing up and forward, as it is at the end of a throw
+  b.tube(PLANK, [0, 3.3, 0.05], 4.6, 0.16, 0.09, [-0.9, 0, 0], 7);
+  b.tube(PLANK, [0, 3.3, 0.05], 1.5, 0.16, 0.18, [-0.9 + Math.PI, 0, 0], 7);
+  b.box(FORT_STONE, [0, 2.2, 1.1], [1.1, 1.0, 1.0], [-0.9, 0, 0]);
+  b.box(IRON, [0, 2.2, 1.1], [1.16, 0.2, 1.06], [-0.9, 0, 0]);
+  b.ball(0x6a4a2a, [0, 6.25, -3.7], [0.5, 0.24, 0.5], [0, 0, 0], 8, 5); // the sling, where the orc sits
+  return {
+    mesh: b.build(gl),
+    bones: 2,
+    pose(out, off, base, s) {
+      copy(out, off, base);
+      const f = Math.max(0, Math.min(1, s.throw || 0));
+      // It whips over fast, and comes back slowly.
+      bone(out, off + 16, base, 0, 3.3, 0.05, 2.75 * (1 - f * f), 0, 0);
+    },
+  };
+}
+
+// A bombard tower: squat and thick, with a fat iron mortar on top that points at the sky.
+export function buildBombard(gl) {
+  const b = new MeshBuilder();
+  b.tube(FORT_STONE, [0, 0, 0], 1.3, 1.5, 1.3, [0, 0, 0], 12);
+  b.tube(LOG, [0, 1.3, 0], 1.7, 1.25, 1.2, [0, 0, 0], 12);
+  b.tube(LOG2, [0, 2.0, 0], 0.22, 1.27, 1.27, [0, 0, 0], 12);
+  b.tube(LOG2, [0, 3.0, 0], 0.35, 1.2, 1.5, [0, 0, 0], 12);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    b.box(i % 2 ? LOG : PLANK, [Math.sin(a) * 1.38, 3.55, Math.cos(a) * 1.38], [0.42, 0.5, 0.2], [0, a, 0]);
+  }
+  // The mortar, and a pile of shells beside it.
+  b.tube(IRON, [0, 3.3, 0.25], 1.5, 0.52, 0.62, [-0.55, 0, 0], 10);
+  b.tube(STEEL, [0, 3.3, 0.25], 0.2, 0.6, 0.6, [-0.55, 0, 0], 10);
+  b.tube(STEEL, [0, 3.3 + Math.cos(0.55) * 1.3, 0.25 - Math.sin(0.55) * 1.3], 0.2, 0.66, 0.66, [-0.55, 0, 0], 10);
+  b.glow = 0.9;
+  b.ball(0xff7a2a, [0, 3.3 + Math.cos(0.55) * 1.42, 0.25 - Math.sin(0.55) * 1.42], [0.42, 0.1, 0.42], [-0.55, 0, 0], 8, 4);
+  b.glow = 0;
+  for (const [x, z] of [[0.75, 0.5], [0.95, 0.15], [0.8, 0.85]]) b.ball(0x2a2430, [x, 3.5, z], 0.2, [0, 0, 0], 7, 5);
+  b.box(BANNER, [0, 2.3, -1.26], [0.7, 0.9, 0.05]);
+  addSkull(b, 0, 2.95, -1.36, 0.42);
+  b.box(0x2a1a14, [0, 0.75, -1.44], [0.7, 1.4, 0.12]);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// A drum tower: a platform on four legs, like a watchtower with no roof, and a drum on it as
+// big as a cartwheel. The orc who beats it is drawn separately.
+export function buildDrumTower(gl) {
+  const b = new MeshBuilder();
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    b.tube(LOG, [x * 0.95, 0, z * 0.95], 3.4, 0.17, 0.13, [z * 0.05, 0, -x * 0.05], 7);
+    b.tube(LOG2, [x * 0.84, 3.3, z * 0.84], 0.75, 0.08, 0.07, [0, 0, 0], 5);
+  }
+  for (const [x, z, turn] of [[0, -0.86, 0], [0, 0.86, 0], [-0.86, 0, Math.PI / 2], [0.86, 0, Math.PI / 2]]) {
+    b.box(LOG2, [x, 1.6, z], [2.3, 0.14, 0.1], [0, turn, 0.75]);
+    b.box(PLANK, [x, 3.9, z], [1.8, 0.14, 0.08], [0, turn, 0]);
+  }
+  b.box(PLANK, [0, 3.25, 0], [2.3, 0.2, 2.3]);
+  // The drum stands at the front, tipped back a little, where the whole clearing can see it.
+  b.tube(0xb3262e, [0, 3.4, -0.5], 0.75, 0.78, 0.78, [0.25, 0, 0], 14);
+  b.tube(0xffd24a, [0, 3.4, -0.5], 0.09, 0.81, 0.81, [0.25, 0, 0], 14);
+  b.tube(0xffd24a, [0, 3.4 + Math.cos(0.25) * 0.68, -0.5 + Math.sin(0.25) * 0.68], 0.09, 0.81, 0.81, [0.25, 0, 0], 14);
+  b.ball(0xf1e6c8, [0, 3.4 + Math.cos(0.25) * 0.76, -0.5 + Math.sin(0.25) * 0.76], [0.74, 0.04, 0.74], [0.25, 0, 0], 12, 4);
+  both((s) => b.box(BANNER, [s * 1.0, 2.55, -0.96], [0.4, 1.3, 0.05]));
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// A crossbow on a stand, for the passages of the keep. The whole thing turns to aim.
+export function buildSentry(gl) {
+  const b = new MeshBuilder();
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * TAU + 0.5;
+    b.tube(LOG2, [Math.sin(a) * 0.55, 0, Math.cos(a) * 0.55], 1.25, 0.07, 0.05, [-Math.cos(a) * 0.45, 0, Math.sin(a) * 0.45], 5);
+  }
+  b.ball(IRON, [0, 1.1, 0], 0.17, [0, 0, 0], 6, 4);
+  b.box(PLANK, [0, 1.24, -0.05], [0.22, 0.18, 1.4]);
+  both((s) => b.tube(LOG, [0, 1.27, -0.6], 0.9, 0.08, 0.04, [0, -s * 0.35, -s * Math.PI / 2], 5)); // the bow
+  b.tube(TUSK, [0, 1.37, 0.35], 1.1, 0.03, 0.03, [-Math.PI / 2, 0, 0], 4); // the bolt, ready
+  b.tube(0xdfe3ea, [0, 1.37, -0.75], 0.24, 0.07, 0, [-Math.PI / 2, 0, 0], 5);
+  // A banner hangs under it, and a red lamp sits on top, so that it can be seen in the dark.
+  b.box(BANNER, [0, 0.86, -0.3], [0.34, 0.5, 0.04]);
+  b.glow = 0.95;
+  b.ball(0xff5a3a, [0, 1.5, -0.1], 0.1, [0, 0, 0], 6, 4);
+  b.glow = 0;
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// A powder keg: red, banded with iron, with a skull painted on and a fuse out of the top.
+export function buildKeg(gl) {
+  const b = new MeshBuilder();
+  b.tube(0x9a2f26, [0, 0, 0], 0.5, 0.42, 0.52, [0, 0, 0], 10);
+  b.tube(0x9a2f26, [0, 0.5, 0], 0.5, 0.52, 0.42, [0, 0, 0], 10);
+  for (const y of [0.08, 0.46, 0.86]) b.tube(IRON, [0, y, 0], 0.08, 0.53, 0.53, [0, 0, 0], 10);
+  addSkull(b, 0, 0.56, -0.5, 0.2);
+  b.tube(0xd9c9a0, [0, 1.0, 0], 0.3, 0.025, 0.02, [0.3, 0, 0.3], 4);
+  b.glow = 1;
+  b.ball(0xffb03a, [0.08, 1.28, 0.08], 0.07, [0, 0, 0], 6, 4);
+  b.glow = 0;
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// ------------------------------------------------------ what the team can build
+
+// A fluff cannon: a wooden tub on wheels, and a great brass horn that points where its gunner
+// aims. Bones: the tub, and the horn. `tilt` raises the horn for a long throw, and `fire` kicks it back.
+export function buildCannon(gl) {
+  const b = new MeshBuilder();
+  const BRASS = 0xf0b23c, PINK = 0xff8fc8;
+  b.bone = 0;
+  b.tube(PLANK, [0, 0.25, 0], 0.9, 0.78, 0.86, [0, 0, 0], 12);
+  b.tube(LOG2, [0, 0.3, 0], 0.14, 0.82, 0.82, [0, 0, 0], 12);
+  b.tube(LOG2, [0, 0.95, 0], 0.14, 0.88, 0.88, [0, 0, 0], 12);
+  both((s) => {
+    b.tube(LOG, [s * 0.86, 0.42, 0], 0.16, 0.42, 0.42, [0, 0, -s * Math.PI / 2], 10);
+    b.ball(BRASS, [s * 1.0, 0.42, 0], 0.11, [0, 0, 0], 6, 4);
+  });
+  b.fluff(WHITE, [0, 1.12, 0.1], [0.5, 0.12, 0.5], 9, 0.17, 3); // it is full of fluff
+  b.bone = 1;
+  b.tube(BRASS, [0, 1.25, 0.2], 1.0, 0.24, 0.3, [-1.1, 0, 0], 10);
+  b.tube(BRASS, [0, 1.25 + Math.cos(1.1) * 1.0, 0.2 - Math.sin(1.1) * 1.0], 0.55, 0.3, 0.62, [-1.1, 0, 0], 12);
+  b.tube(PINK, [0, 1.25 + Math.cos(1.1) * 1.5, 0.2 - Math.sin(1.1) * 1.5], 0.09, 0.64, 0.66, [-1.1, 0, 0], 12);
+  b.tube(PINK, [0, 1.25 + Math.cos(1.1) * 0.5, 0.2 - Math.sin(1.1) * 0.5], 0.09, 0.3, 0.3, [-1.1, 0, 0], 10);
+  b.ball(BRASS, [0, 1.25, 0.2], 0.3, [0, 0, 0], 8, 6);
+  return {
+    mesh: b.build(gl),
+    bones: 2,
+    pose(out, off, base, s) {
+      copy(out, off, base);
+      const kick = Math.sin((s.fire || 0) * Math.PI);
+      bone(out, off + 16, base, 0, 1.25, 0.2, (s.tilt || 0) - kick * 0.25, 0, 0, 0, -kick * 0.08, kick * 0.22);
+    },
+  };
+}
+
+// A whoopee cushion: pink, round, and not as flat as it ought to be.
+export function buildCushion(gl) {
+  const b = new MeshBuilder();
+  b.ball(0xff6fa8, [0, 0.14, 0], [0.62, 0.15, 0.62], [0, 0, 0], 12, 6);
+  b.ball(0xff9cc4, [-0.12, 0.2, -0.1], [0.3, 0.08, 0.26], [0, 0.4, 0], 8, 4);
+  b.tube(0xe0558c, [0, 0.12, 0.55], 0.3, 0.1, 0.06, [1.35, 0, 0], 6);
+  b.ball(0xe0558c, [0, 0.19, 0.86], [0.1, 0.07, 0.05], [0, 0, 0], 6, 4);
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// Powerups. Each floats and turns, and glows in a color of its own: see POWERUP_COLORS.
+export const POWERUP_COLORS = { zoom: 0xffe14d, storm: 0x8fe6ff, mega: 0xff9a3d, bubble: 0x9db8ff, cake: 0xff8fc8 };
+export function buildPowerup(gl, kind) {
+  const b = new MeshBuilder();
+  const C = POWERUP_COLORS[kind];
+  b.glow = 0.75;
+  if (kind === 'zoom') {
+    // A lightning bolt.
+    b.box(C, [0.09, 0.3, 0], [0.2, 0.42, 0.1], [0, 0, -0.5]);
+    b.box(C, [0, 0, 0], [0.42, 0.13, 0.1], [0, 0, 0.15]);
+    b.box(C, [-0.09, -0.3, 0], [0.2, 0.42, 0.1], [0, 0, -0.5]);
+    b.tube(C, [-0.21, -0.48, 0], 0.2, 0.09, 0, [0, 0, Math.PI - 0.5], 4);
+  } else if (kind === 'storm') {
+    // Three fluffs, in a huddle.
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU;
+      b.ball(WHITE, [Math.sin(a) * 0.24, Math.cos(a) * 0.24, 0], 0.17, [0, 0, 0], 8, 6);
+      b.fluff(i ? WHITE : C, [Math.sin(a) * 0.24, Math.cos(a) * 0.24, 0], [0.16, 0.16, 0.16], 6, 0.085, i);
+    }
+    b.ball(C, [0, 0, 0], 0.1, [0, 0, 0], 6, 4);
+  } else if (kind === 'mega') {
+    // One very big fluff, with a star's points.
+    b.ball(WHITE, [0, 0, 0], 0.3, [0, 0, 0], 10, 7);
+    b.fluff(WHITE, [0, 0, 0], [0.29, 0.29, 0.29], 12, 0.13, 5);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU;
+      b.tube(C, [Math.sin(a) * 0.3, Math.cos(a) * 0.3, 0], 0.3, 0.1, 0, [0, 0, -a], 5);
+    }
+  } else if (kind === 'bubble') {
+    b.glow = 0.5;
+    b.ball(C, [0, 0, 0], 0.4, [0, 0, 0], 14, 9);
+    b.glow = 1;
+    b.ball(WHITE, [-0.14, 0.18, -0.26], [0.1, 0.14, 0.05], [0, 0, 0.5], 6, 4);
+  } else {
+    // A slice of carrot cake, with icing, and a carrot on top that is made of icing too.
+    b.glow = 0.35;
+    b.tube(0xc98f5a, [0, -0.3, 0], 0.42, 0.4, 0.4, [0, 0, 0], 12);
+    b.tube(0xfff6dc, [0, -0.1, 0], 0.07, 0.42, 0.42, [0, 0, 0], 12);
+    b.tube(0xfff6dc, [0, 0.12, 0], 0.1, 0.42, 0.38, [0, 0, 0], 12);
+    b.glow = 0.8;
+    b.tube(0xff8a3d, [0.1, 0.22, 0], 0.3, 0.09, 0, [0, 0, 1.2], 6);
+    b.ball(0x4dd964, [0.12, 0.25, 0], [0.07, 0.05, 0.05], [0, 0, 0], 5, 4);
+  }
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// ---------------------------------------------------- what the ground does
+
+// A bouncy toadstool: a fat white stalk, and a red cap with white spots, as wide as an animal is long.
+export function buildToadstool(gl) {
+  const b = new MeshBuilder();
+  b.tube(0xf4ecd8, [0, 0, 0], 0.5, 0.5, 0.36, [0, 0, 0], 10);
+  b.ball(0xe8402f, [0, 0.52, 0], [1.25, 0.34, 1.25], [0, 0, 0], 14, 7);
+  b.ball(0xf4ecd8, [0, 0.46, 0], [1.1, 0.1, 1.1], [0, 0, 0], 12, 4);
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, r = 0.3 + (i % 3) * 0.3;
+    b.ball(WHITE, [Math.sin(a) * r, 0.52 + Math.sqrt(Math.max(0, 1 - (r / 1.25) ** 2)) * 0.33, Math.cos(a) * r], [0.16, 0.04, 0.16], [0, 0, 0], 7, 4);
+  }
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// A steam vent: a ring of dark rocks round a hole that glows, a little, from a long way down.
+export function buildVent(gl) {
+  const rng = makeRng(41);
+  const b = new MeshBuilder();
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU + rng.range(-0.1, 0.1);
+    b.ball(i % 2 ? 0x4a4650 : 0x3a363f, [Math.sin(a) * 0.86, 0.12, Math.cos(a) * 0.86], [rng.range(0.24, 0.36), rng.range(0.18, 0.3), rng.range(0.22, 0.32)], [0, a, 0], 7, 5);
+  }
+  b.ball(0x15121a, [0, 0.03, 0], [0.8, 0.04, 0.8], [0, 0, 0], 10, 4);
+  b.glow = 0.8;
+  b.ball(0xff7a2a, [0, 0.05, 0], [0.42, 0.03, 0.42], [0, 0, 0], 8, 4);
+  b.glow = 0;
+  return { mesh: b.build(gl), bones: 1 };
+}
+
+// ------------------------------------------------- more things inside the keep
+
+// Spikes, across a passage: a plate six long, and two rows of spikes that come up through it.
+// Bones: the plate, and the spikes. `lift` is how far up they are, from 0 to 1.
+export function buildSpikes(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.box(IRON, [0, 0.03, 0], [6.0, 0.06, 1.7]);
+  b.box(STEEL, [0, 0.05, 0.8], [6.0, 0.06, 0.1]);
+  b.box(STEEL, [0, 0.05, -0.8], [6.0, 0.06, 0.1]);
+  for (let i = 0; i < 9; i++) both((s) => b.ball(0x0c0a10, [-2.64 + i * 0.66, 0.065, s * 0.38], [0.13, 0.01, 0.13], [0, 0, 0], 6, 3));
+  b.bone = 1;
+  for (let i = 0; i < 9; i++) both((s) => b.tube(0xdfe3ea, [-2.64 + i * 0.66, 0, s * 0.38], 1.0, 0.1, 0, [0, 0, 0], 5));
+  return {
+    mesh: b.build(gl),
+    bones: 2,
+    pose(out, off, base, s) {
+      copy(out, off, base);
+      bone(out, off + 16, base, 0, 0, 0, 0, 0, 0, 0, -1.02 + (s.lift || 0) * 1.02, 0);
+    },
+  };
+}
+
+// A fountain: a stone basin with a spout in the middle. Bones: the stone, and the water,
+// which is gone once somebody has drunk it.
+export function buildFountain(gl) {
+  const b = new MeshBuilder();
+  b.bone = 0;
+  b.tube(0x8d887e, [0, 0, 0], 0.7, 1.05, 1.15, [0, 0, 0], 14);
+  b.tube(0x6c675f, [0, 0.62, 0], 0.14, 1.2, 1.2, [0, 0, 0], 14);
+  b.tube(0x8d887e, [0, 0, 0], 1.25, 0.2, 0.14, [0, 0, 0], 8);
+  b.ball(0x8d887e, [0, 1.3, 0], [0.34, 0.12, 0.34], [0, 0, 0], 8, 4);
+  b.bone = 1;
+  b.glow = 0.8;
+  b.ball(0x7fe0ff, [0, 0.66, 0], [1.0, 0.06, 1.0], [0, 0, 0], 12, 4);
+  b.ball(0xbff2ff, [0, 1.4, 0], [0.2, 0.16, 0.2], [0, 0, 0], 8, 5);
+  b.glow = 0;
+  return {
+    mesh: b.build(gl),
+    bones: 2,
+    pose(out, off, base, s) {
+      copy(out, off, base);
+      bone(out, off + 16, base, 0, 0.66, 0, 0, 0, 0, 0, s.dry ? -0.6 : 0, 0, s.dry ? 0.02 : 1);
+    },
+  };
 }

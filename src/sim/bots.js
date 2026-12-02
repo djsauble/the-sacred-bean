@@ -1,7 +1,7 @@
 // Simple computer players. They are used by tests, the balance tool, and the
 // demo that plays behind the title screen. They press the same buttons a person would.
 
-import { TAU, ARENA, DRAGONS, ENGINEER, FORT, POWERS, TOWER, PUFF, PLAYER, SUPER } from './config.js';
+import { TAU, DELVE, DRAGONS, ENGINEER, FORT, POWERS, TOWER, PUFF, PLAYER, SUPER } from './config.js';
 import { wrapAngle, yawTo, wallDist, gateSpot } from './game.js';
 import { makeRng } from './rng.js';
 
@@ -51,7 +51,9 @@ export function makeBot({ rush = false, order = BUILD_ORDER, wishes = WISHES, gr
 }
 
 function spotFree(game, s) {
-  if (Math.hypot(s.x, s.z) > ARENA.radius - 2) return false;
+  if (Math.hypot(s.x, s.z) > game.arena.radius - 2) return false;
+  if (game.terrain.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < t.r + TOWER.radius + 1.2)) return false;
+  if (game.cannons.some((c) => Math.hypot(c.x - s.x, c.z - s.z) < TOWER.spacing + 0.3)) return false;
   if (game.obstacles.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r + TOWER.radius + 2.2)) return false;
   if (game.walls.some((w) => wallDist(w, s.x, s.z) < w.r + TOWER.radius + 2.2)) return false;
   if (game.forts.some((f) => Math.hypot(f.x - s.x, f.z - s.z) < f.def.radius + TOWER.radius + 2.2)) return false;
@@ -82,13 +84,15 @@ function nextBuild(game, mem, skip = 0) {
   return null;
 }
 
-// What a bot should knock down next: the nearest watchtower, then the gate, then the towers in
-// the yard, then the keep's door. A tower the engineers have put back up is left alone once the gate is down.
+// What a bot should knock down next: the nearest watchtower, then the gate, then the towers
+// and trebuchets in the yard, then the keep's door. A tower the engineers have put back up is
+// left alone once the gate is down. Bombard towers and drum towers count as towers.
+const TOWERS = ['watch', 'bombard', 'drum', 'treb'];
 function siegeTarget(game, p) {
   const gateDown = game.gate && game.gate.hp <= 0;
   let best = null, bd = Infinity;
   for (const f of game.forts) {
-    if (f.hp <= 0 || f.kind !== 'watch' || !f.open || (f.rebuilt && gateDown)) continue;
+    if (f.hp <= 0 || !TOWERS.includes(f.kind) || !f.open || (f.rebuilt && gateDown)) continue;
     const d = Math.hypot(f.x - p.x, f.z - p.z);
     if (d < bd) { bd = d; best = f; }
   }
@@ -136,6 +140,13 @@ export function botInput(game, index, mem, dt = 1 / 60) {
       const d = Math.hypot(dx, dz);
       if (d < ENGINEER.trap.radius + 1.3 && sp > 1 && dx * p.vx + dz * p.vz > 0.5 * d * sp) inp.jump = true;
     }
+  }
+
+  // Inside the keep, hop over the spikes that lie across a passage.
+  for (const k of game.spikes) {
+    const along = Math.abs(k.bx - k.ax) > 0.1 ? p.z - k.az : p.x - k.ax; // how far this bot is from the line of them
+    const toward = Math.abs(k.bx - k.ax) > 0.1 ? p.vz : p.vx;
+    if (Math.hypot(p.x - k.x, p.z - k.z) < 4.5 && Math.abs(along) < DELVE.spikes.depth + 1.3 && along * toward < -0.5) inp.jump = true;
   }
 
   const face = (yaw) => {
@@ -211,18 +222,35 @@ export function botInput(game, index, mem, dt = 1 / 60) {
       return Math.hypot(x - p.x, z - p.z);
     };
     const tap = () => { mem.hold++; inp.build = mem.hold < 4; if (mem.hold >= 4) mem.hold = 0; };
-    // Fight anything in plain sight.
+    // Fight anything in plain sight: no wall in the way, and nothing solid for the fluff to hit first.
+    const skips = mem.skips || (mem.skips = new Map()); // orcs this bot has given up on for now, and until when
+    const clear = (o) => {
+      if (game.fenceBetween(p.x, p.z, o.x, o.z)) return false;
+      const dx = o.x - p.x, dz = o.z - p.z, len2 = dx * dx + dz * dz || 1e-9;
+      return !game.obstacles.some((ob) => {
+        const t = Math.max(0, Math.min(1, ((ob.x - p.x) * dx + (ob.z - p.z) * dz) / len2));
+        return Math.hypot(p.x + dx * t - ob.x, p.z + dz * t - ob.z) < ob.r;
+      });
+    };
     let foe = null, fd = 15;
     for (const o of game.orcs) {
       const d = Math.hypot(o.x - p.x, o.z - p.z);
-      if (o.id === mem.skip && game.time < mem.skipUntil) continue;
-      if (d < fd && !game.fenceBetween(p.x, p.z, o.x, o.z)) { fd = d; foe = o; }
+      if (game.time < (skips.get(o.id) || 0)) continue;
+      if (d < fd && clear(o)) { fd = d; foe = o; }
+    }
+    // With no orc in sight, a crossbow that is shooting at this bot will do.
+    if (!foe) {
+      for (const f of game.forts) {
+        if (f.kind !== 'sentry' || f.hp <= 0 || game.time < (skips.get(f.id) || 0)) continue;
+        const d = Math.hypot(f.x - p.x, f.z - p.z);
+        if (d < fd && clear(f)) { fd = d; foe = f; }
+      }
     }
     if (foe) {
       // An orc that can be seen through a crack, but not hit through it, is left for later.
       if (mem.foe !== foe.id || foe.hp < mem.foeHp) { mem.foe = foe.id; mem.foeHp = foe.hp; mem.foeT = 0; }
       mem.foeT += dt;
-      if (mem.foeT > 3) { mem.skip = foe.id; mem.skipUntil = game.time + 6; mem.foe = 0; }
+      if (mem.foeT > 3) { skips.set(foe.id, game.time + 12); mem.foe = 0; }
       const err = face(yawTo(foe.x - p.x, foe.z - p.z));
       inp.fire = err < 0.2;
       if (fd < foe.def.radius + 4.5) inp.move = -1;
@@ -273,6 +301,8 @@ export function botInput(game, index, mem, dt = 1 / 60) {
     let goal = null, gd = Infinity;
     const want = (x, z) => { const d = steps(x, z); if (d < gd) { gd = d; goal = { x, z }; } };
     for (const ch of game.chests) if (!ch.open) want(ch.x, ch.z);
+    // A powerup that is close by is worth a few steps.
+    for (const u of game.powerups) if (steps(u.x, u.z) <= 1) want(u.x, u.z);
     const what = game.delveGoal();
     if (what === 'key') {
       const holder = game.orcs.find((o) => o.hasKey);
@@ -400,6 +430,11 @@ export function botInput(game, index, mem, dt = 1 / 60) {
   for (const b of game.beans) {
     const d = Math.hypot(b.x - p.x, b.z - p.z);
     if (d < bd) { bd = d; bean = b; }
+  }
+  // A powerup is worth a longer walk than a bean, but not into the fort's yard.
+  for (const u of game.powerups) {
+    const d = Math.hypot(u.x - p.x, u.z - p.z) * 0.6;
+    if (d < bd && inYard(u.x, u.z) === inYard(p.x, p.z)) { bd = d; bean = u; }
   }
   if (bean && !hunted && (!foe || fd > 12 || bd < 4)) {
     goTo(bean.x, bean.z, 0.2);

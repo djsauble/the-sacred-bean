@@ -245,6 +245,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .pv .power b { color: var(--lime); }
 .pv .power.ready { border-color: var(--lime); }
 .pv .power .wait { color: var(--warn); font-weight: 700; }
+.pv .power .boosts { font-weight: 700; }
 .pv .pick.poor b.cost { color: var(--warn); }
 .pv .radar { position: absolute; right: 0.6rem; top: 0.6rem; display: flex; flex-direction: column; align-items: center; }
 .pv .radar canvas { display: block; border-radius: 50%; border: 3px solid var(--lime); background: rgba(52, 50, 49, 0.9); box-shadow: 0 0 0 2px var(--ink); }
@@ -274,6 +275,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outl
 .wl.bubble::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top: 8px solid var(--paper); border-bottom: 0; }
 /* What a signpost says, inside the keep: a board of the same wood. */
 .wl.sign { padding: 0.1rem 0.5rem; background: #8d6a45; color: var(--ink); border: 2px solid var(--ink); font-weight: 700; font-size: 0.9rem; }
+/* What a powerup is called: a small dark tag with a lime edge. */
+.wl.pup { padding: 0.02rem 0.45rem; background: var(--ink); color: var(--paper); border: 2px solid var(--lime); font-weight: 700; font-size: 0.85rem; }
+.wl.pup.mid, .wl.pup.far { font-size: 0.72rem; }
 .wl.sign.mid { font-size: 0.8rem; }
 .wl.bubble.mid { font-size: 0.82rem; }
 .wl.bubble.far { font-size: 0.7rem; padding: 0 0.4rem 0.05rem; }

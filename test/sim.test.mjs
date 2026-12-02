@@ -7,6 +7,7 @@ import {
   ARENA, ARROW, BARRICADE, CHOICE, DRAGONS, DRAGON_ORDER, ENGINEER, FORMATION, FORT, LEADER, MAGE, NECRO, ORCS, PET_FLUFF,
   PLACES, PLACE_ORDER, PLAYER, POWERS, PUFF, RIDER, SIDEKICK, STAGES, START_DRAGONS, SUPER, TEAM, TOWER, TRICKS, UNICORN, UPGRADES,
   UPGRADE_ORDER, UPGRADE_TREE, WALL, WAVES, WAVE_HP, DIFFICULTY, DELVE, CAMERA,
+  SAPPER, GIANT, CHARGE, CANNON, CUSHION, POWERUPS, POWERUP_ORDER, TERRAIN,
 } from '../src/sim/config.js';
 import { Maze } from '../src/sim/maze.js';
 import { makeRng } from '../src/sim/rng.js';
@@ -21,10 +22,14 @@ const run = (game, seconds, inputs = []) => {
 };
 const types = (game) => game.events.map((e) => e.type);
 // A game with an empty clearing, for tests where walls, stones, and stumps would only get in the way.
+// There is no tar on the ground either, and no powerups turn up, so that nothing happens by chance.
 const openGame = (opts) => {
   const game = new Game(opts);
   game.obstacles.length = 0;
   game.walls.length = 0;
+  game.terrain.length = 0;
+  game.powerT = 1e9;
+  game.drops = 0;
   return game;
 };
 // A low wall across the way from (x0, z) to (x1, z).
@@ -433,22 +438,25 @@ test('every place has its own things in the clearing, and an unknown place is th
   assert.deepEqual(a.obstacles.map((o) => [o.x, o.z]), b.obstacles.map((o) => [o.x, o.z]));
 });
 
-test('swap cycles through every kind of dragon the team has unlocked', () => {
-  // A new game has one kind of dragon, so swap has nothing to change to.
+test('swap cycles through every kind of dragon the team has unlocked, and the other things it can build', () => {
+  // A new game has one kind of dragon. A cannon and a whoopee cushion can be built from the start too.
   const plain = new Game({ players: [{}], seed: 1 });
-  assert.deepEqual(plain.buildList(), START_DRAGONS);
-  plain.step(DT, [{ ...idle, swap: true }]);
+  assert.deepEqual(plain.buildList(), [...START_DRAGONS, 'cannon', 'cushion']);
   assert.equal(plain.players[0].pick, START_DRAGONS[0]);
+  plain.step(DT, [{ ...idle, swap: true }]);
+  assert.equal(plain.players[0].pick, 'cannon');
 
   const game = new Game({ players: [{}], seed: 1, upgrades: ['frost', 'boom', 'cyborg', 'mother'] });
   const p = game.players[0];
+  const all = game.buildList();
+  assert.deepEqual(all, [...DRAGON_ORDER, 'cannon', 'cushion']);
   const seen = new Set([p.pick]);
-  for (let i = 0; i < DRAGON_ORDER.length - 1; i++) {
+  for (let i = 0; i < all.length - 1; i++) {
     game.step(DT, [{ ...idle, swap: true }]);
     game.step(DT, [idle]);
     seen.add(p.pick);
   }
-  assert.equal(seen.size, DRAGON_ORDER.length);
+  assert.equal(seen.size, all.length);
   assert.ok(DRAGON_ORDER.includes('cyborg') && DRAGON_ORDER.includes('mother'));
   game.step(DT, [{ ...idle, swap: true }]);
   game.step(DT, [{ ...idle, swap: true }]); // holding the button does not keep cycling
@@ -828,7 +836,8 @@ test('storming the fortress: there is a keep, a gate, watchtowers, and a fence, 
   // It is a big fort: the yard is wide enough to walk around in, and the keep is the biggest thing in the clearing.
   assert.ok(FORT.fence.ring - FORT.keep.radius > 7 && FORT.keep.radius > 4 && FORT.gate.radius > 2.5);
   const yard = game.forts.filter((f) => f.yard);
-  assert.equal(yard.length, 2);
+  assert.equal(yard.length, FORT.watch.yard.length + FORT.treb.spots.length);
+  assert.equal(yard.filter((f) => f.kind === 'treb').length, 2, 'two trebuchets stand in the yard as well');
   for (const f of yard) {
     assert.equal(f.open, false, 'the towers in the yard are out of reach too');
     assert.ok(Math.hypot(f.x - game.keep.x, f.z - game.keep.z) < FORT.fence.ring - 3, 'inside the fence');
@@ -1010,11 +1019,11 @@ const stoneWall = (x0, x1, z) => ({ ...lowWall(x0, x1, z), hp: WALL.hp, maxHp: W
 
 test('a new game has one kind of dragon, and upgrades unlock the rest', () => {
   const game = new Game({ players: [{}, {}], seed: 1 });
-  assert.deepEqual(game.buildList(), ['ember']);
+  assert.deepEqual(game.buildList().filter((t) => DRAGONS[t]), ['ember']);
   for (const p of game.players) assert.equal(p.pick, 'ember');
   game.applyUpgrade('frost');
   game.applyUpgrade('barricade');
-  assert.deepEqual(game.buildList(), ['ember', 'frost', 'barricade']);
+  assert.deepEqual(game.buildList(), ['ember', 'frost', 'cannon', 'cushion', 'barricade']);
   game.applyUpgrade('frost');
   game.applyUpgrade('nonsense');
   assert.deepEqual(game.upgrades, ['frost', 'barricade'], 'an upgrade counts once, and only if it exists');
@@ -1041,7 +1050,7 @@ test('the upgrades make a tree: some are on offer only after others, and all can
   }
   assert.equal(picks, UPGRADE_ORDER.length);
   assert.equal(game.choice, null);
-  assert.deepEqual(game.buildList(), [...DRAGON_ORDER, 'barricade']);
+  assert.deepEqual(game.buildList(), [...DRAGON_ORDER, 'cannon', 'cushion', 'barricade']);
 });
 
 test('after a wave the team votes on an upgrade, and the game waits for them', () => {
@@ -1411,11 +1420,13 @@ test('with the upgrade, a player builds barricades for beans', () => {
   const p = game.players[0];
   p.x = 0; p.z = 12; p.yaw = yawTo(0, 1);
   // Not without the upgrade.
-  game.step(DT, [{ ...idle, swap: true }]);
-  assert.equal(p.pick, 'ember');
+  assert.ok(!game.buildList(p).includes('barricade'));
   game.applyUpgrade('barricade');
-  game.step(DT, [idle]);
-  game.step(DT, [{ ...idle, swap: true }]);
+  // Swap until it comes round.
+  for (let i = 0; i < 6 && p.pick !== 'barricade'; i++) {
+    game.step(DT, [idle]);
+    game.step(DT, [{ ...idle, swap: true }]);
+  }
   assert.equal(p.pick, 'barricade');
   game.step(DT, [{ ...idle, build: true }]);
   assert.equal(p.preview.type, 'barricade');
@@ -2164,7 +2175,7 @@ test('an engineer puts up a watchtower near the unicorn, and it shoots until it 
   run(busy, 60, [idle]);
   assert.equal(busy.builtTowers().length, ENGINEER.maxBuilt);
   run(busy, 20, [idle]);
-  assert.equal(busy.forts.length, ENGINEER.maxBuilt);
+  assert.equal(busy.forts.filter((f) => f.kind === 'watch').length, ENGINEER.maxBuilt);
 });
 
 test('in a raid an engineer mends the fort, and puts a fallen watchtower back up once', () => {
@@ -2363,23 +2374,26 @@ test('war parties keep growing after the last one in the list, and Grim orcs let
   assert.equal(gentle.spawnQueue.length, 0, 'gentle orcs keep no wargs at home');
 });
 
-test('engineers take turns at what they build: a watchtower, a bear trap, a log wall', () => {
+test('engineers take turns at what they build: a watchtower, a bear trap, a bombard tower, a log wall, a drum tower', () => {
   const game = calm();
   game.players[0].x = -30;
+  game.players[0].invuln = 1e9; // the bombard tower will have a go at them
+  game.unicorn.maxHp = game.unicorn.hp = 1e6;
   const eng = game.spawnOrc({ type: 'engineer', x: 0, z: 22 });
   eng.hp = eng.maxHp = 1e6;
   const seen = [];
-  for (let i = 0; i < 60 * 120 && seen.length < 3; i++) {
+  for (let i = 0; i < 60 * 240 && seen.length < ENGINEER.plans.length; i++) {
     game.step(DT, [idle]);
     for (const e of game.events) {
-      if (e.type === 'fortBuilt') seen.push('tower');
+      if (e.type === 'fortBuilt') seen.push(e.kind === 'watch' ? 'tower' : e.kind);
       if (e.type === 'trapSet') seen.push('trap');
       if (e.type === 'palisadeBuilt') seen.push('palisade');
     }
     game.events.length = 0;
   }
-  assert.deepEqual(seen, ENGINEER.plans.slice(0, 3));
-  assert.equal(game.traps.length, 1);
+  assert.deepEqual(seen, ENGINEER.plans);
+  assert.deepEqual([...new Set(ENGINEER.plans)].sort(), ['bombard', 'drum', 'palisade', 'tower', 'trap']);
+  assert.equal(game.traps.length, 2);
   const trap = game.traps[0];
   const d = Math.hypot(trap.x, trap.z);
   assert.ok(d >= ENGINEER.trap.ring[0] - 0.01 && d <= ENGINEER.trap.ring[1] + 0.01, 'where the animals walk');
@@ -3104,7 +3118,7 @@ test('the maze inside the keep has a way to every cell, a locked throne room, an
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const M = new Maze(makeRng(seed));
     const N = M.n;
-    assert.equal(N * M.size <= (ARENA.radius - 1) * Math.SQRT2, true, 'it fits inside the clearing');
+    assert.ok(N >= 9 && N % 2 === 1, 'it is a big maze, with a middle');
     const from = M.flow(M.start.i, M.start.j);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       assert.equal(from[j][i] === Infinity, M.inThrone(i, j), `seed ${seed}: every cell but the throne room can be walked to`);
@@ -3124,9 +3138,17 @@ test('the maze inside the keep has a way to every cell, a locked throne room, an
 });
 
 // A game inside the keep, with the orcs taken out of it, for tests that have something else in mind.
+// A keep with nobody in it, and none of the things the orcs leave about: see `furnish`.
 const emptyKeep = (opts = {}) => {
   const game = new Game({ players: [{}], seed: 4, mode: 'delve', ...opts });
   game.orcs.length = 0;
+  game.forts.length = 0;
+  game.traps.length = 0;
+  game.spikes.length = 0;
+  game.powerups.length = 0;
+  game.fountains.length = 0;
+  game.obstacles.length = 0;
+  game.drops = 0;
   return game;
 };
 
@@ -3201,8 +3223,11 @@ test('inside the keep: stone walls, the unicorn at the way in, orcs that sleep, 
   assert.deepEqual(game.maze.cellOf(game.unicorn.x, game.unicorn.z), game.maze.start, 'the unicorn comes in with the team');
   assert.ok(game.walls.length > 10 && game.walls.every((w) => w.kind === 'stone' || w.kind === 'door'));
   assert.equal(game.walls.filter((w) => w.kind === 'door').length, 1);
-  assert.equal(game.obstacles.length, 0);
+  assert.ok(game.obstacles.every((o) => o.kind === 'fountain'), 'nothing from the clearing is in here');
   assert.equal(game.chests.length, DELVE.chests);
+  // The world in here is as big as it has to be to hold the maze: bigger than the clearing.
+  assert.ok(game.arena.radius > ARENA.radius && game.arena.radius >= game.maze.half * Math.SQRT2);
+  for (const w of game.walls) assert.ok(Math.hypot(w.ax, w.az) <= game.arena.radius && Math.hypot(w.bx, w.bz) <= game.arena.radius);
   assert.ok(game.orcs.length > 20 && game.orcs.every((o) => o.asleep));
   assert.equal(game.orcs.filter((o) => o.hasKey).length, 1);
   assert.equal(game.orcs.filter((o) => o.def.boss).length, 1);
@@ -3445,4 +3470,904 @@ test('bots can find their way through a gentle keep and take the bean', () => {
   assert.equal(game.phase, 'won');
   assert.equal(game.maze.door.open, true);
   assert.ok(game.chests.some((c) => c.open));
+});
+
+// ------------------------------------------------------------ powerups
+
+test('powerups lie about, an animal that walks over one picks it up, and each kind does its own thing', () => {
+  const game = calm();
+  const p = game.players[0];
+  p.x = 0; p.z = 10; p.yaw = 0;
+  const K = POWERUPS.kinds;
+  assert.deepEqual(POWERUP_ORDER.slice().sort(), ['bubble', 'cake', 'mega', 'storm', 'zoom']);
+  // Zoomies: half again as fast.
+  run(game, 1, [{ ...idle, move: 1 }]);
+  const plain = p.speedNow;
+  game.dropPowerup(p.x, p.z, 'zoom');
+  game.events.length = 0;
+  run(game, 0.5, [{ ...idle, move: 1 }]);
+  assert.equal(game.powerups.length, 0, 'it was picked up');
+  assert.ok(types(game).includes('powerup'));
+  assert.ok(Math.abs(p.speedNow / plain - K.zoom.speed) < 0.05);
+  assert.equal(p.stats.powerups, 1);
+  run(game, K.zoom.time, [{ ...idle, turn: 1 }]);
+  assert.equal(p.boost.zoom, 0, 'and it wears off');
+  // Fluff Storm: twice the fluff. Mega Fluff: three times the harm.
+  const count = (seconds) => { const from = p.thrown; run(game, seconds, [{ ...idle, fire: true }]); return p.thrown - from; };
+  const slow = count(2);
+  game.takePowerup(p, 'storm');
+  assert.ok(Math.abs(count(2) / slow - 2) < 0.2);
+  p.boost.storm = 0;
+  game.takePowerup(p, 'mega');
+  p.yaw = 0; p.x = 0; p.z = 10;
+  const orc = orcAt(game, 'brute', 0, 4);
+  game.puffs.length = 0;
+  run(game, 0.3, [{ ...idle, fire: true }]);
+  run(game, 0.4, [idle]);
+  const hits = Math.round((orc.maxHp - orc.hp) / (PUFF.damage * K.mega.damage));
+  assert.ok(hits >= 1 && Math.abs((orc.maxHp - orc.hp) - hits * PUFF.damage * K.mega.damage) < 1e-6, 'every fluff hit three times as hard');
+  // A bubble soaks up three knocks, and then it bursts.
+  game.takePowerup(p, 'bubble');
+  const hp = p.hp;
+  for (let i = 0; i < K.bubble.hits; i++) game.hurtPlayer(p, 10, { x: 0, z: 0 });
+  assert.equal(p.hp, hp);
+  assert.equal(p.bubble, 0);
+  game.hurtPlayer(p, 10, { x: 0, z: 0 });
+  assert.equal(p.hp, hp - 10);
+  // Carrot cake: all your health back, and a bite for the unicorn.
+  game.unicorn.hp = 50;
+  game.takePowerup(p, 'cake');
+  assert.equal(p.hp, p.maxHp);
+  assert.equal(game.unicorn.hp, 50 + K.cake.unicorn);
+});
+
+test('powerups turn up by themselves while there are orcs about, orcs drop them, and one that is left fades away', () => {
+  const game = calm();
+  game.players[0].x = -30; game.players[0].z = -10;
+  assert.equal(game.powerups.length, 0);
+  game.powerT = 0.1;
+  run(game, 0.5, [idle]);
+  assert.equal(game.powerups.length, 1);
+  const u = game.powerups[0];
+  const d = Math.hypot(u.x - game.home.x, u.z - game.home.z);
+  assert.ok(d >= POWERUPS.ring[0] - 0.01 && d <= POWERUPS.ring[1] + 0.01);
+  game.powerT = 1e9;
+  run(game, POWERUPS.life + 1, [idle]);
+  assert.equal(game.powerups.length, 0, 'nobody came for it');
+  // A giant always drops one. A bat never does.
+  game.drops = 1;
+  assert.equal(POWERUPS.drop.giant, 1);
+  const giant = orcAt(game, 'giant', 5, 20);
+  game.damageOrc(giant, 1e9, 0);
+  assert.equal(game.powerups.length, 1);
+  for (let i = 0; i < 40; i++) game.damageOrc(game.spawnOrc({ type: 'bat', x: 8, z: 20 }), 1e9, 0);
+  assert.equal(game.powerups.length, 1);
+  // Never more than a few at once, by themselves.
+  const busy = calm();
+  busy.players[0].x = -30;
+  for (let i = 0; i < 12; i++) { busy.powerT = 0; busy.step(DT, [idle]); }
+  assert.equal(busy.powerups.length, POWERUPS.max);
+  // No two games with different seeds are the same, but one seed is.
+  const kinds = (seed) => { const g = new Game({ players: [{}], seed }); return Array.from({ length: 8 }, () => g.dropPowerup(0, 0).kind).join(); };
+  assert.equal(kinds(3), kinds(3));
+});
+
+// ------------------------------------------------------------ new orcs
+
+test('a demolition orc runs at a dragon, lights its fuse, and the bang leaves the dragon seeing stars', () => {
+  const game = calm();
+  const p = game.players[0];
+  p.x = -30; p.z = 0;
+  const roost = tower('ember', 12, 0, { cd: 1e9 }); // a dragon that is not shooting just now
+  game.towers.push(roost);
+  const orc = orcAt(game, 'sapper', 12 + SAPPER.seek - 3, 0, 0);
+  assert.ok(ORCS.sapper.bombs);
+  game.events.length = 0;
+  let fused = false;
+  for (let i = 0; i < 60 * 10 && orc.hp > 0; i++) {
+    game.step(DT, [idle]);
+    if (orc.fuse > 0) fused = true;
+  }
+  assert.ok(fused, 'it lit the fuse when it got there');
+  assert.ok(types(game).includes('fuse') && types(game).includes('kaboom'));
+  assert.equal(game.orcs.includes(orc), false, 'and went up with its barrel');
+  assert.ok(roost.dazed > SAPPER.daze - 1);
+  roost.cd = 0;
+  const orcNear = orcAt(game, 'grunt', 14, 0);
+  const shots = game.shots.length;
+  run(game, 1.5, [idle]);
+  assert.equal(game.shots.length, shots, 'a dazed dragon does nothing');
+  assert.equal(orcNear.hp, orcNear.maxHp);
+  run(game, SAPPER.daze, [idle]);
+  assert.ok(orcNear.hp < orcNear.maxHp, 'until it comes round');
+
+  // With nothing built in reach, it goes for the unicorn.
+  const plain = calm();
+  plain.players[0].x = -30;
+  const b = orcAt(plain, 'sapper', 0, 9, 0);
+  const hp = plain.unicorn.hp;
+  run(plain, 6, [idle]);
+  assert.ok(plain.unicorn.hp <= hp - SAPPER.unicorn * plain.diff.damage + 1e-6);
+  assert.equal(plain.orcs.includes(b), false);
+});
+
+test('a blast flattens a barricade, wrecks a cannon, hurts animals and orcs, and a fluffed demolition orc drops its barrel', () => {
+  const game = calm();
+  const p = game.players[0];
+  p.x = 2; p.z = 20;
+  game.walls.push({ id: 5, kind: 'barricade', r: BARRICADE.radius, h: BARRICADE.height, hp: BARRICADE.hp, maxHp: BARRICADE.hp, seed: 1, ax: -2, az: 22, bx: 2, bz: 22 });
+  game.walls.push(stoneWall(-6, 6, 18));
+  game.cannons.push({ id: 6, x: -2, z: 20, yaw: 0, dist: 14, hp: CANNON.hp, maxHp: CANNON.hp, cd: 0, fireAnim: 0, age: 1, owner: 0, gunner: null, aimed: false, flash: 0 });
+  const grunt = orcAt(game, 'grunt', 0.5, 21);
+  const far = orcAt(game, 'grunt', 12, 20);
+  const hp = p.hp;
+  game.events.length = 0;
+  game.blast(0, 20, SAPPER);
+  assert.equal(game.walls.some((w) => w.kind === 'barricade'), false);
+  assert.equal(game.walls.filter((w) => w.kind === 'wall').length, 2, 'a hole in the stone wall, with a piece left each side');
+  assert.equal(p.hp, hp - SAPPER.damage * game.diff.damage);
+  assert.ok(grunt.hp <= 0 || grunt.hp === grunt.maxHp - SAPPER.orcs, 'orcs get it too');
+  assert.equal(far.hp, far.maxHp);
+  run(game, 0.1, [idle]);
+  assert.equal(game.cannons.length, 0, 'one blast is enough for a cannon');
+
+  // Fluff the orc first, and the barrel goes off where it fell: in among its friends.
+  const g2 = calm();
+  g2.players[0].x = -30;
+  const sap = orcAt(g2, 'sapper', 10, 20);
+  const pals = [orcAt(g2, 'grunt', 11, 20), orcAt(g2, 'grunt', 9.2, 20.5)];
+  g2.events.length = 0;
+  g2.damageOrc(sap, 1e9, 0);
+  assert.ok(types(g2).includes('barrelDrop'));
+  const keg = g2.forts.find((f) => f.kind === 'keg');
+  assert.ok(keg && keg.fuse > 0);
+  for (const o of pals) assert.equal(o.hp, o.maxHp, 'not yet');
+  run(g2, SAPPER.dropFuse + 0.2, [idle]);
+  assert.equal(g2.forts.length, 0);
+  for (const o of pals) assert.ok(o.hp < o.maxHp);
+  assert.ok(g2.players[0].stats.kills >= 1);
+});
+
+test('a giant carries archers in a carriage: they shoot from up there, and climb out when it falls', () => {
+  const game = calm();
+  const p = game.players[0];
+  p.x = -30; p.z = 0;
+  const giant = orcAt(game, 'giant', 0, GIANT.range - 2);
+  assert.equal(giant.crew, GIANT.crew);
+  assert.ok(ORCS.giant.smashes && ORCS.giant.scale > ORCS.brute.scale);
+  const hp = game.unicorn.hp;
+  giant.stun = 0;
+  game.events.length = 0;
+  let arrows = 0;
+  for (let i = 0; i < 60 * (GIANT.every + 3); i++) {
+    game.step(DT, [idle]);
+    arrows += game.events.filter((e) => e.type === 'arrow').length;
+    game.events.length = 0;
+  }
+  assert.ok(arrows >= GIANT.crew, 'every archer has had a turn');
+  assert.ok(game.unicorn.hp < hp);
+  // An animal that is close gets the arrows.
+  p.x = 6; p.z = giant.z; p.invuln = 0;
+  const php = p.hp;
+  giant.stun = 0;
+  run(game, GIANT.every + 1, [idle]);
+  assert.ok(p.hp < php || p.dizzy > 0);
+  // Down it comes, and out they get.
+  const before = game.orcs.filter((o) => o.type === 'archer').length;
+  game.events.length = 0;
+  game.damageOrc(giant, 1e9, 0);
+  assert.ok(types(game).includes('spill'));
+  const crew = game.orcs.filter((o) => o.type === 'archer' && o.hp > 0);
+  assert.equal(crew.length - before, GIANT.crew);
+  for (const a of crew) assert.ok(a.stun > 0, 'they sit in the wreck for a moment');
+});
+
+test('a mage throws a bolt of magic that bends after an animal, makes its paws heavy, and stops at a stone', () => {
+  const B = MAGE.bolt;
+  const game = calm();
+  const p = game.players[0];
+  p.x = 0; p.z = 20; p.yaw = Math.PI;
+  const mage = orcAt(game, 'mage', 0, 20 + B.range - 4, 0);
+  mage.castCd = 1e9;
+  mage.boltCd = 0;
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  assert.equal(game.bolts.length, 1);
+  assert.ok(types(game).includes('bolt'));
+  // Standing still, it gets you.
+  const hp = p.hp;
+  mage.boltCd = 1e9;
+  run(game, B.life, [idle]);
+  assert.equal(p.hp, hp - B.damage * game.diff.damage);
+  assert.ok(p.heavy > 0);
+  run(game, 0.3, [{ ...idle, move: 1 }]);
+  const slowed = p.speedNow;
+  p.heavy = 0;
+  run(game, 0.6, [{ ...idle, move: 1 }]);
+  assert.ok(Math.abs(slowed / p.speedNow - B.slow) < 0.08, 'heavy paws');
+  // It bends its way after you: it lands on an animal that has walked a little way off its line.
+  p.x = 0; p.z = 20; p.hp = p.maxHp; p.heavy = 0;
+  mage.boltCd = 0;
+  game.step(DT, [idle]);
+  mage.boltCd = 1e9;
+  const bolt = game.bolts[0];
+  p.x = 2.5;
+  const way = Math.atan2(bolt.vx, bolt.vz);
+  run(game, 0.5, [idle]);
+  assert.ok(Math.abs(Math.atan2(bolt.vx, bolt.vz) - way) > 0.05, 'it turned');
+  assert.ok(Math.abs(Math.hypot(bolt.vx, bolt.vz) - B.speed) < 1e-6);
+  // A stone in the way stops it.
+  game.bolts.length = 0;
+  p.x = 0; p.z = 20; p.hp = p.maxHp;
+  mage.x = 0; mage.z = 31; mage.stun = 99;
+  game.obstacles.push({ kind: 'rock', r: 1.2, h: 99, x: 0, z: 25 });
+  mage.stun = 0;
+  mage.boltCd = 0;
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  mage.boltCd = 1e9;
+  assert.equal(game.bolts.length, 1);
+  run(game, B.life, [idle]);
+  assert.equal(p.hp, p.maxHp, 'the stone took it');
+  assert.ok(types(game).includes('boltFizz'));
+  // With no animal in reach, the unicorn gets it. And a bolt in the air ends with the mage.
+  const g2 = calm();
+  g2.players[0].x = -30;
+  const m2 = orcAt(g2, 'mage', 0, B.range - 3, 0);
+  m2.castCd = 1e9; m2.boltCd = 0;
+  const uhp = g2.unicorn.hp;
+  run(g2, 2.5, [idle]);
+  assert.ok(g2.unicorn.hp <= uhp - B.unicorn * g2.diff.damage + 1e-6);
+  m2.boltCd = 0;
+  g2.step(DT, [idle]);
+  assert.equal(g2.bolts.length, 1);
+  g2.damageOrc(m2, 1e9, 0);
+  assert.equal(g2.bolts.length, 0);
+});
+
+test('a brute charges in a straight line at an animal in front of it: stand still and be flattened, or step aside', () => {
+  const setup = () => {
+    const game = calm();
+    const p = game.players[0];
+    p.x = 0; p.z = 20;
+    const brute = orcAt(game, 'brute', 0, 20 + CHARGE.range - 1.5, 0);
+    brute.yaw = 0; // it is looking at the animal
+    brute.dashCd = 0;
+    return { game, p, brute };
+  };
+  assert.ok(ORCS.brute.charges);
+  const { game, p, brute } = setup();
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  assert.ok(brute.rev > 0, 'it paws the ground first');
+  assert.ok(types(game).includes('chargeStart'));
+  const z0 = brute.z;
+  run(game, CHARGE.windup * 0.8, [idle]);
+  assert.ok(Math.abs(brute.z - z0) < 0.3, 'and does not move yet');
+  const hp = p.hp;
+  run(game, CHARGE.windup * 0.3 + CHARGE.time, [idle]);
+  assert.ok(types(game).includes('chargeHit'));
+  assert.ok(p.hp < hp);
+  assert.ok(brute.stun > 0, 'it is winded afterwards');
+  assert.ok(brute.dashCd > CHARGE.every - CHARGE.time - CHARGE.windup - 1);
+
+  // Step aside, and it goes straight past.
+  const s = setup();
+  s.game.step(DT, [idle]);
+  assert.ok(s.brute.rev > 0);
+  s.p.x = 5;
+  const hp2 = s.p.hp;
+  s.game.events.length = 0;
+  run(s.game, CHARGE.windup + CHARGE.time + 0.1, [idle]);
+  assert.equal(s.p.hp, hp2);
+  assert.ok(!types(s.game).includes('chargeHit'));
+  assert.ok(s.brute.z < 20 + CHARGE.range - 1.5 - 4, 'it ran a good way');
+  assert.ok(Math.abs(s.brute.x) < 0.8, 'in a straight line');
+});
+
+// ------------------------------------------------------------ the engineers' towers
+
+test('a bombard tower shells an animal in reach, and the ring on the ground is where it lands', () => {
+  const B = ENGINEER.bombard;
+  const game = calm();
+  const p = game.players[0];
+  p.x = 0; p.z = 20;
+  const f = { id: 700, fort: true, kind: 'bombard', x: 0, z: 20 + B.range - 4, vx: 0, vz: 0, hp: 50, maxHp: 50, flash: 0, def: { name: 'b', radius: FORT.bombard.radius, scale: 2, score: 0, beans: 0, hit: 2 }, open: true, yaw: 0, cd: 0, draw: 0, aimAnim: 0, built: true };
+  game.forts.push(f);
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  const shot = game.events.find((e) => e.type === 'shellShot');
+  assert.ok(shot && Math.hypot(shot.tx - p.x, shot.tz - p.z) < 0.01 && shot.time === B.flight);
+  assert.equal(game.shells.length, 1);
+  // Stay put, and it hurts.
+  const hp = p.hp;
+  run(game, B.flight + 0.1, [idle]);
+  assert.equal(p.hp, hp - B.damage * game.diff.damage);
+  // Walk out of the ring, and it does not.
+  p.hp = p.maxHp; p.sinceHurt = 0;
+  f.cd = 0;
+  game.step(DT, [idle]);
+  const hp2 = p.hp;
+  run(game, B.flight + 0.1, [{ ...idle, strafe: 1 }]);
+  assert.ok(p.hp >= hp2, 'there was time to get clear');
+  // With nobody in reach it shells the unicorn, and a dragon that is hit sees stars.
+  p.x = -34; p.z = -5;
+  f.x = 0; f.z = B.range - 3; f.cd = 0;
+  const roost = tower('ember', 1.5, 0.5);
+  game.towers.push(roost);
+  const uhp = game.unicorn.hp;
+  run(game, B.flight + 0.2, [idle]);
+  assert.equal(game.unicorn.hp, uhp - B.unicorn * game.diff.damage);
+  assert.ok(roost.dazed > 0);
+});
+
+test('orcs that can hear a drum tower shrug off a share of all harm, until it is knocked down', () => {
+  const D = ENGINEER.drum;
+  const game = calm();
+  game.players[0].x = -30;
+  const f = { id: 701, fort: true, kind: 'drum', x: 0, z: 20, vx: 0, vz: 0, hp: 50, maxHp: 50, flash: 0, def: { name: 'd', radius: FORT.drum.radius, scale: 2, score: 0, beans: 0, hit: 2 }, open: true, yaw: 0, cd: 0, draw: 0, aimAnim: 0, built: true };
+  game.forts.push(f);
+  const near = orcAt(game, 'brute', 4, 20), far = orcAt(game, 'brute', 4, 20 - D.radius - 6);
+  game.events.length = 0;
+  run(game, 0.2, [idle]);
+  assert.ok(types(game).includes('drumBeat'));
+  game.damageOrc(near, 10, 0);
+  game.damageOrc(far, 10, 0);
+  assert.ok(Math.abs((near.maxHp - near.hp) - 10 * D.harm) < 1e-6);
+  assert.equal(far.maxHp - far.hp, 10);
+  game.damageFort(f, 1e9, 0);
+  assert.equal(game.forts.length, 0);
+  assert.equal(game.pendingChoice, 0, 'it is worth beans, but not an upgrade');
+  run(game, 1, [idle]);
+  const hp = near.hp;
+  game.damageOrc(near, 10, 0);
+  assert.equal(hp - near.hp, 10);
+});
+
+// ------------------------------------------------------------ the ground
+
+test('every place has tar on the ground in Guard the Unicorn, and something of its own, clear of everything else', () => {
+  for (const place of PLACE_ORDER) {
+    for (const seed of [1, 2, 3]) {
+      const game = new Game({ players: [{}], seed, place });
+      const kinds = game.terrain.map((t) => t.kind);
+      assert.ok(kinds.includes('tar'), `${place} has a tar pit`);
+      assert.ok(kinds.some((k) => k !== 'tar'), `${place} has something else too`);
+      for (const k of kinds) assert.ok(TERRAIN[k] && PLACES[place].terrain.includes(k));
+      for (const t of game.terrain) {
+        assert.ok(Math.hypot(t.x, t.z) + t.r < ARENA.radius);
+        assert.ok(Math.hypot(t.x, t.z) - t.r > 6, 'not under the unicorn');
+        for (const o of game.obstacles) assert.ok(Math.hypot(o.x - t.x, o.z - t.z) > o.r + t.r);
+        for (const w of game.walls) assert.ok(wallDist(w, t.x, t.z) > w.r + t.r);
+        for (const q of game.terrain) if (q !== t) assert.ok(Math.hypot(q.x - t.x, q.z - t.z) > q.r + t.r + 4);
+      }
+    }
+  }
+  assert.equal(new Game({ players: [{}], seed: 1, mode: 'storm' }).terrain.length, 0);
+  assert.equal(new Game({ players: [{}], seed: 1, mode: 'delve' }).terrain.length, 0);
+  // The same seed has the walls and stones it always had.
+  const a = new Game({ players: [{}], seed: 9 }), b = new Game({ players: [{}], seed: 9 });
+  assert.deepEqual(a.terrain, b.terrain);
+});
+
+const patch = (game, kind, x, z, r = 3) => {
+  const t = { id: 90 + game.terrain.length, kind, x, z, r, rot: 0, fire: 0, rest: 0, tick: 0, cd: 1e9, warn: 0 };
+  game.terrain.push(t);
+  return t;
+};
+
+test('a tar pit is slow going for animals and orcs, there is no jumping out of it, and it burns', () => {
+  const T = TERRAIN.tar;
+  const game = calm();
+  const p = game.players[0];
+  const tar = patch(game, 'tar', 0, 20, 3);
+  p.x = 0; p.z = 26; p.yaw = 0;
+  run(game, 0.4, [{ ...idle, move: 1 }]);
+  const fast = p.speedNow;
+  p.x = 0; p.z = 21;
+  run(game, 0.6, [{ ...idle, move: 1 }]);
+  assert.ok(p.inTar);
+  assert.ok(Math.abs(p.speedNow / fast - T.speed) < 0.06);
+  run(game, 0.3, [{ ...idle, jump: true }]);
+  assert.equal(p.y, 0, 'no jumping out');
+  // Nothing can be built on it.
+  p.x = 0; p.z = 26; p.yaw = 0; game.bank = 500;
+  game.step(DT, [{ ...idle, build: true }]);
+  p.x = 0; p.z = 20 + TOWER.reach; game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.reason, 'ground');
+  // Orcs wade through it too.
+  p.x = -30;
+  const a = orcAt(game, 'grunt', 0, 21, 0), b = orcAt(game, 'grunt', 9, 21, 0);
+  run(game, 1, [idle]);
+  const va = Math.hypot(a.vx, a.vz), vb = Math.hypot(b.vx, b.vz);
+  assert.ok(Math.abs(va / vb - T.orcSpeed) < 0.08);
+  // An orc that is on fire sets the tar alight, and then every orc in it burns.
+  const c = orcAt(game, 'grunt', 1, 20), d = orcAt(game, 'grunt', -1, 19.5);
+  c.burn = 2; c.burnDps = 0.1;
+  game.events.length = 0;
+  run(game, 0.5, [idle]);
+  assert.ok(tar.fire > 0);
+  assert.ok(types(game).includes('tarFire'));
+  assert.ok(d.burn > 0 && d.burnDps >= T.dps * game.fx.fire - 1e-9);
+  // An animal that is still in it gets singed.
+  p.x = 0.5; p.z = 20.5; p.vx = 0; p.vz = 0;
+  const hp = p.hp;
+  run(game, T.tick * 2, [idle]);
+  assert.ok(p.hp < hp);
+  // It burns out, and will not light again straight away.
+  p.x = -30;
+  run(game, T.burn, [idle]);
+  assert.equal(tar.fire, 0);
+  game.lightTar(0, 20);
+  assert.equal(tar.fire, 0);
+  run(game, T.rest + 0.5, [idle]);
+  game.orcs.length = 0;
+  game.lightTar(0, 20); // a fireball lands in it
+  assert.ok(tar.fire > 0);
+});
+
+test('a toadstool throws an animal into the air, there is no grip on ice, and a steam vent blows', () => {
+  const game = calm();
+  const p = game.players[0];
+  // The toadstool.
+  patch(game, 'spring', 0, 20, 1.25);
+  p.x = 0; p.z = 20;
+  game.events.length = 0;
+  let top = 0;
+  for (let i = 0; i < 90; i++) { game.step(DT, [idle]); top = Math.max(top, p.y); }
+  assert.ok(types(game).includes('spring'));
+  const jump = PLAYER.jumpSpeed ** 2 / (2 * PLAYER.gravity);
+  assert.ok(top > jump * 2, 'much higher than a jump');
+  // Ice.
+  game.terrain.length = 0;
+  patch(game, 'ice', 0, 20, 6);
+  const stopIn = (x, z) => {
+    p.x = x; p.z = z; p.y = 0; p.vy = 0; p.yaw = Math.PI / 2; p.vx = 0; p.vz = 0; p.kx = 0; p.kz = 0;
+    run(game, 0.2, [{ ...idle, move: 1 }]);
+    return p.speedNow;
+  };
+  const onIce = stopIn(3, 20), onGrass = stopIn(3, 5);
+  assert.ok(onIce < onGrass * 0.4, 'it takes a long time to get going');
+  p.x = 0; p.z = 20; p.vx = 6; p.vz = 0;
+  run(game, 0.3, [idle]);
+  assert.ok(p.speedNow > 4, 'and a long time to stop');
+  // The vent.
+  game.terrain.length = 0;
+  const vent = patch(game, 'vent', 0, 20, 1.9);
+  const V = TERRAIN.vent;
+  p.x = 0.5; p.z = 20; p.y = 0; p.vx = 0; p.vz = 0; p.hp = p.maxHp;
+  const orc = orcAt(game, 'grunt', -0.8, 20);
+  vent.cd = 0;
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  assert.ok(vent.warn > 0 && types(game).includes('ventWarn'), 'it rumbles first');
+  assert.equal(p.hp, p.maxHp);
+  run(game, V.warn + 0.05, [idle]);
+  assert.ok(types(game).includes('vent'));
+  assert.equal(p.hp, p.maxHp - V.damage * game.diff.damage);
+  assert.ok(p.y > 0 && orc.hp === orc.maxHp - V.orcDamage);
+  // Step off in time, and nothing happens.
+  run(game, 3, [idle]);
+  p.hp = p.maxHp;
+  vent.cd = 0;
+  game.step(DT, [idle]);
+  p.x = 6;
+  run(game, V.warn + 0.1, [idle]);
+  assert.equal(p.hp, p.maxHp);
+});
+
+// ------------------------------------------------------------ what the team builds
+
+const builds = (game, p, type) => {
+  for (let i = 0; i < 8 && p.pick !== type; i++) { game.step(DT, [idle]); game.step(DT, [{ ...idle, swap: true }]); }
+  assert.equal(p.pick, type);
+  game.step(DT, [{ ...idle, build: true }]);
+  game.step(DT, [idle]);
+};
+
+test('a fluff cannon is built for beans, climbed into, aimed by hand, and lobs fluff that bursts where it is aimed', () => {
+  const game = calm();
+  const p = game.players[0];
+  game.bank = 100;
+  p.x = 0; p.z = 12; p.yaw = Math.PI; // facing +z, away from the unicorn
+  builds(game, p, 'cannon');
+  assert.equal(game.cannons.length, 1);
+  assert.equal(game.bank, 100 - CANNON.cost);
+  const c = game.cannons[0];
+  assert.ok(Math.abs(c.z - (12 + TOWER.reach)) < 1e-6);
+  // It is solid, and another cannot go right beside it.
+  p.z = 12.5;
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.mode, 'man', 'facing a cannon, build climbs in');
+  game.step(DT, [idle]);
+  assert.equal(p.manning, c.id);
+  assert.equal(c.gunner, 0);
+  assert.equal(p.y, CANNON.seat);
+  // Turn to swing it, and walk forward and back to throw farther and nearer.
+  const d0 = p.aimDist;
+  run(game, 0.5, [{ ...idle, move: 1 }]);
+  assert.ok(p.aimDist > d0 + 3);
+  assert.ok(Math.hypot(p.x - c.x, p.z - c.z) < 1e-9, 'the gunner stays put');
+  run(game, 10, [{ ...idle, move: 1 }]);
+  assert.equal(p.aimDist, CANNON.range[1]);
+  run(game, 10, [{ ...idle, move: -1 }]);
+  assert.equal(p.aimDist, CANNON.range[0]);
+  const yaw = p.yaw;
+  run(game, 0.3, [{ ...idle, turn: 1 }]);
+  assert.ok(p.yaw !== yaw && c.yaw === p.yaw);
+  // Fire. The ball comes down on the spot, and every orc close to it is hit.
+  p.yaw = Math.PI; p.turnVel = 0; p.aimDist = 12;
+  game.step(DT, [idle]);
+  const spot = game.cannonSpot(c);
+  assert.ok(Math.abs(spot.x - c.x) < 1e-6 && Math.abs(spot.z - (c.z + 12)) < 1e-6);
+  const hit = [orcAt(game, 'brute', spot.x + 1, spot.z), orcAt(game, 'brute', spot.x - 1.5, spot.z + 1)];
+  const miss = orcAt(game, 'brute', spot.x + CANNON.splash + 3, spot.z);
+  game.step(DT, [idle]);
+  assert.equal(p.aimLock, true, 'the crosshair lights up when there is an orc there');
+  game.events.length = 0;
+  game.step(DT, [{ ...idle, fire: true }]);
+  assert.ok(types(game).includes('cannonShot'));
+  assert.equal(game.shots.filter((s) => s.fluff).length, 1);
+  run(game, 1.2, [idle]);
+  for (const o of hit) assert.equal(o.maxHp - o.hp, CANNON.damage);
+  assert.equal(miss.hp, miss.maxHp);
+  // It takes a moment to load.
+  const n = () => game.events.filter((e) => e.type === 'cannonShot').length;
+  game.events.length = 0;
+  run(game, CANNON.every * 3 + 0.2, [{ ...idle, fire: true }]);
+  assert.ok(n() >= 3 && n() <= 4);
+  // Clubs cannot reach up there. Jump climbs out.
+  const grunt = orcAt(game, 'grunt', c.x + 1.2, c.z, 0);
+  const hp = p.hp;
+  run(game, 2, [idle]);
+  assert.equal(p.hp, hp);
+  game.damageOrc(grunt, 1e9, 0);
+  game.step(DT, [{ ...idle, jump: true }]);
+  assert.equal(p.manning, null);
+  assert.equal(c.gunner, null);
+  run(game, 1, [idle]);
+  assert.ok(p.y === 0 && Math.hypot(p.x - c.x, p.z - c.z) >= CANNON.radius + PLAYER.radius - 1e-6);
+
+  // Left alone, it keeps lobbing at the last spot it was aimed at, slowly, when there is an orc there.
+  for (const o of [...hit, miss]) o.hp = o.maxHp;
+  game.events.length = 0;
+  run(game, CANNON.auto * 2 + 1, [idle]);
+  assert.ok(n() >= 2 && n() <= 3);
+  assert.ok(hit[0].hp < hit[0].maxHp);
+  for (const o of hit) game.damageOrc(o, 1e9, 0);
+  game.events.length = 0;
+  run(game, CANNON.auto * 2, [idle]);
+  assert.equal(n(), 0, 'with nothing there, it saves its fluff');
+  // No more than a few, and none inside the keep.
+  assert.ok(!new Game({ players: [{}], seed: 1, mode: 'delve' }).buildList().includes('cannon'));
+  game.bank = 1000;
+  for (let i = 1; i < CANNON.max; i++) game.cannons.push({ ...c, id: 800 + i, x: -20 + i * 6, z: -20 });
+  p.x = 10; p.z = 14; p.yaw = Math.PI;
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.reason, 'guns');
+});
+
+test('a gunner who is knocked dizzy falls out of the cannon, and so does one whose cannon is wrecked', () => {
+  const game = calm();
+  const p = game.players[0];
+  const c = { id: 6, x: 0, z: 20, yaw: 0, dist: 14, hp: CANNON.hp, maxHp: CANNON.hp, cd: 0, fireAnim: 0, age: 1, owner: 0, gunner: null, aimed: false, flash: 0 };
+  game.cannons.push(c);
+  assert.ok(game.climbIn(p, c));
+  game.step(DT, [idle]);
+  game.events.length = 0;
+  c.hp = 0;
+  game.step(DT, [idle]);
+  assert.equal(game.cannons.length, 0);
+  assert.equal(p.manning, null);
+  assert.ok(types(game).includes('cannonDown'));
+  const c2 = { ...c, id: 7, hp: CANNON.hp };
+  game.cannons.push(c2);
+  game.climbIn(p, c2);
+  p.invuln = 0;
+  game.hurtPlayer(p, 1e9, { x: 5, z: 20 });
+  game.step(DT, [idle]);
+  assert.ok(p.dizzy > 0);
+  assert.equal(p.manning, null);
+  assert.equal(c2.gunner, null);
+  // Two cannot sit in one.
+  const two = calm({ players: [{}, {}] });
+  const c3 = { ...c, id: 8, hp: CANNON.hp };
+  two.cannons.push(c3);
+  assert.equal(two.climbIn(two.players[0], c3), true);
+  assert.equal(two.climbIn(two.players[1], c3), false);
+});
+
+test('a whoopee cushion waits for an orc to tread on it, and then every orc close by goes flying', () => {
+  const game = calm();
+  const p = game.players[0];
+  game.bank = 50;
+  p.x = 0; p.z = 12; p.yaw = Math.PI;
+  builds(game, p, 'cushion');
+  assert.equal(game.cushions.length, 1);
+  assert.equal(game.bank, 50 - CUSHION.cost);
+  const c = game.cushions[0];
+  // An animal can walk over it.
+  p.x = c.x; p.z = c.z;
+  run(game, 0.5, [idle]);
+  assert.equal(game.cushions.length, 1);
+  p.x = -30;
+  const near = orcAt(game, 'grunt', c.x + 2, c.z), far = orcAt(game, 'grunt', c.x + CUSHION.splash + 4, c.z);
+  const walker = orcAt(game, 'grunt', c.x, c.z + 3, 0);
+  game.events.length = 0;
+  run(game, 4, [idle]);
+  assert.equal(game.cushions.length, 0);
+  const e = game.events.find((q) => q.type === 'cushion');
+  assert.ok(e && e.count === 2);
+  assert.equal(near.maxHp - near.hp, CUSHION.damage);
+  assert.ok(near.x > c.x + 2.2, 'knocked back');
+  assert.equal(far.hp, far.maxHp);
+  assert.ok(walker.hp < walker.maxHp);
+  // No more than a few.
+  game.bank = 1000;
+  for (let i = 0; i < CUSHION.max; i++) game.cushions.push({ id: 500 + i, x: -20 + i * 3, z: -22, owner: 0, age: 1 });
+  p.x = 0; p.z = 12;
+  game.step(DT, [{ ...idle, build: true }]);
+  assert.equal(p.preview.reason, 'cushions');
+});
+
+// ------------------------------------------------------------ trebuchets
+
+test('the trebuchets stand in the yard, out of reach, and fling orcs over the fence at the nearest animal', () => {
+  const T = FORT.treb;
+  const game = stormGame();
+  const p = game.players[0];
+  const trebs = game.forts.filter((f) => f.kind === 'treb');
+  assert.equal(trebs.length, T.spots.length);
+  for (const f of trebs) {
+    assert.ok(f.yard && !f.open);
+    assert.ok(Math.hypot(f.x - FORT.keep.x, f.z - FORT.keep.z) < FORT.fence.ring - 2);
+    for (const o of game.forts) if (o !== f) assert.ok(Math.hypot(o.x - f.x, o.z - f.z) > o.def.radius + f.def.radius);
+  }
+  game.partyTimer = 1e9;
+  p.x = 0; p.z = 6; p.invuln = 0;
+  trebs[0].cd = 0; trebs[1].cd = 1e9;
+  game.events.length = 0;
+  game.step(DT, [idle]);
+  const e = game.events.find((q) => q.type === 'fling');
+  assert.ok(e, 'away it goes');
+  assert.equal(game.flung.length, 1);
+  assert.ok(Math.hypot(e.tx - p.x, e.tz - p.z) <= T.scatter * Math.SQRT2 + 0.01, 'at the animal');
+  assert.equal(trebs[0].cd, game.diff.raid.fling * FORT.alone);
+  // It goes up, and comes down on the spot. Whoever is under it is flattened.
+  let top = 0;
+  p.x = e.tx; p.z = e.tz;
+  const hp = p.hp;
+  const orcs = game.orcs.length;
+  for (let i = 0; i < 60 * T.flight + 2; i++) { game.step(DT, [idle]); top = Math.max(top, game.flung[0] ? game.flung[0].y : 0); }
+  assert.ok(top > 8, 'over the fence');
+  assert.equal(game.flung.length, 0);
+  assert.equal(game.orcs.length, orcs + 1);
+  assert.equal(p.hp, hp - T.damage * game.diff.damage);
+  const orc = game.orcs[game.orcs.length - 1];
+  assert.ok(orc.stun > 0 && orc.flung);
+  // It gets up, and goes for the animal, not the unicorn.
+  p.x = orc.x + 8; p.z = orc.z; p.invuln = 1e9;
+  orc.stun = 0;
+  const d0 = Math.hypot(orc.x - p.x, orc.z - p.z);
+  run(game, 2, [idle]);
+  assert.ok(Math.hypot(orc.x - p.x, orc.z - p.z) < d0 - 2);
+  // An animal that stays back with the unicorn is out of reach. The trebuchet waits, loaded, until somebody comes closer.
+  game.orcs.length = 0;
+  p.x = game.home.x + 3; p.z = game.home.z;
+  assert.ok(Math.hypot(p.x - trebs[0].x, p.z - trebs[0].z) > T.range, 'the unicorn stands out of reach');
+  trebs[0].cd = 0;
+  game.events.length = 0;
+  run(game, 3, [idle]);
+  assert.ok(!types(game).includes('fling'));
+  p.x = 0; p.z = 0;
+  game.step(DT, [idle]);
+  assert.ok(types(game).includes('fling'), 'and lets fly as soon as one does');
+  game.flung.length = 0;
+  // Nothing touches a trebuchet until the gate is down. Knocking one down is worth beans, but not an upgrade.
+  game.damageFort(game.gate, 1e9, 0);
+  game.pendingChoice = 0;
+  assert.ok(trebs.every((f) => f.open));
+  game.damageFort(trebs[0], 1e9, 0);
+  assert.equal(game.pendingChoice, 0);
+  assert.ok(game.beans.some((b) => b.value === T.beans));
+  trebs[0].cd = 0;
+  game.events.length = 0;
+  run(game, 1, [idle]);
+  assert.ok(!types(game).includes('fling'), 'a broken trebuchet throws nobody');
+  // Grim orcs are flung more often than Gentle ones.
+  assert.ok(DIFFICULTY.hard.raid.fling < DIFFICULTY.normal.raid.fling && DIFFICULTY.normal.raid.fling < DIFFICULTY.easy.raid.fling);
+});
+
+// ------------------------------------------------------------ more inside the keep
+
+test('the keep is bigger, and the orcs have left things about: spikes, crossbows, kegs, fountains, traps, and powerups', () => {
+  for (const seed of [2, 4, 7]) {
+    const game = new Game({ players: [{}, {}], seed, mode: 'delve' });
+    const M = game.maze;
+    assert.equal(M.n, DELVE.cells);
+    assert.ok(DELVE.cells * DELVE.size > ARENA.radius * 1.6, 'much bigger than it was');
+    assert.equal(M.rooms.length, DELVE.rooms);
+    assert.equal(game.spikes.length, DELVE.spikes.count);
+    assert.equal(game.fountains.length, DELVE.fountains.count);
+    assert.equal(game.forts.filter((f) => f.kind === 'keg').length, DELVE.kegs.count);
+    const sentries = game.forts.filter((f) => f.kind === 'sentry');
+    assert.ok(sentries.length >= 2 && sentries.length <= DELVE.sentries.count);
+    assert.equal(game.traps.length, DELVE.bearTraps);
+    assert.equal(game.powerups.length, DELVE.powerups);
+    assert.ok(game.powerups.every((u) => u.keep));
+    const start = M.center(M.start.i, M.start.j);
+    // Nothing nasty within a cell of the way in, and everything is inside the maze, in a cell that can be walked to.
+    const from = M.flow(M.start.i, M.start.j);
+    for (const q of [...game.spikes, ...game.forts, ...game.traps, ...game.powerups, ...game.fountains]) {
+      assert.ok(Math.abs(q.x) < M.half && Math.abs(q.z) < M.half);
+      const c = M.cellOf(q.x, q.z);
+      assert.ok(from[c.j][c.i] !== Infinity);
+      assert.ok(Math.hypot(q.x - start.x, q.z - start.z) > M.size * 0.9);
+    }
+    // Spikes go from wall to wall, across a straight piece of passage.
+    for (const k of game.spikes) {
+      const c = M.cellOf(k.x, k.z);
+      assert.equal(M.ways(c.i, c.j), 2);
+      assert.ok(Math.abs(Math.hypot(k.bx - k.ax, k.bz - k.az) - (M.size - 2 * DELVE.wall.radius)) < 1e-6);
+      const ew = M.way(c.i, c.j, 1, 0);
+      assert.equal(ew, Math.abs(k.bz - k.az) > 1, 'they lie across the way, not along it');
+    }
+    // A crossbow has its back to a wall, and a passage to look down.
+    for (const f of sentries) {
+      const ahead = { x: f.x - Math.sin(f.yaw) * M.size * 1.5, z: f.z - Math.cos(f.yaw) * M.size * 1.5 };
+      assert.ok(!game.fenceBetween(f.x, f.z, ahead.x, ahead.z), 'it can see down the passage');
+    }
+    // Every chest and the key can still be reached.
+    for (const ch of game.chests) assert.ok(from[ch.j][ch.i] !== Infinity);
+  }
+});
+
+test('spikes come up and go down: they hurt an animal that is on them, a jump clears them, and the unicorn does not care', () => {
+  const S = DELVE.spikes;
+  const game = emptyKeep();
+  const M = game.maze, p = game.players[0];
+  const at = M.center(M.start.i, M.start.j);
+  const k = { id: 1, x: at.x, z: at.z - 2, ax: at.x - 3, az: at.z - 2, bx: at.x + 3, bz: at.z - 2, state: 'down', lift: 0, hit: new Set(), phase: 0 };
+  game.spikes.push(k);
+  game.time = 0;
+  p.x = at.x; p.z = at.z - 2; p.invuln = 0;
+  const hp = p.hp;
+  run(game, S.down - 0.1, [idle]);
+  assert.equal(k.state, 'down');
+  assert.equal(p.hp, hp, 'they are flat, and safe to stand on');
+  run(game, S.warn, [idle]);
+  assert.equal(k.state, 'warn');
+  assert.equal(p.hp, hp, 'they rattle first');
+  game.events.length = 0;
+  run(game, 0.3, [idle]);
+  assert.equal(p.hp, hp - S.damage * game.diff.damage);
+  assert.ok(types(game).includes('spikes') && types(game).includes('spiked'));
+  // Only once each time they come up.
+  p.x = at.x; p.z = at.z - 2; p.kx = 0; p.kz = 0;
+  run(game, 0.2, [idle]);
+  assert.equal(p.hp, hp - S.damage * game.diff.damage);
+  // An animal in the air is over them.
+  p.hp = p.maxHp; p.sinceHurt = 0;
+  const period = S.down + S.warn + S.up;
+  while ((game.time % period) < S.down + S.warn - 0.2 || (game.time % period) > S.down + S.warn - 0.1) game.step(DT, [idle]);
+  p.x = at.x; p.z = at.z - 2; p.kx = 0; p.kz = 0; p.y = 0; p.vy = 0;
+  const full = p.hp;
+  run(game, 0.35, [{ ...idle, jump: true }]);
+  assert.equal(k.state, 'up');
+  assert.ok(p.y > S.clear);
+  assert.equal(p.hp, full);
+  // Orcs get spiked too. The unicorn steps over them without looking.
+  p.x = at.x; p.z = at.z + 2;
+  game.unicorn.zapCd = 1e9; game.unicorn.ramCd = 1e9;
+  const orc = game.spawnOrc({ type: 'brute', x: at.x + 1, z: at.z - 2 });
+  orc.stun = 99; orc.asleep = false;
+  game.home.x = at.x - 1; game.home.z = at.z - 2; game.unicorn.x = at.x - 1; game.unicorn.z = at.z - 2;
+  const uhp = game.unicorn.hp;
+  run(game, period, [idle]);
+  const harm = orc.maxHp - orc.hp;
+  assert.ok(harm >= S.orcDamage && harm <= S.orcDamage * 2 && harm % S.orcDamage === 0, 'once each time they come up');
+  assert.equal(game.unicorn.hp, uhp);
+});
+
+test('a crossbow shoots at an animal it can see, fluff breaks it, and one fluff sets off a powder keg', () => {
+  const game = emptyKeep();
+  const M = game.maze, p = game.players[0];
+  const at = M.center(M.start.i, M.start.j);
+  // A clear passage north of the way in.
+  game.maze.setWay(M.start.i, M.start.j, 0, -1, true);
+  game.rebuildWalls();
+  const f = { id: 900, fort: true, kind: 'sentry', x: at.x, z: at.z - M.size, vx: 0, vz: 0, hp: 10, maxHp: 10, flash: 0, def: { name: 'c', radius: FORT.sentry.radius, scale: 1.2, score: 30, beans: 3, hit: 2 }, open: true, yaw: Math.PI, cd: 0, draw: 0, aimAnim: 0, minor: true };
+  game.forts.push(f);
+  // The unicorn waits round the corner, out of the way, and keeps its lightning to itself.
+  game.unicorn.zapCd = 1e9; game.unicorn.ramCd = 1e9;
+  const side = M.center(M.start.i + 2, M.start.j);
+  game.home.x = side.x; game.home.z = side.z; game.unicorn.x = side.x; game.unicorn.z = side.z;
+  p.x = at.x; p.z = at.z + 1; p.yaw = 0; p.invuln = 0;
+  game.events.length = 0;
+  run(game, 2, [idle]);
+  assert.ok(types(game).includes('arrow'), 'it saw the animal, and shot');
+  assert.ok(p.hp < p.maxHp);
+  // Round the corner, it cannot see anybody.
+  p.x = side.x; p.z = side.z;
+  assert.ok(game.fenceBetween(f.x, f.z, p.x, p.z));
+  game.arrows.length = 0;
+  game.events.length = 0;
+  run(game, 4, [idle]);
+  assert.ok(!types(game).includes('arrow'));
+  // Fluff knocks it to bits. No upgrade for that.
+  p.x = at.x; p.z = at.z + 1; p.yaw = 0; p.invuln = 1e9;
+  game.step(DT, [idle]);
+  assert.equal(p.aimTarget, f, 'aim help takes hold of it');
+  run(game, 4, [{ ...idle, fire: true }]);
+  assert.equal(game.forts.includes(f), false);
+  assert.equal(game.pendingChoice, 0);
+
+  // A keg: one fluff, and everything near it goes up. Dragons leave kegs alone.
+  const K = DELVE.kegs;
+  const keg = game.dropKeg(at.x, at.z - 6, null, { radius: K.radius, damage: K.damage, unicorn: K.unicorn, orcs: K.orcs, knock: 8 });
+  const next = game.dropKeg(at.x + 2.5, at.z - 6, null, keg.bang);
+  const orc = game.spawnOrc({ type: 'brute', x: at.x - 1.5, z: at.z - 6 });
+  const safe = game.spawnOrc({ type: 'brute', x: at.x + 2.5 + K.radius + 3, z: at.z - 6 + 0 });
+  orc.asleep = true; safe.asleep = true;
+  assert.equal(game.dragonTarget(at.x, at.z - 3, DRAGONS.ember, 2, true), orc, 'a dragon goes for the orc');
+  orc.hp = 0; safe.hp = 0;
+  assert.equal(game.dragonTarget(at.x, at.z - 3, DRAGONS.ember, 2, true), null, 'and never for a keg');
+  orc.hp = orc.maxHp; safe.hp = safe.maxHp;
+  p.x = at.x; p.z = at.z + 2; p.yaw = 0; p.invuln = 0; p.hp = p.maxHp;
+  game.events.length = 0;
+  run(game, 0.6, [{ ...idle, fire: true }]);
+  assert.ok(types(game).includes('kaboom'));
+  assert.equal(game.forts.includes(keg), false);
+  assert.ok(orc.maxHp - orc.hp >= K.orcs, 'the bang took a good bite out of the orc beside it');
+  assert.equal(safe.hp, safe.maxHp);
+  assert.equal(orc.asleep, false, 'nobody sleeps through that');
+  assert.equal(p.hp, p.maxHp, 'the animal stood well back');
+  // One keg sets off the next.
+  run(game, 0.5, [idle]);
+  assert.equal(game.forts.includes(next), false);
+});
+
+test('a fountain gives everybody their health back, once, and the keep has bear traps and powerups in it', () => {
+  const game = new Game({ players: [{}, {}], seed: 4, mode: 'delve' });
+  const [a, b] = game.players;
+  const f = game.fountains[0];
+  a.hp = 5; b.hp = 7; game.unicorn.hp = 20;
+  game.orcs.length = 0;
+  a.x = f.x + 1.6; a.z = f.z;
+  b.x = f.x + 1.6; b.z = f.z + 1;
+  game.home.x = a.x + 1; game.home.z = a.z; game.unicorn.x = game.home.x; game.unicorn.z = game.home.z;
+  game.events.length = 0;
+  game.step(DT, [idle, idle]);
+  assert.ok(types(game).includes('fountain'));
+  assert.equal(a.hp, a.maxHp);
+  assert.equal(b.hp, b.maxHp);
+  assert.ok(game.unicorn.hp >= 20 + DELVE.fountains.unicorn);
+  a.hp = 5;
+  run(game, 0.2, [idle, idle]);
+  assert.ok(a.hp < 10, 'it has run dry');
+  assert.ok(Math.hypot(a.x - f.x, a.z - f.z) >= 1.0 + PLAYER.radius - 1e-6, 'and it is solid');
+  // A bear trap in here is a bear trap.
+  const t = game.traps[0];
+  a.x = t.x; a.z = t.z; a.y = 0; a.hp = a.maxHp;
+  game.step(DT, [idle, idle]);
+  assert.ok(a.trapped > 0);
+  // And a powerup is a powerup.
+  const u = game.powerups[0];
+  b.x = u.x; b.z = u.z;
+  const n = game.powerups.length;
+  run(game, POWERUPS.life + 2, [idle, idle]);
+  assert.ok(b.stats.powerups >= 1);
+  assert.equal(game.powerups.length, n - 1, 'the rest are still there: these do not fade');
+});
+
+test('every wave, war party, and post in the keep lists orcs that exist, with the new ones among them', () => {
+  const all = [...WAVES.flatMap((w) => w.groups), ...FORT.parties.flat(), ...FORT.lastStand, FORT.dogs];
+  for (const g of all) assert.ok(ORCS[g.type], g.type);
+  for (const tier of DELVE.garrison) for (const group of tier.groups) for (const [type] of group) assert.ok(ORCS[type], type);
+  for (const type of ['sapper', 'giant']) {
+    assert.ok(WAVES.some((w) => w.groups.some((g) => g.type === type)), `${type} turns up in a wave`);
+    assert.ok(FORT.parties.some((party) => party.some((g) => g.type === type)), `${type} turns up in a war party`);
+  }
+  assert.ok(DELVE.garrison.some((tier) => tier.groups.some((group) => group.some(([type]) => type === 'sapper'))));
+  for (const type of FORT.treb.types) assert.ok(ORCS[type]);
 });

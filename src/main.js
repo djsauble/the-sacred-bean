@@ -3,7 +3,7 @@
 import { Game, yawTo } from './sim/game.js';
 import { botInput, makeBot } from './sim/bots.js';
 import {
-  ANIMALS, ANIMAL_NAMES, ARENA, CAMERA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
+  ANIMALS, ANIMAL_NAMES, CAMERA, DIFFICULTY, FORT, MODES, MODE_ORDER, PLACES, PLACE_ORDER, PLAYER, PLAYER_COLORS,
   POWERS, SUPER, UPGRADES, UPGRADE_ORDER,
 } from './sim/config.js';
 import { STORY, FACTS, ending, chapters, pickOne } from './story.js';
@@ -530,11 +530,11 @@ function orbitCam(t, radius = 16, height = 5.5, cx = 0, cz = 0, look = 1.6) {
 // What the story card shows behind it: the thing the game is about. The unicorn you must
 // protect, or the keep you must knock down. It swings back and forth so the fort is seen from the front.
 // Inside the keep there is a roof, so to speak. The cameras that watch from outside look down
-// on the maze from high above it.
-const mazeCam = (t) => orbitCam(t, 17, 44, 0, 0, 0);
+// on the maze from high above it: higher, the bigger the maze is.
+const mazeCam = (t, game) => orbitCam(t, game.maze.half * 0.7, game.maze.half * 1.8, 0, 0, 0);
 
 function briefCam(game, t) {
-  if (game.delve) return mazeCam(t * 3);
+  if (game.delve) return mazeCam(t * 3, game);
   // Both cameras look down past their subject, which lifts it clear of the card.
   if (!game.storm) return orbitCam(t * 3, 8.5, 3.2, game.home.x, game.home.z, -1.5);
   const a = Math.sin(t * 0.25) * 0.7;
@@ -619,7 +619,7 @@ function showBrief() {
     hint(li, k.move, 'move');
     hint(li, k.fire, 'throw');
     hint(li, k.build, 'build');
-    hint(li, k.swap, 'swap dragon');
+    hint(li, k.swap, 'swap what you build');
     hint(li, k.jump, 'jump');
     hint(li, k.power, POWERS[p.animal].name.toLowerCase());
     keys.appendChild(li);
@@ -655,6 +655,8 @@ function musicLevel(game) {
 // three heads. The view from behind is from high above the saddle, because from any lower
 // the dragon itself hides the orcs that the rider is aiming at.
 const RIDE_CAM = { eyes: [-1.7, PLAYER.eye + 2.7], behind: [1, 11.5] };
+// And for a player in a cannon, the same way.
+const GUN_CAM = { eyes: [0.3, PLAYER.eye + 1.0], behind: [4.4, 4.6] };
 
 // Where a player's camera is. Two things make it gentler for anyone who gets queasy:
 // the "steady" setting, which takes out every bob, shake, and sway, and the view from
@@ -671,6 +673,16 @@ function playerCam(game, p, seat, t, dt) {
     const y = p.y + up;
     return { x: p.x - fx * back, y, z: p.z - fz * back, yaw: p.yaw, pitch: -Math.atan2(y, ahead + back), roll: 0 };
   }
+  if (p.manning != null) {
+    // In a cannon the camera is steady too, and it looks at the spot on the ground that the
+    // cannon is aimed at: the middle of the view is where the fluff will land. Through the
+    // gunner's eyes it sits a little above the horn, so the horn does not hide the orcs.
+    seat.camY = p.y;
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const [back, up] = behind ? GUN_CAM.behind : GUN_CAM.eyes;
+    const y = p.y + up;
+    return { x: p.x - fx * back, y, z: p.z - fz * back, yaw: p.yaw, pitch: -Math.atan2(y, p.aimDist + back), roll: 0 };
+  }
   const steady = app.steady || behind;
   // A steady camera rides only part of the way up a jump, and eases to its new height.
   const ground = game.groundAt(p);
@@ -685,7 +697,7 @@ function playerCam(game, p, seat, t, dt) {
     seat.camBack = game.delve ? game.followRoom(p, seat.camBack, dt) : null;
     const back = seat.camBack ?? CAMERA.back;
     let x = p.x + Math.sin(p.yaw) * back, z = p.z + Math.cos(p.yaw) * back;
-    const d = Math.hypot(x, z), max = ARENA.radius + 2.2; // stay out of the tree trunks
+    const d = Math.hypot(x, z), max = game.arena.radius + 2.2; // stay out of the tree trunks
     if (d > max) { x *= max / d; z *= max / d; }
     return { x, y: 2.4 + lift, z, yaw: p.yaw, pitch: -0.22, roll: 0 };
   }
@@ -779,7 +791,7 @@ function showOver(game) {
   const table = $('over-stats');
   table.textContent = '';
   const head = table.insertRow();
-  const heads = ['', 'Orcs fluffed', 'Beans grabbed', 'Dragons built', 'Sidekicks', 'Super dragons', 'Dragon rides', 'Friends helped'];
+  const heads = ['', 'Orcs fluffed', 'Beans grabbed', 'Things built', 'Sidekicks', 'Super dragons', 'Dragon rides', 'Powerups', 'Friends helped'];
   if (game.storm) heads.push('Fort smashed');
   for (const h of heads) {
     const th = document.createElement('th');
@@ -795,7 +807,7 @@ function showOver(game) {
     th.style.borderLeft = `0.6em solid ${app.players[i].color}`;
     th.style.paddingLeft = '0.4em';
     row.appendChild(th);
-    const cells = [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.supers, p.stats.rides, p.stats.helps];
+    const cells = [p.stats.kills, p.stats.beans, p.stats.built, p.stats.sidekicks, p.stats.supers, p.stats.rides, p.stats.powerups, p.stats.helps];
     if (game.storm) cells.push(Math.round(p.stats.smashed));
     for (const v of cells) row.insertCell().textContent = v;
   });
@@ -894,7 +906,7 @@ function frame(ms) {
         guard('picture', () => {
           // In a raid, the camera swings between the unicorn and the fort, so both are seen.
           const dh = app.demo.home;
-          renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: app.demo.delve ? mazeCam(app.time) : orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
+          renderer.render(app.demo, [{ x: 0, y: 0, w, h, cam: app.demo.delve ? mazeCam(app.time, app.demo) : orbitCam(app.time, app.demo.storm ? 20 : 16, app.demo.storm ? 7 : 5.5, dh.x * 0.5, dh.z * 0.5), player: -1 }], app.time, dt);
         });
       }
       if (app.mode === 'playing') guard('game', () => updatePlaying(dt));
@@ -919,7 +931,7 @@ function drawPlaying(dt, w, h) {
     renderer.render(game, [{ x: 0, y: 0, w, h, cam, player: -1 }], app.time, step);
   } else if ((game.over && app.overTimer > 1.2) || params.get('view') === 'orbit') {
     hud.layout([], app.players.length);
-    renderer.render(game, [{ x: 0, y: 0, w, h, cam: game.delve ? mazeCam(app.time) : orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8, game.home.x, game.home.z), player: -1 }], app.time, step);
+    renderer.render(game, [{ x: 0, y: 0, w, h, cam: game.delve ? mazeCam(app.time, game) : orbitCam(app.time, Number(params.get('r')) || 19, Number(params.get('h')) || 8, game.home.x, game.home.z), player: -1 }], app.time, step);
   } else {
     const n = app.players.length;
     const rects = layoutViews(n, w, h);
@@ -929,7 +941,7 @@ function drawPlaying(dt, w, h) {
       player: i < n ? i : -1,
       behind: i < n && app.players[i].view === 'behind',
       steady: app.steady,
-      cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : game.delve ? mazeCam(app.time) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
+      cam: i < n ? playerCam(game, game.players[i], app.players[i], app.time, step) : game.delve ? mazeCam(app.time, game) : orbitCam(app.time, 20, 9, game.home.x, game.home.z),
     }));
     renderer.render(game, views, app.time, step);
     hud.drawLabels(game, (i, x, y, z) => renderer.project(i, x, y, z));

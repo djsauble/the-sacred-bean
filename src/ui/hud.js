@@ -1,8 +1,11 @@
 // The on-screen display: one shared strip at the top, and a small panel set for each player.
 
-import { DRAGONS, STAGES, BARRICADE, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWERS, ANIMAL_NAMES, ARENA, SIDEKICK, SUPER, PET_FLUFF, DELVE, buildName } from '../sim/config.js';
+import {
+  DRAGONS, STAGES, UPGRADES, UPGRADE_ORDER, UPGRADE_TREE, POWERS, ANIMAL_NAMES, ARENA, SUPER, PET_FLUFF, DELVE, CANNON, POWERUPS, POWERUP_ORDER,
+  buildName, buildSpec,
+} from '../sim/config.js';
 import { deviceInfo } from '../input.js';
-import { DRAGON_COLORS } from '../gfx/models.js';
+import { DRAGON_COLORS, POWERUP_COLORS } from '../gfx/models.js';
 import { STORY, WAVE_HINTS, PARTY_HINTS, QUIPS, BUBBLES, pickOne, superName } from '../story.js';
 import { keepDecor } from '../gfx/decor.js';
 
@@ -18,6 +21,11 @@ const FAIL_TEXT = {
   pets: 'It takes three sidekicks to make a super dragon.',
   riding: 'There is nothing to build from up here. Jump to hop off.',
   taken: 'That dragon has gone to fetch somebody else.',
+  ground: 'Nothing can be built on that.',
+  guns: 'That is as many cannons as you can have.',
+  cushions: 'That is as many whoopee cushions as you can have.',
+  manned: 'Somebody is in that cannon already.',
+  gunner: 'You are in a cannon. Jump to climb out.',
   // Asking a super dragon for a hole in a wall, inside the keep.
   puffed: 'Your super dragon is getting its breath back.',
   outside: 'That is the outside wall. There is nothing behind it but the cold.',
@@ -32,9 +40,12 @@ const DELVE_GOALS = { key: 'Bring the unicorn. Find the captain with the key', d
 const KIND_NAMES = { dragon: 'New dragon', trick: 'Dragon trick', build: 'Something to build', team: 'For your team', unicorn: 'For the unicorn' };
 const BARRICADE_COLOR = '#b08a4a';
 const SUPER_COLOR = '#ffd24a';
+const CANNON_COLOR = '#f0b23c';
+const CUSHION_COLOR = '#ff6fa8';
 // How far along a dragon is, as dots: one filled for a hatchling, all three for a grown dragon.
 const stagePips = (level) => `<span class="pips">${'●'.repeat(level + 1)}${'○'.repeat(STAGES.length - 1 - level)}</span>`;
-const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : type === 'super' || type === 'ride' || type === 'bash' ? SUPER_COLOR : hexCss(DRAGON_COLORS[type]));
+const buildColor = (type) => (type === 'barricade' ? BARRICADE_COLOR : type === 'cannon' ? CANNON_COLOR : type === 'cushion' ? CUSHION_COLOR
+  : type === 'super' || type === 'ride' || type === 'bash' ? SUPER_COLOR : hexCss(DRAGON_COLORS[type]));
 
 const RADAR_PX = 340; // the radar is drawn at this size, then scaled to fit each view
 
@@ -113,7 +124,7 @@ export class Hud {
     if (this.bubbles.some((b) => b.life <= 0 || (b.orc && b.orc.hp <= 0))) this.bubbles = this.bubbles.filter((b) => b.life > 0 && (!b.orc || b.orc.hp > 0));
     this.chatT -= dt;
     if (this.chatT > 0) return;
-    const quiet = game.orcs.filter((o) => !o.def.flies && Math.hypot(o.x, o.z) < ARENA.radius && !this.bubbles.some((b) => b.orc === o));
+    const quiet = game.orcs.filter((o) => !o.def.flies && Math.hypot(o.x, o.z) < game.arena.radius && !this.bubbles.some((b) => b.orc === o));
     this.chatT = quiet.length ? 1.5 + Math.random() * 2.5 : 1;
     if (!quiet.length || this.bubbles.filter((b) => b.orc).length >= 3) return;
     const o = pickOne(quiet);
@@ -143,6 +154,14 @@ export class Hud {
     else if (e.type === 'puffHit' && maybe(0.04)) this.say(near(null, 1.5), pickOne(B.fluffed));
     else if (e.type === 'hiccup') this.say({ key: 'unicorn', x: game.unicorn.x, y: 3.5, z: game.unicorn.z }, B.hic[Math.min(2, e.n || 0)], 0.9);
     else if (e.type === 'hex') this.say({ key: `nap${Math.round(e.x)},${Math.round(e.z)}`, x: e.x, y: 3.9, z: e.z }, pickOne(B.sleep), 4);
+    else if (e.type === 'fuse') this.say(near((o) => o.def.bombs, 2), pickOne(B.fuse), 1.2);
+    else if (e.type === 'flungLand') this.say(game.orcs.find((o) => o.id === e.orc), pickOne(B.flung), 2.6);
+    else if (e.type === 'chargeStart') this.say(game.orcs.find((o) => o.id === e.orc), pickOne(B.chargeGo), 1.4);
+    else if (e.type === 'chargeEnd' && maybe(0.6)) this.say(game.orcs.find((o) => o.id === e.orc), pickOne(B.winded), 2);
+    else if (e.type === 'spill') this.say(near((o) => o.def.shoots, 3), pickOne(B.spill), 3);
+    else if (e.type === 'cushion' && e.count) this.say(near(null, 4), pickOne(B.cushion), 3);
+    else if (e.type === 'spiked' && e.player < 0) this.say(near(null, 1.5), pickOne(B.spiked), 2.2);
+    else if (e.type === 'shellLand' && maybe(0.5)) this.say(near(null, 3), pickOne(B.shelled), 2.5);
   }
 
   // True the first time it is asked about `key` in each wave, so the same news is not told over and over.
@@ -320,6 +339,8 @@ export class Hud {
       const aboard = sd.rider != null && game.players[sd.rider] ? ` · ${ANIMAL_NAMES[game.players[sd.rider].animal]} aboard` : '';
       list.push({ key: `super${sd.id}`, x: sd.x, y: sd.y + 3.3, z: sd.z, text: this.nameOf(sd) + aboard, cls: 'nametag', pin: true, not: sd.rider });
     }
+    // A powerup says what it is, to anybody close enough to care.
+    for (const u of game.powerups) list.push({ key: `pu${u.id}`, x: u.x, y: 1.5, z: u.z, text: POWERUPS.kinds[u.kind].name, cls: 'pup', far: 13, wall: true });
     // The signposts inside the keep. What a sign says shows when somebody is close enough to read it.
     if (game.delve) keepDecor(game).signs.forEach((s, i) => list.push({ key: `sign${i}`, x: s.x, y: 2.45, z: s.z, text: s.text, cls: 'sign', far: 9, wall: true }));
     // Caption bubbles. One over an orc goes where the orc goes.
@@ -412,6 +433,35 @@ export class Hud {
       else if (e.type === 'raidStart') this.announce('Storm the fortress', 'Break down the keep\u2019s door and get inside. Do not leave the unicorn alone.', 4.2);
       else if (e.type === 'party' && e.wave < PARTY_HINTS.length) this.announce(`War party ${e.wave + 1}`, PARTY_HINTS[e.wave], 3);
       else if (e.type === 'fortDown' && e.built) this.flashAll(pickOne(QUIPS.builtDown));
+      else if (e.type === 'fortDown' && e.kind === 'sentry') this.flashAll(pickOne(QUIPS.sentryDown));
+      else if (e.type === 'fortDown' && e.kind === 'treb') this.announce('Trebuchet down', e.left ? 'One more is still throwing orcs.' : 'That is the last of the flying orcs.', 2.6);
+      else if (e.type === 'powerup') {
+        const K = POWERUPS.kinds[e.kind];
+        this.flash(e.player, `${K.name}! ${K.text}`, false, 3);
+      } else if (e.type === 'powerupDrop') { if (this.first('powerupDrop')) this.flashAll(pickOne(QUIPS.powerup)); }
+      else if (e.type === 'bubblePop') this.flash(e.player, 'Your bubble has burst.', true);
+      else if (e.type === 'fuse') { if (this.first('fuse')) this.flashAll(pickOne(QUIPS.fuse), true); }
+      else if (e.type === 'barrelDrop') { if (this.first('barrelDrop')) this.flashAll(pickOne(QUIPS.barrelDrop), true); }
+      else if (e.type === 'spill') this.flashAll(pickOne(QUIPS.spill));
+      else if (e.type === 'bolt') { if (this.first('bolt')) this.flashAll(pickOne(QUIPS.bolt), true); }
+      else if (e.type === 'boltHit') { if (e.player >= 0) this.flash(e.player, pickOne(QUIPS.boltHit), true); }
+      else if (e.type === 'chargeStart') { if (this.first('charge')) this.flashAll(pickOne(QUIPS.charge), true); }
+      else if (e.type === 'chargeHit') this.flash(e.player, pickOne(QUIPS.chargeHit), true);
+      else if (e.type === 'fling') { if (this.first('fling')) this.flashAll(pickOne(QUIPS.fling), true); }
+      else if (e.type === 'flungLand') { if (e.count) this.flashAll(pickOne(QUIPS.flungHit), true); }
+      else if (e.type === 'shellShot') { if (this.first('shell')) this.flashAll(pickOne(QUIPS.shell), true); }
+      else if (e.type === 'drumBeat') { if (this.first('drum')) this.flashAll(pickOne(QUIPS.drum), true); }
+      else if (e.type === 'tarFire') this.flashAll(pickOne(QUIPS.tarFire));
+      else if (e.type === 'spring') { if (this.first(`spring${e.player}`)) this.flash(e.player, pickOne(QUIPS.spring)); }
+      else if (e.type === 'ventWarn') { if (this.first('vent')) this.flashAll(pickOne(QUIPS.vent), true); }
+      else if (e.type === 'spiked') { if (e.player >= 0) this.flash(e.player, pickOne(QUIPS.spiked), true); }
+      else if (e.type === 'fountain') this.announce('A fountain', 'Everybody is as good as new, and the unicorn has had a long drink. That is the last of the water.', 3.5);
+      else if (e.type === 'cannonBuilt') this.flash(e.player, 'Fluff Cannon built! Face it and press build to climb in.', false, 4);
+      else if (e.type === 'climbIn') this.flash(e.player, 'Turn to aim. Walk forward and back to throw farther or nearer. The middle of your view is where it lands.', false, 6);
+      else if (e.type === 'climbOut') { if (e.fell) this.flash(e.player, 'You fell out of your cannon.', true); }
+      else if (e.type === 'cannonDown') this.flashAll(pickOne(QUIPS.cannonDown), true);
+      else if (e.type === 'cushionSet') this.flash(e.player, 'Whoopee cushion laid. Now for an orc to tread on it.');
+      else if (e.type === 'cushion') { if (e.count) this.flashAll(pickOne(QUIPS.cushion)); }
       else if (e.type === 'dogs') this.flashAll(pickOne(QUIPS.dogs), true);
       else if (e.type === 'fortDown' && e.kind === 'watch') this.announce('Watchtower down', e.left ? `${e.left} still standing.` : 'That was the last one.', 2.6);
       else if (e.type === 'fortDown' && e.kind === 'gate') this.announce('The gate is down', 'The way to the keep is open. Now for its door.', 3.2);
@@ -464,8 +514,8 @@ export class Hud {
       else if (e.type === 'warCry') { if (this.first('warCry')) this.flashAll(pickOne(QUIPS.warCry), true); }
       else if (e.type === 'stompStart') this.flashAll(`${tale.chief} lifts his foot. JUMP!`, true);
       else if (e.type === 'stomp') this.flashAll(pickOne(e.count ? QUIPS.stompHit : QUIPS.stompMiss), e.count > 0);
-      else if (e.type === 'fortStart') this.flashAll(pickOne(e.built ? QUIPS.fortStart : QUIPS.fortRebuild), true);
-      else if (e.type === 'fortBuilt') this.flashAll(pickOne(QUIPS.fortBuilt), true);
+      else if (e.type === 'fortStart') this.flashAll(pickOne(e.kind === 'bombard' ? QUIPS.bombardStart : e.kind === 'drum' ? QUIPS.drumStart : e.built ? QUIPS.fortStart : QUIPS.fortRebuild), true);
+      else if (e.type === 'fortBuilt') this.flashAll(pickOne(e.kind === 'bombard' ? QUIPS.bombardBuilt : e.kind === 'drum' ? QUIPS.drumBuilt : QUIPS.fortBuilt), true);
       else if (e.type === 'dizzy' && this.views[e.player]) set(this.views[e.player].dizzyBig, pickOne(QUIPS.dizzy));
       else if (e.type === 'hex') this.flashAll(`A Mage put a ${DRAGONS[e.dragon].name} to sleep.`, true);
       else if (e.type === 'fog') this.flashAll('A Mage called up fog. The radar cannot see into it.', true);
@@ -546,7 +596,13 @@ export class Hud {
       const k = v.keys;
       let pick;
       const steed = game.mount(p);
-      if (steed && game.delve) {
+      const gun = game.gunOf(p);
+      if (gun) {
+        const wait = gun.cd > 0.05;
+        pick = `In the <span style="border-bottom:3px solid ${CANNON_COLOR}">${CANNON.name}</span> · <kbd>${k.fire}</kbd> ${wait ? 'loading…' : '<b>fire</b>'} · <kbd>${k.jump}</kbd> climb out<br><span class="small">Turn to aim. Walk forward and back to throw farther or nearer: ${Math.round(gun.dist)} steps. The ring on the ground is where it lands.</span>`;
+      } else if (pv && pv.mode === 'man') {
+        pick = `<kbd>${k.build}</kbd> Climb into this ${CANNON.name}<br><span class="small">You aim it yourself. Left alone, it keeps lobbing at the last spot you aimed at.</span>`;
+      } else if (steed && game.delve) {
         const wait = Math.ceil(steed.bashCd);
         pick = `Riding <span style="border-bottom:3px solid ${SUPER_COLOR}">${this.nameOf(steed)}</span> · <kbd>${k.jump}</kbd> hop off · <kbd>${k.build}</kbd> ${DELVE.bash.name.toLowerCase()}${wait > 0 ? ` in <span class="wait">${wait}</span>` : ''}<br><span class="small">It carries you down the passages. Face a wall and press build, and it knocks a hole in it. Clubs can still reach you in here.</span>`;
       } else if (steed) {
@@ -571,8 +627,8 @@ export class Hud {
         pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${SUPER_COLOR}">Ride ${sd ? this.nameOf(sd) : 'a super dragon'}</span> · free${swap}<br><span class="small">${game.delve ? DELVE.rideBlurb : SUPER.ride.blurb}</span>`;
       } else {
         const type = p.pick;
-        const d = type === 'barricade' ? BARRICADE : type === 'super' ? SUPER : DRAGONS[type];
-        const cost = type === 'barricade' ? BARRICADE.cost : type === 'super' ? SUPER.cost : d.cost[0];
+        const d = buildSpec(type);
+        const cost = d.cost;
         // With one thing to build, there is nothing to swap to.
         const swap = game.buildList(p).length > 1 ? ` · <kbd>${k.swap}</kbd> swap` : '';
         pick = `<kbd>${k.build}</kbd> <span style="border-bottom:3px solid ${buildColor(type)}">${buildName(type)}</span> · <b class="cost">${cost}</b> beans${swap} · <kbd>${k.jump}</kbd> jump<br><span class="small">${d.blurb}</span>`;
@@ -592,7 +648,11 @@ export class Hud {
       const fluffs = game.sidekicks.filter((sk) => sk.owner === i).sort((a, b) => a.slot - b.slot)
         .map((sk) => `<span style="border-bottom:3px solid ${hexCss(DRAGON_COLORS[sk.type])}">${PET_FLUFF[sk.type].name}</span>`);
       const fluffLine = fluffs.length ? `<br><span class="small">${fluffs.join(' · ')}</span>` : '';
-      setHtml(v.power, `<kbd>${k.power}</kbd> ${P.name} · ${wait > 0 ? `<span class="wait">${wait}</span>` : '<b>ready</b>'}${fluffLine}`);
+      // And over it, the powerups this player has, with the seconds each has left.
+      const boosts = POWERUP_ORDER.filter((kind) => (kind === 'bubble' ? p.bubble > 0 : p.boost[kind] > 0))
+        .map((kind) => `<span style="border-bottom:3px solid ${hexCss(POWERUP_COLORS[kind])}">${POWERUPS.kinds[kind].name}</span> ${kind === 'bubble' ? '●'.repeat(p.bubble) : Math.ceil(p.boost[kind])}`);
+      const boostLine = boosts.length ? `<span class="small boosts">${boosts.join(' · ')}</span><br>` : '';
+      setHtml(v.power, `${boostLine}<kbd>${k.power}</kbd> ${P.name} · ${wait > 0 ? `<span class="wait">${wait}</span>` : '<b>ready</b>'}${fluffLine}`);
       v.power.classList.toggle('ready', wait <= 0);
 
       let text = '', bad = false;
@@ -601,6 +661,12 @@ export class Hud {
         const helped = game.players.some((q) => q.helping === i);
         text = `${v.trapQuip || 'Snap!'} ${helped ? 'A friend is getting it open.' : `It lets go in ${Math.ceil(p.trapped)}.${game.players.length > 1 ? ' A friend close by can open it sooner.' : ''}`}`;
         bad = !helped;
+        v.flashTimer = Math.max(0, v.flashTimer - dt);
+      } else if (p.inTar) {
+        // Up to the knees in a tar pit. Say so until they are out of it.
+        const pit = game.groundFor(p).patch;
+        text = pit && pit.fire > 0 ? 'The tar is on fire. Get out!' : 'Tar! It is slow going, and there is no jumping out of it.';
+        bad = true;
         v.flashTimer = Math.max(0, v.flashTimer - dt);
       } else if (v.flashTimer > 0) {
         v.flashTimer -= dt;
@@ -615,9 +681,12 @@ export class Hud {
         text = friend.dizzy > 0 ? `Throw fluff at ${ANIMAL_NAMES[friend.animal]} to get them up sooner.` : `Throw fluff at ${ANIMAL_NAMES[friend.animal]} to give them health back.`;
       } else if (p.aimTarget && p.aimTarget.fort && !p.buildHeld) {
         const f = p.aimTarget;
-        text = `${f.def.name} · ${Math.ceil((f.hp / f.maxHp) * 100)}%`;
+        text = f.kind === 'keg' ? `${f.def.name}. One fluff sets it off. Stand well back.` : `${f.def.name} · ${Math.ceil((f.hp / f.maxHp) * 100)}%`;
       } else if (p.buildHeld && pv) {
         if (pv.ok && pv.mode === 'ride') text = 'Let go to whistle for your dragon.';
+        else if (pv.ok && pv.mode === 'man') text = 'Let go to climb in.';
+        else if (pv.ok && pv.type === 'cushion') text = `Let go to lay it for ${pv.cost} beans.`;
+        else if (pv.ok && pv.type === 'cannon') text = `Let go to build it for ${pv.cost} beans.`;
         else if (pv.ok && pv.mode === 'bash') text = 'Let go, and stand back.';
         else if (pv.ok && pv.mode === 'merge') text = `Let go to merge your sidekicks for ${pv.cost} beans.`;
         else if (pv.ok) text = pv.sidekick ? `Let go to make it your sidekick for ${pv.cost} beans.` : pv.mode === 'upgrade' ? `Let go to grow it for ${pv.cost} beans.` : pv.type === 'barricade' ? `Let go to build it for ${pv.cost} beans.` : `Let go to hatch it for ${pv.cost} beans.`;
@@ -673,8 +742,19 @@ export class Hud {
       c.strokeStyle = 'rgba(250,249,246,0.55)';
       c.lineWidth = 2 * u;
       c.beginPath();
-      c.arc(ax, ay, ARENA.radius * k, 0, Math.PI * 2);
+      c.arc(ax, ay, game.arena.radius * k, 0, Math.PI * 2);
       c.stroke();
+    }
+    // What the ground does: tar is a dark pool with a purple edge, ice a pale one, a toadstool
+    // a red spot, and a steam vent an orange ring.
+    for (const t of game.terrain) {
+      const [x, y] = at(t.x, t.z, Infinity);
+      c.beginPath();
+      c.arc(x, y, Math.max(3 * u, t.r * k), 0, Math.PI * 2);
+      if (t.kind === 'tar') { c.fillStyle = t.fire > 0 ? 'rgba(255,140,40,0.85)' : 'rgba(20,16,28,0.85)'; c.fill(); c.strokeStyle = '#a070ff'; c.lineWidth = 1.5 * u; c.stroke(); }
+      else if (t.kind === 'ice') { c.fillStyle = 'rgba(190,230,255,0.6)'; c.fill(); }
+      else if (t.kind === 'spring') { c.fillStyle = '#e8402f'; c.fill(); c.strokeStyle = '#faf9f6'; c.lineWidth = 1.5 * u; c.stroke(); }
+      else { c.strokeStyle = t.warn > 0 ? '#ffd24a' : '#ff9a3d'; c.lineWidth = 2 * u; c.stroke(); }
     }
     // Where this wave's orcs come out of the trees.
     if (game.phase === 'wave' && game.spawnQueue.length) {
@@ -730,8 +810,27 @@ export class Hud {
         c.stroke();
       }
     }
+    // Inside the keep: spikes are a red bar across the passage, bright while they are up, and
+    // a fountain that still has water in it is a blue spot.
+    for (const sp of game.spikes) {
+      if (!known(sp.x, sp.z)) continue;
+      const [x0, y0] = at(sp.ax, sp.az, Infinity), [x1, y1] = at(sp.bx, sp.bz, Infinity);
+      c.strokeStyle = sp.state === 'up' ? '#ff6b5e' : 'rgba(255,107,94,0.45)';
+      c.lineWidth = 3 * u;
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    }
+    for (const f of game.fountains) if (!f.used && known(f.x, f.z)) dot(f.x, f.z, 5, '#7fe0ff', '#faf9f6');
+    // Where an orc from a trebuchet, or a shell from a bombard tower, is about to come down.
+    c.strokeStyle = '#ff6b5e';
+    c.lineWidth = 2 * u;
+    for (const f of [...game.flung, ...game.shells]) {
+      const [x, y] = at(f.tx, f.tz);
+      c.beginPath(); c.arc(x, y, 6 * u, 0, Math.PI * 2); c.stroke();
+    }
     // The fort: red squares, hollow once they are down.
     for (const f of game.forts) {
+      if (!known(f.x, f.z)) continue;
+      if (f.kind === 'keg') { dot(f.x, f.z, 3, '#ff9a3d', '#343231'); continue; } // a powder keg: a small orange spot
       const [x, y] = at(f.x, f.z, Infinity);
       const h = Math.max(5 * u, f.def.radius * k);
       c.strokeStyle = '#ff6b5e';
@@ -768,6 +867,31 @@ export class Hud {
       c.stroke();
     }
     for (const b of game.beans) dot(b.x, b.z, 3, '#32cd32');
+    // Powerups are stars, in their own colors. The team's cannons are brass squares, and its cushions are pink spots.
+    for (const pu of game.powerups) {
+      if (!known(pu.x, pu.z)) continue;
+      const [x, y] = at(pu.x, pu.z);
+      c.fillStyle = hexCss(POWERUP_COLORS[pu.kind]);
+      c.strokeStyle = '#343231';
+      c.lineWidth = 1 * u;
+      c.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 - Math.PI / 2, r = (i % 2 ? 3 : 7) * u;
+        c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      c.closePath();
+      c.fill();
+      c.stroke();
+    }
+    for (const gun of game.cannons) {
+      const [x, y] = at(gun.x, gun.z);
+      c.fillStyle = CANNON_COLOR;
+      c.strokeStyle = gun.gunner != null ? '#faf9f6' : '#343231';
+      c.lineWidth = 1.5 * u;
+      c.fillRect(x - 5 * u, y - 5 * u, 10 * u, 10 * u);
+      c.strokeRect(x - 5 * u, y - 5 * u, 10 * u, 10 * u);
+    }
+    for (const cu of game.cushions) dot(cu.x, cu.z, 2.6, CUSHION_COLOR, '#343231');
     for (const o of game.orcs) {
       if (game.hiddenInFog(o, p) || !known(o.x, o.z)) continue;
       const r = 3.5 + o.def.radius * 4;
@@ -803,6 +927,9 @@ export class Hud {
         // An engineer has a yellow middle, like its hat.
         dot(o.x, o.z, r, '#ff5a4d', '#343231');
         dot(o.x, o.z, 2.4, '#ffd24a');
+      } else if (o.def.bombs) {
+        // A demolition orc has an orange ring, like the end of its fuse. It blinks when the fuse is lit.
+        dot(o.x, o.z, r, o.fuse > 0 && Math.sin(game.time * 30) > 0 ? '#ffd24a' : '#ff5a4d', '#ff9a3d');
       } else {
         dot(o.x, o.z, r, '#ff5a4d', '#343231');
       }
@@ -825,6 +952,7 @@ export class Hud {
       c.fill();
     }
     for (const a of game.arrows) dot(a.x, a.z, 1.8, '#faf9f6');
+    for (const b of game.bolts) dot(b.x, b.z, 2.6, '#c77dff', '#faf9f6');
     for (const b of game.babies) dot(b.x, b.z, 2.4, hexCss(DRAGON_COLORS.mother));
     for (const dc of game.decoys) dot(dc.x, dc.z, 5, 'rgba(255,154,61,0.5)', '#ff9a3d');
     if (!game.unicorn.away) dot(game.unicorn.x, game.unicorn.z, 8, '#ff8fc8', '#faf9f6');

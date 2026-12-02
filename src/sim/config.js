@@ -2,6 +2,7 @@
 
 export const TAU = Math.PI * 2;
 
+// The clearing. Inside the keep the world is bigger, to fit the maze: see Game.arena.
 export const ARENA = { radius: 36, spawnRadius: 41 };
 
 export const TIMING = { firstBuild: 14, intermission: 10, hurry: 4 };
@@ -130,7 +131,8 @@ export const ORCS = {
   grunt: { name: 'Grunt', hp: 8, speed: 2.3, radius: 0.55, hit: 4, hitEvery: 1.2, bonk: 8, beans: 2, score: 10, scale: 1.0 },
   runner: { name: 'Sneak', hp: 4, speed: 4.5, radius: 0.42, hit: 2, hitEvery: 0.8, bonk: 5, beans: 1, score: 15, scale: 0.75 },
   // Brutes and the chief are too big to bother with walking around a wall. They smash through.
-  brute: { name: 'Brute', hp: 46, speed: 1.45, radius: 1.0, hit: 10, hitEvery: 1.6, bonk: 18, beans: 8, score: 60, scale: 1.6, smashes: true },
+  // A brute charges, too, at an animal that stands in front of it: see CHARGE.
+  brute: { name: 'Brute', hp: 46, speed: 1.45, radius: 1.0, hit: 10, hitEvery: 1.6, bonk: 18, beans: 8, score: 60, scale: 1.6, smashes: true, charges: true },
   chief: { name: 'Chief Grumblegut', hp: 736, speed: 1.05, radius: 1.5, hit: 12, hitEvery: 1.8, bonk: 25, beans: 0, score: 500, scale: 2.2, boss: true, smashes: true },
   // A warg is a wolf with an orc on its back. It hunts any player it can smell. When the wolf
   // has had enough fluff it runs off, and its rider falls off and fights on foot.
@@ -143,6 +145,10 @@ export const ORCS = {
   captain: { name: 'Captain', hp: 30, speed: 2.0, radius: 0.7, hit: 6, hitEvery: 1.4, bonk: 11, beans: 6, score: 70, scale: 1.3, leads: true },
   // An engineer does not fight unless it has to. It puts up watchtowers, and mends the ones that are hurt.
   engineer: { name: 'Engineer', hp: 10, speed: 2.4, radius: 0.5, hit: 2, hitEvery: 1.4, bonk: 5, beans: 5, score: 40, scale: 0.95, builds: true },
+  // A demolition orc runs at whatever the team has built, with a lit barrel of powder: see SAPPER.
+  sapper: { name: 'Demolition Orc', hp: 7, speed: 2.9, radius: 0.5, hit: 2, hitEvery: 1.2, bonk: 5, beans: 3, score: 30, scale: 0.95, bombs: true },
+  // A giant is far too big to stop for a wall. It has a carriage on its back, with archers in it: see GIANT.
+  giant: { name: 'Giant', hp: 75, speed: 1.2, radius: 1.5, hit: 8, hitEvery: 2.2, bonk: 20, beans: 12, score: 150, scale: 2.5, smashes: true, carries: 'archer' },
   // Bats fly over walls, barricades, and everything else, straight to the unicorn.
   bat: { name: 'Bat', hp: 2, speed: 5.2, radius: 0.35, hit: 1, hitEvery: 1.1, bonk: 0, beans: 0, score: 2, scale: 0.6, flies: true },
 };
@@ -179,6 +185,59 @@ export const MAGE = {
   shieldHp: 6,
   shieldBig: 0.3, // or this share of the orc's own health, if that is more
   shieldTime: 14,
+  // A mage has an attack of its own, too: a bolt of magic. It throws one at any animal it can
+  // see that is close enough, and at the unicorn when no animal is. The bolt is slow, and it
+  // bends its way after an animal, but not sharply: step aside late, or put a stone in its way.
+  // An animal it hits is hurt, and has heavy paws for a moment.
+  bolt: {
+    range: 15, every: 4, first: 2, speed: 9.5, turn: 1.5, life: 2.6, radius: 0.45, height: 1.1,
+    damage: 6, unicorn: 3, slow: 0.55, slowTime: 2.2,
+  },
+};
+
+// A demolition orc carries a lit barrel of powder. It runs at the nearest thing the team has
+// built: a dragon's roost, a cannon, a barricade. With nothing like that in reach, it runs at
+// the unicorn. When it gets there it lights the fuse, and a moment later it all goes up.
+// The blast knocks a hole in a wall, flattens a barricade, wrecks a cannon, and leaves a dragon
+// seeing stars. It hurts animals, the unicorn, and other orcs too. Fluff the orc first and it
+// drops the barrel, which goes off where it lies: so fluff it while it is in among its friends.
+export const SAPPER = {
+  seek: 18, // how far off it will go for something the team has built
+  reach: 1.1, // how close it gets before it lights the fuse
+  fuse: 0.9, // seconds from lighting the fuse to the bang
+  dropFuse: 1.3, // a barrel that has been dropped takes this long
+  radius: 3.6,
+  damage: 9, // to an animal
+  unicorn: 7,
+  orcs: 9, // to other orcs
+  knock: 9,
+  daze: 3, // seconds a dragon on a roost sees stars, and does nothing
+  cannon: 40, // harm to one of the team's cannons
+  hole: 1.7, // how wide a hole it knocks in a stone wall, each side
+};
+
+// A giant carries archers in a carriage on its back. They shoot from up there, at an animal
+// who is close and at the unicorn if not. When the giant falls, they climb out and fight on foot.
+export const GIANT = {
+  crew: 3, // archers in the carriage
+  every: 5, // seconds between one archer's arrows
+  range: 13, // how far they shoot
+  height: 2.05, // how high up the carriage is, in giants
+  stun: 1.6, // how long an archer sits in the wreck before it gets up
+};
+
+// A brute that sees an animal close by, right in front of it, puts its head down and charges.
+// It runs in a straight line, and it cannot turn. Step aside.
+export const CHARGE = {
+  range: 8.5, // an animal this close sets it off
+  cone: 0.5, // and this near the middle of what the brute is looking at
+  windup: 0.75, // it paws the ground for this long first
+  time: 1.0, // and then runs for this long
+  speed: 9.5,
+  every: 10, // seconds before it can do it again
+  damage: 1.0, // next to a brute's usual bonk
+  knock: 12,
+  winded: 1.2, // it stands and puffs for this long afterwards
 };
 
 // The powers of the orcs' leaders. A captain's war cry puts the orcs around him in a rage: they
@@ -213,8 +272,19 @@ export const ENGINEER = {
   // What an engineer builds when the fort needs nothing, in turn. One that cannot be built
   // just now is passed over. In a raid the engineers have a fort to look after, and when it
   // needs nothing they lay traps in front of the gate.
-  plans: ['tower', 'trap', 'palisade', 'trap'],
+  plans: ['tower', 'trap', 'bombard', 'trap', 'palisade', 'drum'],
   raidPlans: ['trap'],
+  // A bombard tower has a mortar on top. It lobs a slow shell at an animal who is in reach,
+  // and a ring on the ground shows where it will land: get out of the ring. With no animal in
+  // reach it shells the unicorn, and failing that, a dragon. A dragon that is hit sees stars.
+  bombard: {
+    max: 1, ring: [17, 21], // how many the orcs keep, and how far from the unicorn
+    range: 22, every: 7, flight: 1.9,
+    splash: 2.7, damage: 9, unicorn: 4, daze: 3.5, cannon: 14,
+  },
+  // A drum tower has a drummer on top. An orc that can hear the drum marches in step, and is
+  // too busy counting to notice being hurt: it shrugs off a quarter of all harm. Knock it down.
+  drum: { max: 1, ring: [15, 19], radius: 12, harm: 0.75, beat: 1.1 },
   // A bear trap lies on the ground and waits. It grabs the first animal that walks onto it, and
   // holds on for a while. Jump over it. The Bear Cub is never caught, and every animal's power
   // sets off the traps it touches. An orc that is knocked flying into one gets caught itself.
@@ -362,6 +432,98 @@ export const BARRICADE = {
   spikedHp: 40,
   prick: 3, // what a spiked barricade does to an orc that hits it
   max: 8,
+};
+
+// A fluff cannon. Any animal can build one, from the start. It does nothing by itself: climb
+// in, and you aim it. Turn to swing it round, and walk forward or back to throw farther or
+// nearer. The middle of your view is where the ball of fluff will land. It bursts, and hits
+// every orc close by. Jump to climb out. Left alone, a cannon keeps lobbing at the last spot
+// it was aimed at, slowly, whenever there is an orc there.
+export const CANNON = {
+  name: 'Fluff Cannon',
+  blurb: 'A cannon you aim yourself. Build it, then press build again to climb in. It lobs big balls of fluff that burst.',
+  cost: 30,
+  max: 3, // the team can have this many
+  radius: 0.9,
+  hp: 40, // only blasts hurt it: a demolition orc, or a bombard tower
+  seat: 1.5, // how high up the gunner sits
+  range: [6, 30], // how near and how far it throws
+  aimSpeed: 13, // how fast the aim moves out and back
+  start: 14, // where it is aimed when it is built
+  every: 1.5, // seconds between shots, with somebody in it
+  auto: 4.5, // and by itself
+  damage: 5,
+  splash: 3.1,
+  flight: [0.55, 0.03], // seconds in the air: this, plus this for each step of the way
+};
+
+// A whoopee cushion. It lies on the ground until an orc treads on it. Then it goes off, and
+// every orc close by is knocked back, hurt a little, and too embarrassed to move for a moment.
+export const CUSHION = {
+  name: 'Whoopee Cushion',
+  blurb: 'Lay it where the orcs walk. The first orc to tread on it sends every orc close by flying.',
+  cost: 8,
+  max: 6,
+  radius: 0.8,
+  splash: 3.4,
+  damage: 4,
+  knock: 9,
+  stun: 1.7,
+  bossStun: 0.5,
+};
+
+// Powerups. They lie about the place, and an animal that walks over one picks it up. Some
+// turn up by themselves, every so often, while there are orcs about. Some are dropped by orcs:
+// `drop` is the chance for each kind of orc, and `drops` for any that is not listed. Inside
+// the keep, a few are there from the start. One that nobody picks up fades away.
+// `time` is how many seconds a powerup lasts once it is picked up.
+export const POWERUPS = {
+  life: 30, // seconds one lies on the ground
+  reach: 1.3, // how close an animal has to come
+  every: 40, // seconds between the ones that turn up by themselves
+  max: 4, // no more than this many lie about at once
+  ring: [7, 27], // how far from the unicorn they turn up
+  // With these chances a team picks up about one powerup a minute for each animal in it. They
+  // were three times as high at first, and nobody was ever without one.
+  drops: 0.012,
+  drop: { brute: 0.12, captain: 0.15, mage: 0.2, necro: 0.2, engineer: 0.15, giant: 1, sapper: 0.04, chief: 0, bat: 0, archer: 0.03 },
+  kinds: {
+    zoom: { name: 'Zoomies', text: 'You run half again as fast.', time: 10, speed: 1.5 },
+    storm: { name: 'Fluff Storm', text: 'You throw fluff twice as fast.', time: 9, rate: 0.5 },
+    mega: { name: 'Mega Fluff', text: 'Your fluff hits three times as hard.', time: 9, damage: 3 },
+    bubble: { name: 'Bubble', text: 'A bubble soaks up the next three knocks.', time: 25, hits: 3 },
+    cake: { name: 'Carrot Cake', text: 'All your health back, and a bite for the unicorn.', time: 0, unicorn: 8 },
+  },
+};
+export const POWERUP_ORDER = Object.keys(POWERUPS.kinds);
+
+// What the ground does, in Guard the Unicorn. Every place has tar, and something of its own:
+// see `terrain` in PLACES. None of it can be built on.
+export const TERRAIN = {
+  ring: [9.5, 27], // how far from the middle
+  apart: 7.5, // and from each other
+  // A tar pit. Anyone who walks into it sinks to the knees: animal or orc. It is slow going,
+  // and there is no jumping out. Tar burns. An orc that is on fire sets it alight, and then
+  // everything in it is on fire: so a tar pit is a fine place to send a fireball.
+  tar: {
+    name: 'Tar Pit', r: [2.4, 3.1], speed: 0.38, orcSpeed: 0.45, sink: 0.32,
+    burn: 6, // seconds it burns
+    rest: 9, // and seconds before it will light again
+    dps: 2.2, // what the fire does to an orc each second
+    player: 4, // and to an animal, every `tick` seconds
+    tick: 0.6,
+  },
+  // A giant toadstool. Walk onto it and it throws you into the air: over a wall, over an orc,
+  // out of reach of clubs and teeth. Orcs are too heavy.
+  spring: { name: 'Bouncy Toadstool', r: [1.25, 1.25], bounce: 13.5, rest: 0.35 },
+  // A frozen pond. There is no grip on it: an animal keeps going the way it was going, and so does an orc.
+  ice: { name: 'Frozen Pond', r: [3.2, 4.2], grip: 0.09, orcGrip: 0.12 },
+  // A steam vent. It rumbles, and then it blows, and whatever is standing on it goes up in
+  // the air: an animal is scalded a little, and an orc is hurt and lands in a heap.
+  vent: {
+    name: 'Steam Vent', r: [1.9, 1.9], every: [6.5, 9.5], warn: 1.3,
+    damage: 5, launch: 11, orcDamage: 7, orcStun: 1.8, orcKnock: 7,
+  },
 };
 
 // The upgrades. After every wave, and every time a part of the fort falls, the team picks one
@@ -536,6 +698,7 @@ export const WAVES = [
     { type: 'captain', count: 1, at: 2, every: 1, gate: 0 },
     { type: 'brute', count: 2, at: 8, every: 7, gate: 1 },
     { type: 'runner', count: 5, at: 10, every: 0.9, gate: 1 },
+    { type: 'sapper', count: 1, at: 12, every: 3, gate: 0 },
   ] },
   { gates: 2, groups: [
     { type: 'runner', count: 14, at: 0, every: 0.7, gate: 0 },
@@ -550,12 +713,14 @@ export const WAVES = [
     { type: 'necro', count: 1, at: 3, every: 1, gate: 0 },
     { type: 'captain', count: 1, at: 4, every: 1, gate: 0 },
     { type: 'archer', count: 5, at: 6, every: 1.8, gate: 1 },
-    { type: 'brute', count: 3, at: 8, every: 6, gate: 1 },
+    { type: 'brute', count: 2, at: 8, every: 6, gate: 1 },
+    { type: 'sapper', count: 2, at: 9, every: 4, gate: 1 },
     { type: 'runner', count: 8, at: 11, every: 0.8, gate: 0 },
   ] },
   { gates: 3, groups: [
     { type: 'grunt', count: 17, at: 0, every: 1.05, gate: 0 },
-    { type: 'brute', count: 4, at: 5, every: 6, gate: 1 },
+    { type: 'brute', count: 2, at: 5, every: 6, gate: 1 },
+    { type: 'giant', count: 1, at: 14, every: 1, gate: 1 },
     { type: 'captain', count: 1, at: 6, every: 1, gate: 1 },
     { type: 'archer', count: 5, at: 7, every: 1.8, gate: 1 },
     { type: 'engineer', count: 1, at: 8, every: 1, gate: 0 },
@@ -567,8 +732,9 @@ export const WAVES = [
     { type: 'mage', count: 2, at: 2, every: 9, gate: 0 },
     { type: 'captain', count: 1, at: 3, every: 1, gate: 0 },
     { type: 'runner', count: 14, at: 4, every: 0.65, gate: 1 },
-    { type: 'brute', count: 5, at: 6, every: 5, gate: 2 },
+    { type: 'brute', count: 4, at: 6, every: 5, gate: 2 },
     { type: 'captain', count: 1, at: 7, every: 1, gate: 2 },
+    { type: 'sapper', count: 2, at: 8, every: 3, gate: 1 },
     { type: 'archer', count: 6, at: 9, every: 1.6, gate: 2 },
   ] },
   { gates: 3, groups: [
@@ -578,7 +744,9 @@ export const WAVES = [
     { type: 'captain', count: 2, at: 4, every: 6, gate: 0 },
     { type: 'warg', count: 7, at: 6, every: 1.4, gate: 1 },
     { type: 'engineer', count: 2, at: 7, every: 5, gate: 2 },
-    { type: 'brute', count: 5, at: 8, every: 5, gate: 2 },
+    { type: 'brute', count: 2, at: 8, every: 5, gate: 2 },
+    { type: 'giant', count: 1, at: 11, every: 1, gate: 2 },
+    { type: 'sapper', count: 2, at: 12, every: 3, gate: 0 },
     { type: 'archer', count: 6, at: 10, every: 1.6, gate: 2 },
     { type: 'runner', count: 10, at: 13, every: 0.7, gate: 1 },
   ] },
@@ -591,7 +759,9 @@ export const WAVES = [
     { type: 'engineer', count: 1, at: 7, every: 1, gate: 3 },
     { type: 'runner', count: 12, at: 6, every: 0.75, gate: 2 },
     { type: 'warg', count: 6, at: 9, every: 1.5, gate: 2 },
-    { type: 'brute', count: 5, at: 14, every: 6, gate: 3 },
+    { type: 'brute', count: 3, at: 14, every: 6, gate: 3 },
+    { type: 'giant', count: 1, at: 13, every: 1, gate: 2 },
+    { type: 'sapper', count: 2, at: 15, every: 3, gate: 0 },
     { type: 'archer', count: 6, at: 16, every: 1.5, gate: 3 },
   ] },
 ];
@@ -653,6 +823,30 @@ export const FORT = {
     every: 2.8,
     height: 4.1,
   },
+  // Two trebuchets stand in the yard, behind the fence, where nothing can touch them until the
+  // gate is down. Every so often each one flings an orc over the fence at the nearest animal:
+  // `fling` in DIFFICULTY says how often. A ring on the ground shows where the orc will come
+  // down. Anyone under it is flattened. The orc gets up dizzy, and then goes for whoever is
+  // nearest. A trebuchet can throw a long way, but not as far as the unicorn: an animal that
+  // stays back to guard is out of reach, and gets no orcs dropped on it.
+  treb: {
+    name: 'Trebuchet', radius: 1.9, hp: 80, scale: 3.0, score: 200, beans: 15,
+    spots: [[-11.5, -21], [11.5, -21]],
+    range: 31, near: 9, // how far it throws, and how near
+    first: 14, // seconds after the horn before the first orc is flung
+    flight: 2.7, scatter: 2.2,
+    crush: 2.1, damage: 7, knock: 9, // what landing on an animal does
+    stun: 1.5, // how long the orc sits and looks at the stars
+    tough: 1, // a flung orc is as tough as one from the first war party, however long the raid has gone on
+    types: ['grunt', 'runner', 'grunt'], // who is flung, in turn
+    sniff: 15, patience: 12, rest: 5, // a flung orc hunts animals the way a warg does
+  },
+  // What the engineers build when there is no fort to look after: see ENGINEER.
+  bombard: { name: 'Bombard Tower', radius: 1.4, hp: 90, scale: 2.6, score: 120, beans: 9 },
+  drum: { name: 'Drum Tower', radius: 1.25, hp: 60, scale: 2.4, score: 80, beans: 6 },
+  // And two things that stand about inside the keep: see DELVE.
+  sentry: { name: 'Crossbow', radius: 0.75, hp: 12, scale: 1.2, score: 30, beans: 3 },
+  keg: { name: 'Powder Keg', radius: 0.6, hp: 1, scale: 0.9, score: 0, beans: 0 },
   // The fence of logs stands this far from the middle of the keep. It runs from one side of the
   // gate, around the front, and off into the trees. `from` and `to` are angles.
   fence: { ring: 17.5, from: 0.2, to: 2.62, steps: 11, radius: 0.6, height: 99 },
@@ -677,10 +871,10 @@ export const FORT = {
     [{ type: 'grunt', count: 6, at: 0, every: 1.3 }, { type: 'archer', count: 2, at: 3, every: 2.2 }, { type: 'runner', count: 3, at: 6, every: 0.9 }],
     [{ type: 'brute', count: 1, at: 0, every: 1 }, { type: 'grunt', count: 6, at: 2, every: 1.3 }, { type: 'warg', count: 2, at: 6, every: 2.0 }, { type: 'engineer', count: 1, at: 4, every: 1 }],
     [{ type: 'mage', count: 1, at: 0, every: 1 }, { type: 'captain', count: 1, at: 0.5, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'runner', count: 4, at: 5, every: 0.8 }],
-    [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'archer', count: 3, at: 2, every: 1.8 }, { type: 'grunt', count: 6, at: 3, every: 1.2 }, { type: 'warg', count: 3, at: 7, every: 1.6 }],
+    [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'archer', count: 3, at: 2, every: 1.8 }, { type: 'grunt', count: 6, at: 3, every: 1.2 }, { type: 'warg', count: 3, at: 7, every: 1.6 }, { type: 'sapper', count: 1, at: 5, every: 3 }],
     [{ type: 'necro', count: 1, at: 0, every: 1 }, { type: 'captain', count: 1, at: 0.5, every: 1 }, { type: 'grunt', count: 7, at: 1, every: 1.2 }, { type: 'archer', count: 3, at: 4, every: 1.8 }, { type: 'engineer', count: 1, at: 5, every: 1 }],
-    [{ type: 'brute', count: 2, at: 0, every: 5 }, { type: 'mage', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'runner', count: 5, at: 5, every: 0.8 }, { type: 'archer', count: 2, at: 8, every: 1.8 }, { type: 'captain', count: 1, at: 3, every: 1 }],
-    [{ type: 'brute', count: 3, at: 0, every: 4 }, { type: 'necro', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'warg', count: 4, at: 5, every: 1.5 }, { type: 'archer', count: 3, at: 8, every: 1.8 }, { type: 'captain', count: 1, at: 3, every: 1 }, { type: 'engineer', count: 1, at: 6, every: 1 }],
+    [{ type: 'giant', count: 1, at: 0, every: 5 }, { type: 'brute', count: 1, at: 3, every: 5 }, { type: 'mage', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'runner', count: 5, at: 5, every: 0.8 }, { type: 'archer', count: 2, at: 8, every: 1.8 }, { type: 'captain', count: 1, at: 3, every: 1 }],
+    [{ type: 'brute', count: 3, at: 0, every: 4 }, { type: 'necro', count: 1, at: 1, every: 1 }, { type: 'grunt', count: 8, at: 2, every: 1.1 }, { type: 'warg', count: 4, at: 5, every: 1.5 }, { type: 'archer', count: 3, at: 8, every: 1.8 }, { type: 'captain', count: 1, at: 3, every: 1 }, { type: 'engineer', count: 1, at: 6, every: 1 }, { type: 'sapper', count: 2, at: 7, every: 3 }],
   ],
   // When the keep is half knocked down, the chief comes out with a guard. He has not had
   // eight waves to work himself up, so he is not as tough as usual.
@@ -694,11 +888,11 @@ export const FORT = {
 // locked throne room where the chief sits on the bean. The orcs go for the unicorn, as they
 // always do, and if its health runs out the game is lost.
 export const DELVE = {
-  cells: 7, // the maze is this many cells each way
-  size: 7, // and each cell is this wide. Seven sevens just fit inside the clearing's round edge.
+  cells: 9, // the maze is this many cells each way
+  size: 7, // and each cell is this wide. The world is made big enough to hold it: see Game.arena.
   wall: { radius: 0.5, height: 6 },
   loops: 0.14, // the share of walls that are taken out, so there is more than one way round
-  rooms: 3, // rooms, each four cells big
+  rooms: 5, // rooms, each four cells big
   throne: { wide: 3, deep: 2 }, // the throne room, in cells
   // An orc stands about until an animal comes this close, in plain sight. Then it goes for the
   // animal, and shouts, and every orc that close to it comes too.
@@ -710,24 +904,41 @@ export const DELVE = {
   posts: 0.5, // the share of cells that are posts
   garrison: [
     { depth: 0, groups: [[['grunt', 2]], [['runner', 3]], [['grunt', 1], ['archer', 1]]] },
-    { depth: 0.35, groups: [[['grunt', 3]], [['grunt', 2], ['archer', 1]], [['warg', 2]], [['brute', 1]], [['runner', 3], ['grunt', 1]]] },
-    { depth: 0.65, groups: [[['brute', 1], ['grunt', 2]], [['grunt', 3], ['archer', 2]], [['mage', 1], ['grunt', 3]], [['warg', 3]], [['brute', 2]]] },
+    { depth: 0.35, groups: [[['grunt', 3]], [['grunt', 2], ['archer', 1]], [['warg', 2]], [['brute', 1]], [['runner', 3], ['grunt', 1]], [['sapper', 1], ['grunt', 2]]] },
+    { depth: 0.65, groups: [[['brute', 1], ['grunt', 2]], [['grunt', 3], ['archer', 2]], [['mage', 1], ['grunt', 3]], [['warg', 3]], [['brute', 2]], [['sapper', 2], ['grunt', 2]]] },
   ],
   room: [['captain', 1], ['grunt', 3], ['archer', 1]], // every room has a captain and his squad
   keyGuard: [['captain', 1], ['grunt', 2]], // the first captain here carries the key
   court: [['chief', 1], ['brute', 2], ['archer', 3], ['mage', 1], ['warg', 2]], // who is in the throne room
-  hp: 1, // how much health every orc in here has, next to an orc of the first wave outside
+  hp: 1.1, // how much health every orc in here has, next to an orc of the first wave outside
   tough: 0.9, // and the orcs at the far end have this much more again than the ones by the door
   chiefHp: 1.1, // the chief, next to the chief of the tenth wave
-  chests: 5, // each one is worth an upgrade, and some beans
+  chests: 6, // each one is worth an upgrade, and some beans
   chestBeans: 15,
   doorReach: 3.6, // an animal this close to the throne room door opens it, if the team has the key
+  // What the orcs have left about the place, to make life hard for visitors.
+  // Spikes lie across a passage, from wall to wall. They come up out of the floor and go down
+  // again, over and over: `down` seconds flat, `warn` seconds of rattling, `up` seconds up.
+  // Walk over while they are down, or jump them. They hurt orcs too. The unicorn steps over
+  // them without looking: its hooves are harder than they are.
+  spikes: { count: 7, depth: 0.9, down: 2.2, warn: 0.6, up: 1.0, damage: 9, orcDamage: 2, orcStun: 0.4, clear: 0.45 },
+  // A crossbow on a stand, at the end of a passage. It shoots at any animal it can see. Jump
+  // the bolt, or sidestep it, and fluff the crossbow to bits.
+  sentries: { count: 4, range: 17, every: 2.3, height: 1.0 },
+  // Powder kegs stand about in the passages. One fluff sets a keg off, and the bang takes
+  // every orc near it. It takes animals too, so do not stand next to one.
+  kegs: { count: 8, fuse: 0.35, radius: 3.4, orcs: 12, damage: 8, unicorn: 4 },
+  // A fountain, in a room. The first time an animal comes up to one, everybody gets their
+  // health back, and the unicorn gets a good drink. Then it runs dry.
+  fountains: { count: 2, reach: 2.2, unicorn: 12 },
+  bearTraps: 5, // bear traps, like the ones the engineers set
+  powerups: 5, // and powerups, down the dead ends
   // The unicorn follows whichever animal is nearest, and stops this far short of it. When no
   // orc is awake it gets its health back, `rest` each second.
   // It will not walk towards trouble: with an orc awake this close, and in sight, it stays where it is.
   // And in here, with no ring of dragons round it and orcs round every corner, a club does it only
   // this share of the usual harm. `npm run balance delve` shows what a change to it does.
-  unicorn: { speed: 5.2, follow: 3.4, rest: 1, wary: 13, hide: 0.2 },
+  unicorn: { speed: 5.2, follow: 3.4, rest: 0.6, wary: 13, hide: 0.3 },
   // Half the orcs go for the unicorn, to get their bean back, and so do the brutes and the
   // chief. The other half go for the animals, and so do sneaks and wargs. An orc that is after
   // the bean turns on an animal only if the animal is this much nearer, through the maze.
@@ -753,6 +964,9 @@ export const DELVE = {
 // its second dragon, so a Grim game starts with enough beans for two.
 // `raid` is for Storm the Fortress: `fort` is how sturdy the fort is, on top of `hp`. `every` is
 // the seconds between war parties. `dogs` is how many wargs are let out when a watchtower falls.
+// `fling` is the seconds between the orcs that each trebuchet throws. The trebuchets are two more
+// things to knock down, and their orcs get in the way, so `fort` is a little lower than it was
+// before there were any: a raid takes about as long as it did.
 // Normal used to be a stroll, and Grim was not much more: a team that knew the game won nearly
 // every time, and so did the bots. `npm run balance` shows what a change here does. With these
 // numbers, bots that never stop to rest win a little over half their games of Guard the Unicorn
@@ -760,15 +974,15 @@ export const DELVE = {
 export const DIFFICULTY = {
   easy: {
     label: 'Gentle', text: 'Fewer orcs, and softer ones. A good first game.',
-    count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70, raid: { fort: 0.8, every: 38, dogs: 0 },
+    count: 0.75, hp: 0.75, damage: 0.6, speed: 0.95, startBeans: 70, raid: { fort: 0.72, every: 38, dogs: 0, fling: 50 },
   },
   normal: {
     label: 'Normal', text: 'A proper fight. There are plenty of orcs, and they are tough.',
-    count: 1.15, hp: 1.2, damage: 1.25, speed: 1.05, startBeans: 35, raid: { fort: 1.0, every: 34, dogs: 0 },
+    count: 1.15, hp: 1.2, damage: 1.25, speed: 1.05, startBeans: 35, raid: { fort: 0.92, every: 34, dogs: 0, fling: 28 },
   },
   hard: {
     label: 'Grim', text: 'Every orc is in a rage from the start, and it never wears off. They are much faster, and they hit much harder. A warg can outrun you.',
-    count: 1.15, hp: 1.2, damage: 1.25, speed: 1.0, startBeans: 40, rage: true, raid: { fort: 1.1, every: 31, dogs: 2 },
+    count: 1.15, hp: 1.2, damage: 1.25, speed: 1.0, startBeans: 40, rage: true, raid: { fort: 1.05, every: 31, dogs: 2, fling: 26 },
   },
 };
 
@@ -786,6 +1000,7 @@ export const DIFFICULTY = {
 //   orcHp       how much health orcs have
 //   fire        how hard fire hits: Ember Dragons, fire fluff, and anything that burns
 //   orcSpeed    how fast orcs walk
+// `terrain` is what the ground does there, in Guard the Unicorn: see TERRAIN.
 // The look of each place lives in src/gfx/places.js.
 export const PLACE_ORDER = ['forest', 'wasteland', 'tundra', 'volcano'];
 export const PLACES = {
@@ -794,6 +1009,7 @@ export const PLACES = {
     blurb: 'Moonlight, tombstones, and rainbows.',
     buff: { name: 'Rainbow Light', text: "The unicorn's lightning reaches farther.", zapRange: 1.3 },
     debuff: { name: 'Dark Woods', text: 'Aim help does not reach as far in the dark.', aimRange: 0.75 },
+    terrain: ['tar', 'spring', 'tar', 'spring'],
     obstacles: [
       { kind: 'tomb', r: 0.7, h: 1.15 }, { kind: 'tomb', r: 0.7, h: 1.15 }, { kind: 'rock', r: 1.2, h: 1.0 },
       { kind: 'stump', r: 0.85, h: 0.75 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -804,6 +1020,7 @@ export const PLACES = {
     blurb: 'Dust, bones, and a low red sun.',
     buff: { name: 'Open Ground', text: 'Dragons can see farther, and reach farther.', dragonRange: 1.15 },
     debuff: { name: 'Nothing Grows', text: 'The unicorn gets its health back at half the speed.', uniRegen: 0.5 },
+    terrain: ['tar', 'vent', 'tar'],
     obstacles: [
       { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'bones', r: 0.9, h: 0.9 }, { kind: 'spire', r: 1.0, h: 99 },
       { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -814,6 +1031,7 @@ export const PLACES = {
     blurb: 'Snow, ice, and northern lights.',
     buff: { name: 'Bitter Cold', text: 'An orc that is slowed stays slowed for half again as long.', chillTime: 1.5 },
     debuff: { name: 'Thick Furs', text: 'The orcs are wrapped up warm, and have a little more health.', orcHp: 1.06 },
+    terrain: ['ice', 'tar', 'ice'],
     obstacles: [
       { kind: 'snowman', r: 0.8, h: 99 }, { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'stump', r: 0.85, h: 0.75 },
       { kind: 'crystal', r: 0.8, h: 99 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -824,6 +1042,7 @@ export const PLACES = {
     blurb: 'Black rock, glowing cracks, and ash.',
     buff: { name: 'Hot Rock', text: 'Fire burns hotter. Ember Dragons and fire fluff hit harder.', fire: 1.3 },
     debuff: { name: 'Hot Feet', text: 'The orcs hurry over the hot ground, and walk a little faster.', orcSpeed: 1.1 },
+    terrain: ['vent', 'tar', 'vent', 'tar'],
     obstacles: [
       { kind: 'rock', r: 1.2, h: 1.0 }, { kind: 'spire', r: 1.0, h: 99 }, { kind: 'bones', r: 0.9, h: 0.9 },
       { kind: 'crystal', r: 0.8, h: 99 }, { kind: 'tree', r: 0.8, h: 99 },
@@ -834,8 +1053,14 @@ export const PLACES = {
 export const ANIMALS = ['bunny', 'kitten', 'bear', 'fox'];
 export const ANIMAL_NAMES = { bunny: 'Bunny', kitten: 'Kitten', bear: 'Bear Cub', fox: 'Fox Kit' };
 
-// What a player can build: a dragon, or a barricade. Used by the HUD and the renderer to name things.
-export const buildName = (type) => (type === 'barricade' ? BARRICADE.name : type === 'super' ? SUPER.name : type === 'ride' ? SUPER.ride.name : type === 'bash' ? DELVE.bash.name : DRAGONS[type].name);
+// What a player can build besides dragons, and what each thing is called. Used by the HUD
+// and the renderer to name things. `buildSpec` gives the name, the blurb, and the cost.
+const OTHER_BUILDS = { barricade: BARRICADE, cannon: CANNON, cushion: CUSHION, super: SUPER };
+export const buildSpec = (type) => {
+  const d = OTHER_BUILDS[type] || DRAGONS[type];
+  return { name: d.name, blurb: d.blurb, cost: Array.isArray(d.cost) ? d.cost[0] : d.cost };
+};
+export const buildName = (type) => (type === 'ride' ? SUPER.ride.name : type === 'bash' ? DELVE.bash.name : buildSpec(type).name);
 
 // Scarf colors, one per player seat. The first is the lime accent.
 export const PLAYER_COLORS = ['#32CD32', '#3FA9F5', '#FFC83D', '#C77DFF'];

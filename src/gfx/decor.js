@@ -28,11 +28,15 @@ export function keepDecor(game) {
   const words = SIGNS.any.concat(SIGNS[game.place] || []);
   let sign = Math.floor(rng() * words.length);
   // A rug in the middle of every room. A room is four cells, so its middle is where they meet.
+  // A room with a fountain in the middle of it has no rug. It would only get wet.
   for (const r of M.rooms) {
     const c = M.center(r.i, r.j);
-    out.rugs.push({ x: c.x + S / 2, z: c.z + S / 2, yaw: rng() < 0.5 ? 0 : Math.PI / 2 });
+    const yaw = rng() < 0.5 ? 0 : Math.PI / 2;
+    if (!game.fountains.some((f) => Math.hypot(f.x - c.x - S / 2, f.z - c.z - S / 2) < 1)) out.rugs.push({ x: c.x + S / 2, z: c.z + S / 2, yaw });
   }
-  const onRug = (x, z) => out.rugs.some((r) => Math.hypot(r.x - x, r.z - z) < 3.4);
+  // Nothing for show stands where the rules have put something: a crossbow, a powder keg, a fountain.
+  const inUse = (x, z) => game.forts.some((f) => Math.hypot(f.x - x, f.z - z) < f.def.radius + 0.9) || game.fountains.some((f) => Math.hypot(f.x - x, f.z - z) < 2.4);
+  const onRug = (x, z) => inUse(x, z) || out.rugs.some((r) => Math.hypot(r.x - x, r.z - z) < 3.4);
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       if (M.inThrone(i, j)) continue;
